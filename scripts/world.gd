@@ -1,0 +1,517 @@
+class_name World
+extends Node3D
+## Ryder's woods: the first biome. Dark blue glowing trees, the scrap-and-log
+## cabin built into a giant mushroom and a rock, crystals, fireflies, and the
+## cave ceiling far overhead.
+
+const SIZE := 160
+const CABIN_CLEARING := Vector2(2, 2)
+const FIGHT_CLEARING := Vector2(-4, -46)
+
+var noise := FastNoiseLite.new()
+var tree_spots: Array[Vector3] = []
+var _rng := RandomNumberGenerator.new()
+var _static: StaticBody3D
+
+
+func build() -> void:
+	noise.seed = 4242
+	noise.frequency = 0.035
+	_rng.seed = 7
+	_static = StaticBody3D.new()
+	_static.collision_layer = 1
+	add_child(_static)
+	_environment()
+	_ground()
+	_cave_ceiling()
+	_trees()
+	_mushrooms()
+	_crystals()
+	_fireflies()
+	_cabin()
+
+
+func height_at(x: float, z: float) -> float:
+	var h := noise.get_noise_2d(x, z) * 1.6 + noise.get_noise_2d(x * 0.35 + 300.0, z * 0.35) * 4.0
+	h = _flatten(h, x, z, CABIN_CLEARING, 17.0, 0.0)
+	h = _flatten(h, x, z, FIGHT_CLEARING, 14.0, 0.4)
+	var e: float = maxf(absf(x), absf(z)) / (SIZE * 0.5)
+	h += pow(maxf(e - 0.7, 0.0) / 0.3, 2.0) * 40.0
+	return h
+
+
+func _flatten(h: float, x: float, z: float, c: Vector2, r: float, target: float) -> float:
+	var d := Vector2(x, z).distance_to(c)
+	return lerpf(h, target, smoothstep(r, r * 0.5, d))
+
+
+func ground_point(x: float, z: float) -> Vector3:
+	return Vector3(x, height_at(x, z), z)
+
+
+# ---------------------------------------------------------------- environment
+
+func _environment() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.015, 0.02, 0.05)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.24, 0.26, 0.42)
+	env.ambient_light_energy = 0.75
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.1
+	env.glow_enabled = true
+	env.glow_intensity = 0.9
+	env.glow_bloom = 0.08
+	env.glow_hdr_threshold = 0.9
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.06, 0.09, 0.22)
+	env.fog_density = 0.018
+	env.fog_sky_affect = 0.0
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.2
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	# Cool light falling from the crystal ceiling
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color(0.55, 0.65, 1.0)
+	sun.light_energy = 0.55
+	sun.rotation_degrees = Vector3(-60, 35, 0)
+	sun.shadow_enabled = true
+	sun.shadow_opacity = 0.55
+	sun.directional_shadow_max_distance = 45.0
+	add_child(sun)
+
+
+# ---------------------------------------------------------------- ground
+
+func _ground() -> void:
+	var n := SIZE + 1
+	var half := SIZE / 2
+	var heights := PackedFloat32Array()
+	heights.resize(n * n)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var verts: Array[Vector3] = []
+	var cols: Array[Color] = []
+	for zi in n:
+		for xi in n:
+			var x := float(xi - half)
+			var z := float(zi - half)
+			var h := height_at(x, z)
+			heights[zi * n + xi] = h
+			verts.append(Vector3(x, h, z))
+			var moss := Color(0.05, 0.11, 0.16).lerp(Color(0.09, 0.07, 0.19), noise.get_noise_2d(x * 3.0, z * 3.0) * 0.5 + 0.5)
+			var dirt := Color(0.13, 0.12, 0.17)
+			var dc := minf(Vector2(x, z).distance_to(CABIN_CLEARING) / 14.0, 1.0)
+			var c := dirt.lerp(moss, smoothstep(0.4, 1.0, dc))
+			var rock := clampf((h - 3.0) / 10.0, 0.0, 1.0)
+			c = c.lerp(Color(0.13, 0.13, 0.2), rock)
+			cols.append(c)
+	for zi in n - 1:
+		for xi in n - 1:
+			var a := zi * n + xi
+			var b := a + 1
+			var c2 := a + n
+			var d := c2 + 1
+			for idx in [a, b, c2, b, d, c2]:
+				st.set_color(cols[idx])
+				st.add_vertex(verts[idx])
+	st.generate_normals()
+	var mat := Mat.std(Color.WHITE, 0.95)
+	mat.vertex_color_use_as_albedo = true
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	add_child(mi)
+
+	var shape := HeightMapShape3D.new()
+	shape.map_width = n
+	shape.map_depth = n
+	shape.map_data = heights
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	_static.add_child(cs)
+
+
+func _cave_ceiling() -> void:
+	var dome := SphereMesh.new()
+	dome.radius = 150.0
+	dome.height = 300.0
+	dome.flip_faces = true
+	dome.radial_segments = 24
+	dome.rings = 12
+	var mat := Mat.std(Color(0.03, 0.035, 0.07), 1.0)
+	Mat.mesh(self, dome, mat, Vector3(0, -30, 0))
+
+	# Crystal specks in the ceiling, like a night sky underground
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var speck := Mat.sphere(0.7, 6, 3)
+	var smat := StandardMaterial3D.new()
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smat.vertex_color_use_as_albedo = true
+	smat.disable_fog = true
+	speck.material = smat
+	mm.mesh = speck
+	mm.instance_count = 320
+	var palette := [Color(0.4, 0.9, 1.0), Color(0.5, 0.7, 1.0), Color(0.7, 0.55, 1.0), Color(0.3, 1.0, 0.9)]
+	for i in mm.instance_count:
+		var a := _rng.randf() * TAU
+		var e := deg_to_rad(_rng.randf_range(22.0, 85.0))
+		var p := Vector3(cos(e) * cos(a), sin(e), cos(e) * sin(a)) * 140.0 + Vector3(0, -30, 0)
+		var s := _rng.randf_range(0.25, 0.8)
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * s), p))
+		var c: Color = palette[_rng.randi() % palette.size()]
+		mm.set_instance_color(i, c * _rng.randf_range(0.6, 1.4))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	add_child(mmi)
+
+
+# ---------------------------------------------------------------- trees
+
+func _clear_of_clearings(x: float, z: float) -> bool:
+	if Vector2(x, z).distance_to(CABIN_CLEARING) < 17.0:
+		return false
+	if Vector2(x, z).distance_to(FIGHT_CLEARING) < 12.0:
+		return false
+	return true
+
+
+func _trees() -> void:
+	for i in 1400:
+		var x := _rng.randf_range(-62, 62)
+		var z := _rng.randf_range(-62, 62)
+		if not _clear_of_clearings(x, z):
+			continue
+		var h := height_at(x, z)
+		if h > 6.0:
+			continue
+		var ok := true
+		for t in tree_spots:
+			if Vector2(t.x, t.z).distance_to(Vector2(x, z)) < 3.4:
+				ok = false
+				break
+		if ok:
+			tree_spots.append(Vector3(x, h, z))
+
+	var trunk_mm := MultiMesh.new()
+	trunk_mm.transform_format = MultiMesh.TRANSFORM_3D
+	trunk_mm.use_colors = true
+	var trunk := Mat.cyl(0.55, 1.0, 1.0, 7)
+	var tmat := Mat.std(Color.WHITE, 0.85)
+	tmat.vertex_color_use_as_albedo = true
+	trunk.material = tmat
+	trunk_mm.mesh = trunk
+	trunk_mm.instance_count = tree_spots.size()
+
+	var leaf_mm := MultiMesh.new()
+	leaf_mm.transform_format = MultiMesh.TRANSFORM_3D
+	leaf_mm.use_colors = true
+	var leaf := Mat.sphere(1.0, 9, 6)
+	var lmat := Mat.glow(Color.WHITE, Color(0.08, 0.2, 0.75), 0.4, 0.8)
+	lmat.vertex_color_use_as_albedo = true
+	leaf.material = lmat
+	leaf_mm.mesh = leaf
+	leaf_mm.instance_count = tree_spots.size() * 3
+
+	for i in tree_spots.size():
+		var p := tree_spots[i]
+		var th := _rng.randf_range(6.5, 11.0)
+		var tw := _rng.randf_range(0.32, 0.45)
+		var lean := Basis(Vector3(1, 0, 0), _rng.randf_range(-0.06, 0.06))
+		trunk_mm.set_instance_transform(i, Transform3D(lean.scaled(Vector3(tw, th, tw)),
+				p + Vector3(0, th * 0.5, 0)))
+		trunk_mm.set_instance_color(i, Color(0.06, 0.07, 0.15).lerp(Color(0.1, 0.09, 0.2), _rng.randf()))
+		var leaf_col := Color(0.05, 0.09, 0.3).lerp(Color(0.1, 0.06, 0.32), _rng.randf())
+		var k := _rng.randf_range(0.85, 1.25)
+		var blobs := [[0.7, Vector3(2.6, 1.7, 2.6)], [0.92, Vector3(2.0, 1.5, 2.0)], [1.1, Vector3(1.25, 1.1, 1.25)]]
+		for b in 3:
+			var yy: float = blobs[b][0]
+			var sc: Vector3 = blobs[b][1]
+			var off := Vector3(_rng.randf_range(-0.3, 0.3), 0, _rng.randf_range(-0.3, 0.3))
+			var rot := Basis(Vector3.UP, _rng.randf() * TAU)
+			leaf_mm.set_instance_transform(i * 3 + b, Transform3D(rot.scaled(sc * k),
+					p + Vector3(0, th * yy, 0) + off))
+			leaf_mm.set_instance_color(i * 3 + b, leaf_col.lightened(0.08 * b))
+		var cs := CollisionShape3D.new()
+		var c := CylinderShape3D.new()
+		c.radius = tw * 0.9
+		c.height = th
+		cs.shape = c
+		cs.position = p + Vector3(0, th * 0.5, 0)
+		_static.add_child(cs)
+
+	for mm in [trunk_mm, leaf_mm]:
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		add_child(mmi)
+
+
+func _mushrooms() -> void:
+	var cap_mm := MultiMesh.new()
+	cap_mm.transform_format = MultiMesh.TRANSFORM_3D
+	cap_mm.use_colors = true
+	var cap := SphereMesh.new()
+	cap.radius = 1.0
+	cap.height = 1.0
+	cap.is_hemisphere = true
+	cap.radial_segments = 10
+	cap.rings = 4
+	var cmat := Mat.glow(Color.WHITE, Color(0.2, 0.9, 1.0), 1.6)
+	cmat.vertex_color_use_as_albedo = true
+	cap.material = cmat
+	cap_mm.mesh = cap
+	var stem_mm := MultiMesh.new()
+	stem_mm.transform_format = MultiMesh.TRANSFORM_3D
+	var stem := Mat.cyl(0.6, 0.8, 1.0, 6)
+	stem.material = Mat.std(Color(0.45, 0.5, 0.7), 0.7)
+	stem_mm.mesh = stem
+	var spots: Array[Transform3D] = []
+	var caps: Array[Transform3D] = []
+	var colors: Array[Color] = []
+	for i in 420:
+		var base: Vector3
+		if tree_spots.size() > 0 and _rng.randf() < 0.7:
+			base = tree_spots[_rng.randi() % tree_spots.size()]
+			base += Vector3(_rng.randf_range(-1.6, 1.6), 0, _rng.randf_range(-1.6, 1.6))
+		else:
+			base = Vector3(_rng.randf_range(-60, 60), 0, _rng.randf_range(-60, 60))
+		if Vector2(base.x, base.z).distance_to(CABIN_CLEARING) < 9.0:
+			continue
+		base.y = height_at(base.x, base.z)
+		var s := _rng.randf_range(0.12, 0.32)
+		var sh := s * _rng.randf_range(1.2, 2.4)
+		spots.append(Transform3D(Basis().scaled(Vector3(s * 0.35, sh, s * 0.35)), base + Vector3(0, sh * 0.5, 0)))
+		caps.append(Transform3D(Basis().scaled(Vector3(s, s * 0.9, s)), base + Vector3(0, sh, 0)))
+		colors.append([Color(0.3, 1.0, 1.0), Color(0.5, 0.6, 1.0), Color(1.0, 0.5, 0.95)][_rng.randi() % 3])
+	stem_mm.instance_count = spots.size()
+	cap_mm.instance_count = caps.size()
+	for i in spots.size():
+		stem_mm.set_instance_transform(i, spots[i])
+		cap_mm.set_instance_transform(i, caps[i])
+		cap_mm.set_instance_color(i, colors[i])
+	for mm in [stem_mm, cap_mm]:
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		add_child(mmi)
+
+
+func _crystals() -> void:
+	var spots := [Vector2(-14, 10), Vector2(18, -10), Vector2(-16, -14), Vector2(-20, -38),
+			Vector2(12, -40), Vector2(-6, -58), Vector2(26, 14), Vector2(-28, 26),
+			Vector2(30, -28), Vector2(-36, -6), Vector2(8, 26), Vector2(-10, 34)]
+	var cols := [Color(0.25, 0.9, 1.0), Color(1.0, 0.35, 0.85), Color(0.6, 0.45, 1.0)]
+	for i in spots.size():
+		var sp: Vector2 = spots[i]
+		var base := ground_point(sp.x, sp.y)
+		var col: Color = cols[i % cols.size()]
+		var mat := Mat.glow(col.darkened(0.4), col, 2.6, 0.15)
+		var root := Node3D.new()
+		root.position = base
+		add_child(root)
+		for k in _rng.randi_range(3, 5):
+			var h := _rng.randf_range(1.0, 2.8)
+			var m := Mat.mesh(root, Mat.cyl(0.0, _rng.randf_range(0.2, 0.38), h, 6), mat,
+					Vector3(_rng.randf_range(-0.5, 0.5), h * 0.4, _rng.randf_range(-0.5, 0.5)),
+					Vector3(_rng.randf_range(-28, 28), _rng.randf() * 360.0, _rng.randf_range(-28, 28)))
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var l := OmniLight3D.new()
+		l.light_color = col
+		l.light_energy = 1.6
+		l.omni_range = 9.0
+		l.position = Vector3(0, 1.5, 0)
+		root.add_child(l)
+
+
+func _fireflies() -> void:
+	var p := CPUParticles3D.new()
+	p.amount = 140
+	p.lifetime = 9.0
+	p.preprocess = 9.0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(45, 3, 45)
+	p.position = Vector3(0, 3.5, -15)
+	p.gravity = Vector3.ZERO
+	p.direction = Vector3(1, 0.3, 0)
+	p.spread = 180.0
+	p.initial_velocity_min = 0.1
+	p.initial_velocity_max = 0.5
+	var m := Mat.sphere(0.05, 6, 3)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.6, 1.0, 0.8)
+	m.material = mat
+	p.mesh = m
+	add_child(p)
+
+
+# ---------------------------------------------------------------- cabin
+
+func _box_col(center: Vector3, size: Vector3) -> void:
+	var cs := CollisionShape3D.new()
+	var b := BoxShape3D.new()
+	b.size = size
+	cs.shape = b
+	cs.position = center
+	_static.add_child(cs)
+
+
+func _sphere_col(center: Vector3, r: float) -> void:
+	var cs := CollisionShape3D.new()
+	var s := SphereShape3D.new()
+	s.radius = r
+	cs.shape = s
+	cs.position = center
+	_static.add_child(cs)
+
+
+func _cabin() -> void:
+	var root := Node3D.new()
+	add_child(root)
+
+	# --- The rock the cabin is built into
+	var rock_mat := Mat.std(Color(0.16, 0.16, 0.24), 0.95)
+	var rocks := [[Vector3(10, 2, 9), Vector3(7, 5.5, 6)], [Vector3(14.5, 1, 4.5), Vector3(4.5, 3.6, 4.5)],
+			[Vector3(7, 1, 13.5), Vector3(5, 3.6, 4)], [Vector3(15, 4, 11), Vector3(4, 6, 4.5)]]
+	for r in rocks:
+		var c: Vector3 = r[0]
+		var s: Vector3 = r[1]
+		Mat.mesh(root, Mat.sphere(1.0, 12, 8), rock_mat, c, Vector3(0, 20, 0), s)
+		_sphere_col(c, minf(s.x, minf(s.y, s.z)) * 0.95)
+
+	# --- Giant mushroom
+	var stem_mat := Mat.std(Color(0.42, 0.4, 0.6), 0.8)
+	Mat.mesh(root, Mat.cyl(1.5, 2.4, 13.0, 14), stem_mat, Vector3(3, 6.5, 9), Vector3(4, 0, -3))
+	var cap_mat := Mat.glow(Color(0.42, 0.14, 0.55), Color(0.25, 0.05, 0.35), 0.6, 0.6)
+	cap_mat.rim_enabled = true
+	cap_mat.rim = 0.5
+	var cap_c := Vector3(3.6, 13.2, 9)
+	Mat.mesh(root, Mat.sphere(1.0, 24, 12), cap_mat, cap_c, Vector3.ZERO, Vector3(11, 4, 11))
+	var gill_mat := Mat.glow(Color(0.5, 0.25, 0.5), Color(0.95, 0.3, 0.85), 1.3)
+	Mat.mesh(root, Mat.cyl(10.6, 1.8, 1.0, 24), gill_mat, cap_c - Vector3(0, 0.6, 0))
+	var spot_mat := Mat.glow(Color(1.0, 0.7, 0.3), Color(1.0, 0.6, 0.2), 1.3)
+	for i in 22:
+		var a := TAU * float(i) / 22.0 + _rng.randf() * 0.2
+		var e := deg_to_rad(_rng.randf_range(2, 60))
+		var p := cap_c + Vector3(11.0 * cos(e) * cos(a), 4.0 * sin(e), 11.0 * cos(e) * sin(a))
+		var spot := Mat.mesh(root, Mat.sphere(1.0, 10, 5), spot_mat, p)
+		var rel := p - cap_c
+		var nrm := Vector3(rel.x / 121.0, rel.y / 16.0, rel.z / 121.0).normalized()
+		spot.basis = Basis(Quaternion(Vector3.UP, nrm)) * Basis.from_scale(
+				Vector3(1, 0.3, 1) * _rng.randf_range(0.45, 0.85))
+	var stem_cs := CollisionShape3D.new()
+	var stem_shape := CylinderShape3D.new()
+	stem_shape.radius = 2.1
+	stem_shape.height = 13.0
+	stem_cs.shape = stem_shape
+	stem_cs.position = Vector3(3, 6.5, 9)
+	_static.add_child(stem_cs)
+
+	# --- Log cabin (front faces -Z)
+	var x0 := -1.5
+	var x1 := 5.5
+	var z0 := 0.6
+	var z1 := 6.6
+	var log_a := Mat.std(Color(0.08, 0.09, 0.18), 0.85)
+	var log_b := Mat.std(Color(0.11, 0.1, 0.21), 0.85)
+	var end_mat := Mat.std(Color(0.3, 0.26, 0.35), 0.9)
+	var w := x1 - x0
+	var d := z1 - z0
+	for i in 9:
+		var y := 0.22 + i * 0.41
+		var m := log_a if i % 2 == 0 else log_b
+		for zz: float in [z0, z1]:
+			Mat.mesh(root, Mat.cyl(0.22, 0.22, w + 0.7, 10), m, Vector3((x0 + x1) * 0.5, y, zz), Vector3(0, 0, 90))
+			for xx: float in [x0 - 0.35, x1 + 0.35]:
+				Mat.mesh(root, Mat.cyl(0.2, 0.2, 0.02, 10), end_mat, Vector3(xx, y, zz), Vector3(0, 0, 90))
+		for xx: float in [x0, x1]:
+			Mat.mesh(root, Mat.cyl(0.21, 0.21, d + 0.7, 10), m, Vector3(xx, y + 0.2, (z0 + z1) * 0.5), Vector3(90, 0, 0))
+	_box_col(Vector3((x0 + x1) * 0.5, 1.9, (z0 + z1) * 0.5), Vector3(w + 0.6, 3.8, d + 0.6))
+
+	# Door + windows
+	var plank := Mat.std(Color(0.2, 0.13, 0.1), 0.8)
+	Mat.mesh(root, Mat.box(Vector3(1.3, 2.3, 0.14)), plank, Vector3(1.0, 1.15, z0 - 0.24))
+	var brass := Mat.std(Color(0.8, 0.55, 0.22), 0.3, 0.9)
+	Mat.mesh(root, Mat.sphere(0.07, 8, 4), brass, Vector3(1.45, 1.15, z0 - 0.33))
+	var window_mat := Mat.glow(Color(1.0, 0.7, 0.35), Color(1.0, 0.62, 0.25), 3.0)
+	var frame := Mat.std(Color(0.06, 0.05, 0.08), 0.8)
+	for wx: float in [3.6, -0.6]:
+		Mat.mesh(root, Mat.box(Vector3(1.2, 0.95, 0.12)), frame, Vector3(wx, 1.9, z0 - 0.24))
+		Mat.mesh(root, Mat.box(Vector3(1.0, 0.75, 0.14)), window_mat, Vector3(wx, 1.9, z0 - 0.25))
+		Mat.mesh(root, Mat.box(Vector3(0.06, 0.8, 0.16)), frame, Vector3(wx, 1.9, z0 - 0.27))
+
+	# Scrap metal roof
+	var scraps := [Mat.std(Color(0.45, 0.22, 0.12), 0.6, 0.55), Mat.std(Color(0.25, 0.36, 0.4), 0.45, 0.7),
+			Mat.std(Color(0.18, 0.2, 0.26), 0.5, 0.7), Mat.std(Color(0.55, 0.42, 0.2), 0.5, 0.6)]
+	var ridge_y := 5.0
+	for side: float in [-1.0, 1.0]:
+		for k in 3:
+			var px := x0 - 0.3 + (w + 0.6) * (float(k) + 0.5) / 3.0
+			var pz := (z0 + z1) * 0.5 + side * 1.75
+			var py := ridge_y - 0.95 + _rng.randf_range(-0.05, 0.05)
+			Mat.mesh(root, Mat.box(Vector3((w + 0.6) / 3.0 + 0.15, 0.08, 3.9)), scraps[(k + int(side > 0)) % 4],
+					Vector3(px, py, pz), Vector3(-29.0 * side + _rng.randf_range(-2, 2), _rng.randf_range(-3, 3), _rng.randf_range(-2, 2)))
+	# Gable ends (dark boards)
+	for xx: float in [x0 - 0.05, x1 + 0.05]:
+		var g := Mat.mesh(root, PrismMesh.new(), frame, Vector3(xx, 4.35, (z0 + z1) * 0.5), Vector3(0, 90, 0))
+		(g.mesh as PrismMesh).size = Vector3(d + 0.4, 1.3, 0.2)
+	# Chimney pipe
+	var rust := scraps[0] as StandardMaterial3D
+	Mat.mesh(root, Mat.cyl(0.24, 0.26, 2.6, 10), rust, Vector3(4.4, 5.4, 4.8))
+	Mat.mesh(root, Mat.cyl(0.36, 0.3, 0.3, 10), scraps[2], Vector3(4.4, 6.75, 4.8))
+
+	# Porch lantern with warm light
+	Mat.mesh(root, Mat.cyl(0.03, 0.03, 0.6, 6), frame, Vector3(2.3, 3.2, z0 - 0.45))
+	Mat.mesh(root, Mat.sphere(0.18, 10, 6), window_mat, Vector3(2.3, 2.8, z0 - 0.45))
+	var warm := OmniLight3D.new()
+	warm.light_color = Color(1.0, 0.65, 0.32)
+	warm.light_energy = 2.6
+	warm.omni_range = 11.0
+	warm.position = Vector3(2.3, 2.6, z0 - 1.0)
+	warm.shadow_enabled = true
+	root.add_child(warm)
+
+	# Barrels and crates
+	var barrel := Mat.std(Color(0.22, 0.32, 0.36), 0.5, 0.6)
+	for bp: Vector3 in [Vector3(-2.6, 0.55, 0.0), Vector3(-2.3, 0.55, 1.1), Vector3(6.4, 0.55, -0.2)]:
+		Mat.mesh(root, Mat.cyl(0.42, 0.42, 1.1, 12), barrel, bp)
+		Mat.mesh(root, Mat.torus(0.4, 0.45, 12), rust, bp + Vector3(0, 0.3, 0))
+		_box_col(bp, Vector3(0.84, 1.1, 0.84))
+	var crate := Mat.std(Color(0.3, 0.2, 0.13), 0.9)
+	Mat.mesh(root, Mat.box(Vector3(0.9, 0.9, 0.9)), crate, Vector3(-2.0, 0.45, -1.3), Vector3(0, 20, 0))
+	_box_col(Vector3(-2.0, 0.45, -1.3), Vector3(0.9, 0.9, 0.9))
+
+	# --- Tunnel cart: rails out of a tunnel in the rock
+	var rail := Mat.std(Color(0.35, 0.36, 0.4), 0.35, 0.85)
+	var tie := Mat.std(Color(0.16, 0.12, 0.1), 0.9)
+	var tx := 9.6
+	for rx: float in [-0.45, 0.45]:
+		Mat.mesh(root, Mat.box(Vector3(0.08, 0.1, 9.0)), rail, Vector3(tx + rx, 0.12, -0.8))
+	for k in 12:
+		Mat.mesh(root, Mat.box(Vector3(1.4, 0.08, 0.22)), tie, Vector3(tx, 0.05, 3.2 - k * 0.75))
+	var hole := StandardMaterial3D.new()
+	hole.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hole.albedo_color = Color(0.0, 0.0, 0.01)
+	Mat.mesh(root, Mat.cyl(1.55, 1.55, 0.3, 20), hole, Vector3(tx, 1.4, 3.35), Vector3(90, 0, 0))
+	var beam := Mat.std(Color(0.22, 0.15, 0.11), 0.9)
+	Mat.mesh(root, Mat.box(Vector3(0.3, 3.0, 0.3)), beam, Vector3(tx - 1.6, 1.5, 3.0))
+	Mat.mesh(root, Mat.box(Vector3(0.3, 3.0, 0.3)), beam, Vector3(tx + 1.6, 1.5, 3.0))
+	Mat.mesh(root, Mat.box(Vector3(3.7, 0.35, 0.35)), beam, Vector3(tx, 3.05, 3.0))
+	var sign_glow := Mat.glow(Color(0.2, 0.9, 1.0), Color(0.2, 0.9, 1.0), 2.0)
+	Mat.mesh(root, Mat.sphere(0.12, 8, 4), sign_glow, Vector3(tx, 3.35, 2.85))
+	# The cart
+	var cart := Node3D.new()
+	cart.position = Vector3(tx, 0.0, -1.6)
+	root.add_child(cart)
+	Mat.mesh(cart, Mat.box(Vector3(1.3, 0.75, 1.7)), rust, Vector3(0, 0.75, 0))
+	Mat.mesh(cart, Mat.box(Vector3(1.4, 0.1, 1.8)), scraps[2], Vector3(0, 1.15, 0))
+	for wx: float in [-0.45, 0.45]:
+		for wz: float in [-0.55, 0.55]:
+			Mat.mesh(cart, Mat.cyl(0.22, 0.22, 0.12, 12), scraps[2], Vector3(wx, 0.3, wz), Vector3(0, 0, 90))
+	_box_col(Vector3(tx, 0.75, -1.6), Vector3(1.4, 1.5, 1.8))

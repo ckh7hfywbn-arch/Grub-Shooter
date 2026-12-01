@@ -1,0 +1,224 @@
+class_name Raider
+extends CharacterBody3D
+## A beginner Grub Grabber Raider. Strafes, keeps his distance and fires his
+## rock Grub at you.
+
+signal defeated
+
+const GRAVITY := 16.0
+const MOVE_SPEED := 3.2
+
+var main: Node
+var player: Player
+var health := 100.0
+var max_health := 100.0
+var alive := true
+var state := "idle"
+
+var _shoot_t := 1.6
+var _strafe := 1.0
+var _strafe_t := 1.5
+var _walk := 0.0
+var _model: Node3D
+var _leg_l: Node3D
+var _leg_r: Node3D
+var _arm: Node3D
+var _hand: Node3D
+var _mats: Array[StandardMaterial3D] = []
+var _flash := 0.0
+
+
+func _ready() -> void:
+	collision_layer = 4
+	collision_mask = 1
+	var cs := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.42
+	cap.height = 1.95
+	cs.shape = cap
+	cs.position.y = 0.98
+	add_child(cs)
+	_build_model()
+
+
+func _m(c: Color, rough: float = 0.8, metal: float = 0.0) -> StandardMaterial3D:
+	var m := Mat.std(c, rough, metal)
+	_mats.append(m)
+	return m
+
+
+func _build_model() -> void:
+	_model = Node3D.new()
+	add_child(_model)
+	var pants := _m(Color(0.16, 0.15, 0.2))
+	var boots := _m(Color(0.1, 0.07, 0.06))
+	var leather := _m(Color(0.36, 0.22, 0.12), 0.7)
+	var mustard := _m(Color(0.88, 0.62, 0.16), 0.6)
+	var rust := _m(Color(0.62, 0.28, 0.12), 0.6, 0.4)
+	var skin := _m(Color(0.62, 0.44, 0.34), 0.7)
+	var red := _m(Color(0.75, 0.12, 0.1), 0.8)
+	var dark := _m(Color(0.08, 0.08, 0.1), 0.5, 0.5)
+	var lens := Mat.glow(Color(1.0, 0.5, 0.1), Color(1.0, 0.45, 0.1), 3.0)
+
+	# Legs on hip pivots so they can swing
+	_leg_l = Node3D.new()
+	_leg_l.position = Vector3(-0.16, 0.95, 0)
+	_leg_r = Node3D.new()
+	_leg_r.position = Vector3(0.16, 0.95, 0)
+	for leg in [_leg_l, _leg_r]:
+		_model.add_child(leg)
+		var cm := CapsuleMesh.new()
+		cm.radius = 0.12
+		cm.height = 0.95
+		Mat.mesh(leg, cm, pants, Vector3(0, -0.45, 0))
+		Mat.mesh(leg, Mat.box(Vector3(0.2, 0.16, 0.32)), boots, Vector3(0, -0.88, -0.05))
+
+	# Torso
+	Mat.mesh(_model, Mat.box(Vector3(0.58, 0.66, 0.34)), leather, Vector3(0, 1.28, 0))
+	Mat.mesh(_model, Mat.box(Vector3(0.62, 0.12, 0.38)), dark, Vector3(0, 0.98, 0))
+	Mat.mesh(_model, Mat.box(Vector3(0.12, 0.85, 0.36)), mustard, Vector3(0, 1.3, 0), Vector3(0, 0, 38))
+	# Grub Grabbers patch
+	Mat.mesh(_model, Mat.box(Vector3(0.18, 0.18, 0.02)), Mat.glow(Color(1, 0.5, 0.1), Color(1, 0.45, 0.1), 1.5),
+			Vector3(-0.16, 1.42, -0.18))
+	# Scrap shoulder pad
+	Mat.mesh(_model, Mat.box(Vector3(0.3, 0.12, 0.38)), rust, Vector3(-0.38, 1.62, 0), Vector3(0, 0, 22))
+	Mat.mesh(_model, Mat.cyl(0.0, 0.05, 0.16, 5), dark, Vector3(-0.44, 1.72, 0.05), Vector3(0, 0, 30))
+
+	# Head
+	Mat.mesh(_model, Mat.sphere(0.2, 14, 8), skin, Vector3(0, 1.82, 0))
+	Mat.mesh(_model, Mat.box(Vector3(0.36, 0.14, 0.3)), red, Vector3(0, 1.74, -0.06))
+	Mat.mesh(_model, Mat.box(Vector3(0.06, 0.14, 0.34)), mustard, Vector3(0, 2.02, 0.02))
+	for s: float in [-1.0, 1.0]:
+		Mat.mesh(_model, Mat.cyl(0.06, 0.06, 0.08, 10), dark, Vector3(0.08 * s, 1.87, -0.17), Vector3(90, 0, 0))
+		Mat.mesh(_model, Mat.cyl(0.045, 0.045, 0.02, 10), lens, Vector3(0.08 * s, 1.87, -0.215), Vector3(90, 0, 0))
+	Mat.mesh(_model, Mat.box(Vector3(0.42, 0.04, 0.04)), dark, Vector3(0, 1.88, -0.1))
+
+	# Left arm hangs, right arm holds the blaster forward
+	var cm2 := CapsuleMesh.new()
+	cm2.radius = 0.09
+	cm2.height = 0.7
+	Mat.mesh(_model, cm2, leather, Vector3(-0.38, 1.25, 0), Vector3(0, 0, 8))
+	_arm = Node3D.new()
+	_arm.position = Vector3(0.36, 1.55, 0)
+	_model.add_child(_arm)
+	Mat.mesh(_arm, cm2, leather, Vector3(0, 0, -0.3), Vector3(90, 0, 0))
+	Mat.mesh(_arm, Mat.box(Vector3(0.12, 0.16, 0.5)), rust, Vector3(-0.02, 0.05, -0.65))
+	Mat.mesh(_arm, Mat.cyl(0.05, 0.05, 0.3, 10), dark, Vector3(-0.02, 0.06, -0.98), Vector3(90, 0, 0))
+	Mat.mesh(_arm, Mat.torus(0.045, 0.07, 12), Mat.glow(Color(1, 0.5, 0.1), Color(1, 0.5, 0.1), 2.5),
+			Vector3(-0.02, 0.06, -1.13), Vector3(90, 0, 0))
+	var belt_lamp := OmniLight3D.new()
+	belt_lamp.light_color = Color(1.0, 0.6, 0.25)
+	belt_lamp.light_energy = 1.8
+	belt_lamp.omni_range = 3.5
+	belt_lamp.position = Vector3(0, 1.3, -0.6)
+	_model.add_child(belt_lamp)
+	_hand = Node3D.new()
+	_hand.position = Vector3(-0.02, 0.06, -1.2)
+	_arm.add_child(_hand)
+
+	# Sack of stolen Grubs on his back, a couple peeking out
+	Mat.mesh(_model, Mat.sphere(0.32, 12, 8), _m(Color(0.42, 0.33, 0.2), 0.95),
+			Vector3(0, 1.3, 0.34), Vector3.ZERO, Vector3(1, 1.15, 0.8))
+	for k in 2:
+		var g := GrubModel.build(_model, GrubModel.ROCK_BODY if k == 0 else Color(0.2, 0.45, 0.3),
+				GrubModel.ROCK_TRIM if k == 0 else Color(0.4, 1.0, 0.5), false, 1.2)
+		g.scale = Vector3.ONE * 0.6
+		g.position = Vector3(-0.12 + k * 0.24, 1.66, 0.36)
+		g.rotation_degrees = Vector3(-60, 180 + (k * 2 - 1) * 20, 0)
+
+
+func _physics_process(dt: float) -> void:
+	if not is_on_floor():
+		velocity.y -= GRAVITY * dt
+	if not alive or player == null:
+		velocity.x = 0
+		velocity.z = 0
+		move_and_slide()
+		return
+	var to := player.global_position - global_position
+	to.y = 0
+	var d := to.length()
+	if state == "idle" and d < 30.0:
+		_engage()
+	var moving := false
+	if state == "fight" and player.alive:
+		rotation.y = lerp_angle(rotation.y, atan2(-to.x, -to.z), minf(8.0 * dt, 1.0))
+		var fwd := to.normalized()
+		var side := Vector3(-fwd.z, 0, fwd.x)
+		var want := Vector3.ZERO
+		if d > 15.0:
+			want += fwd
+		elif d < 8.0:
+			want -= fwd
+		_strafe_t -= dt
+		if _strafe_t <= 0.0:
+			_strafe *= -1.0
+			_strafe_t = randf_range(1.2, 2.6)
+		want += side * _strafe * 0.8
+		velocity.x = want.x * MOVE_SPEED
+		velocity.z = want.z * MOVE_SPEED
+		moving = want.length() > 0.1
+		_shoot_t -= dt
+		if _shoot_t <= 0.0:
+			_shoot_t = randf_range(1.8, 2.6)
+			_shoot()
+	else:
+		velocity.x = 0
+		velocity.z = 0
+	move_and_slide()
+	if moving:
+		_walk += dt * 9.0
+	_leg_l.rotation.x = sin(_walk) * 0.5 if moving else 0.0
+	_leg_r.rotation.x = -sin(_walk) * 0.5 if moving else 0.0
+
+
+func _process(dt: float) -> void:
+	_flash = maxf(_flash - dt * 4.0, 0.0)
+	for m in _mats:
+		m.emission_enabled = _flash > 0.0
+		m.emission = Color(1, 0.2, 0.2)
+		m.emission_energy_multiplier = _flash * 2.0
+	_arm.rotation.x = lerpf(_arm.rotation.x, 0.0, minf(dt * 6.0, 1.0))
+
+
+func _engage() -> void:
+	if state == "fight":
+		return
+	state = "fight"
+	main.on_raider_engaged()
+
+
+func _shoot() -> void:
+	var from := _hand.global_position
+	var target := player.global_position + Vector3(0, 1.3, 0) + Vector3(
+			randf_range(-1, 1), randf_range(-0.4, 0.8), randf_range(-1, 1)) * 0.9
+	main.spawn_shot(from, (target - from).normalized(), 24.0, false, 8.0, false, self)
+	_arm.rotation.x = 0.45
+
+
+func take_damage(d: float) -> void:
+	if not alive:
+		return
+	health = maxf(health - d, 0.0)
+	_flash = 1.0
+	_engage()
+	main.hud.enemy = health / max_health
+	if health <= 0.0:
+		_die()
+
+
+func _die() -> void:
+	alive = false
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(_model, "rotation_degrees:x", 85.0, 0.6).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_model, "position:y", 0.25, 0.6)
+	defeated.emit()
+
+
+func reset_to(pos: Vector3) -> void:
+	global_position = pos
+	health = max_health
+	alive = true
+	state = "idle"
+	_model.rotation_degrees = Vector3.ZERO
+	_model.position = Vector3.ZERO
