@@ -32,8 +32,8 @@ func setup(pos: Vector3, dir: Vector3, speed: float, is_player: bool, dmg: float
 	if not is_player:
 		body_col = GrubModel.ROCK_BODY
 		trim_col = GrubModel.ROCK_TRIM
-	# world = 1, player = 2, enemy = 4
-	_mask = 1 | (4 if is_player else 2)
+	# world = 1, player = 2, enemy body = 4, enemy hitbox = 8
+	_mask = 1 | (8 if is_player else 2)
 
 
 func _ready() -> void:
@@ -49,6 +49,12 @@ func _face() -> void:
 
 func _hatch() -> void:
 	_hatched = true
+	var main := get_parent()
+	if from_player and main.get("sfx"):
+		main.sfx.play_at("hatch", global_position, -4.0 if not power else 1.0)
+	if power and main.has_method("slowmo"):
+		# Guppy bursting into his full form gets a beat of slow motion
+		main.slowmo(0.22, 0.3)
 	_model.queue_free()
 	_model = GrubModel.build(self, body_col, trim_col, true, 4.0)
 	if power:
@@ -94,8 +100,34 @@ func _physics_process(dt: float) -> void:
 	if shooter:
 		q.exclude = [shooter.get_rid()]
 	var r := space.intersect_ray(q)
+	# Grubs are chunky: sweep a ball, not a thin line, so near-misses on a
+	# target still connect. Walls and ground use the plain ray above.
+	var hit_t := 2.0
+	var hit_pos := Vector3.ZERO
+	var hit_col: Object = null
 	if not r.is_empty():
-		_impact(r.position, r.collider)
+		hit_t = global_position.distance_to(r.position) / maxf(step.length(), 0.0001)
+		hit_pos = r.position
+		hit_col = r.collider
+	var sq := PhysicsShapeQueryParameters3D.new()
+	var ball := SphereShape3D.new()
+	ball.radius = (0.75 if power else 0.32) if from_player else 0.2
+	sq.shape = ball
+	sq.transform = Transform3D(Basis(), global_position)
+	sq.motion = step
+	sq.collision_mask = _mask & ~1
+	if shooter:
+		sq.exclude = [shooter.get_rid()]
+	var cm := space.cast_motion(sq)
+	if cm.size() == 2 and cm[1] < 1.0 and cm[1] < hit_t:
+		sq.transform.origin = global_position + step * cm[1]
+		var info := space.get_rest_info(sq)
+		if not info.is_empty():
+			hit_pos = global_position + step * cm[1]
+			hit_col = instance_from_id(info.collider_id)
+			hit_t = cm[1]
+	if hit_t <= 1.0:
+		_impact(hit_pos, hit_col)
 		return
 	global_position += step
 	velocity.y -= 3.0 * dt
@@ -108,13 +140,31 @@ func _physics_process(dt: float) -> void:
 
 func _impact(pos: Vector3, collider: Object) -> void:
 	var scene_root := get_parent()
+	var s: Sfx = scene_root.get("sfx")
+	if s:
+		if not from_player:
+			s.play_at("rock_impact", pos, -2.0)
+		elif power:
+			s.play_at("shatter_big", pos, 3.0)
+			s.play("burst", 0.0, 0.0)
+		else:
+			s.play_at("shatter", pos, -1.0)
 	var size := 2.2 if power else 1.0
-	FX.burst(scene_root, pos, body_col, trim_col, 40 if power else 24, size)
+	# A rock Grub smacking you in the face shouldn't blind you: small burst,
+	# pushed a little away from the camera, no flash ball.
+	var on_player := collider is Player
+	if on_player:
+		FX.burst(scene_root, pos - velocity.normalized() * 0.6, body_col, trim_col, 10, 0.45, false)
+	else:
+		FX.burst(scene_root, pos, body_col, trim_col, 40 if power else 24, size)
 	if power:
 		FX.ring(scene_root, pos, trim_col, 1.2)
 		FX.burst(scene_root, pos + Vector3(1.5, 0.5, 0), body_col, trim_col, 20, 1.3)
 		FX.burst(scene_root, pos + Vector3(-1.5, 0.5, 0.5), body_col, trim_col, 20, 1.3)
-	if collider and collider.has_method("take_damage"):
-		collider.take_damage(damage)
-		hit.emit(collider, damage)
+	var target: Object = collider
+	if target and target.has_meta("target"):
+		target = target.get_meta("target")
+	if target and target.has_method("take_damage"):
+		target.take_damage(damage)
+		hit.emit(target, damage)
 	queue_free()

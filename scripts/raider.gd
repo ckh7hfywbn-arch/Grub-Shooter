@@ -26,6 +26,8 @@ var _arm: Node3D
 var _hand: Node3D
 var _mats: Array[StandardMaterial3D] = []
 var _flash := 0.0
+var _knock := Vector3.ZERO
+var _stagger := 0.0
 
 
 func _ready() -> void:
@@ -38,7 +40,31 @@ func _ready() -> void:
 	cs.shape = cap
 	cs.position.y = 0.98
 	add_child(cs)
+	_build_hurtbox()
 	_build_model()
+
+
+## Hitbox for Grub shots. Bigger than the movement capsule so it covers his
+## shoulders, the sack on his back and the blaster arm, like he looks.
+func _build_hurtbox() -> void:
+	var hb := StaticBody3D.new()
+	hb.collision_layer = 8
+	hb.collision_mask = 0
+	hb.set_meta("target", self)
+	add_child(hb)
+	var body := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.62
+	cap.height = 2.35
+	body.shape = cap
+	body.position.y = 1.12
+	hb.add_child(body)
+	var arm := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(0.5, 0.45, 1.1)
+	arm.shape = box
+	arm.position = Vector3(0.3, 1.55, -0.6)
+	hb.add_child(arm)
 
 
 func _m(c: Color, rough: float = 0.8, metal: float = 0.0) -> StandardMaterial3D:
@@ -155,16 +181,19 @@ func _physics_process(dt: float) -> void:
 			_strafe *= -1.0
 			_strafe_t = randf_range(1.2, 2.6)
 		want += side * _strafe * 0.8
-		velocity.x = want.x * MOVE_SPEED
-		velocity.z = want.z * MOVE_SPEED
+		var spd := MOVE_SPEED * (0.25 if _stagger > 0.0 else 1.0)
+		velocity.x = want.x * spd + _knock.x
+		velocity.z = want.z * spd + _knock.z
 		moving = want.length() > 0.1
-		_shoot_t -= dt
+		_shoot_t -= dt * (0.0 if _stagger > 0.0 else 1.0)
 		if _shoot_t <= 0.0:
 			_shoot_t = randf_range(1.8, 2.6)
 			_shoot()
 	else:
-		velocity.x = 0
-		velocity.z = 0
+		velocity.x = _knock.x
+		velocity.z = _knock.z
+	_knock = _knock.move_toward(Vector3.ZERO, dt * 14.0)
+	_stagger = maxf(_stagger - dt, 0.0)
 	move_and_slide()
 	if moving:
 		_walk += dt * 9.0
@@ -179,6 +208,10 @@ func _process(dt: float) -> void:
 		m.emission = Color(1, 0.2, 0.2)
 		m.emission_energy_multiplier = _flash * 2.0
 	_arm.rotation.x = lerpf(_arm.rotation.x, 0.0, minf(dt * 6.0, 1.0))
+	if alive:
+		# recoil back from a hit, then straighten up
+		_model.rotation.x = lerpf(_model.rotation.x, 0.0, minf(dt * 7.0, 1.0))
+		_model.rotation.z = lerpf(_model.rotation.z, 0.0, minf(dt * 7.0, 1.0))
 
 
 func _engage() -> void:
@@ -202,6 +235,17 @@ func take_damage(d: float) -> void:
 	health = maxf(health - d, 0.0)
 	_flash = 1.0
 	_engage()
+	# Stagger: knocked back away from the player, rocked on his heels
+	var big := d >= 30.0
+	if player:
+		var away := global_position - player.global_position
+		away.y = 0
+		_knock = away.normalized() * (9.0 if big else 3.5)
+	_stagger = 0.5 if big else 0.18
+	_model.rotation.x = 0.35 if big else 0.16
+	_model.rotation.z = randf_range(-0.12, 0.12)
+	if main and main.sfx:
+		main.sfx.play_at("raider_hit", global_position + Vector3(0, 1.3, 0), 0.0)
 	main.hud.enemy = health / max_health
 	if health <= 0.0:
 		_die()

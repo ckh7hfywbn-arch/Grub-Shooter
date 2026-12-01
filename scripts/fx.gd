@@ -4,7 +4,7 @@ extends RefCounted
 
 
 static func burst(parent: Node, pos: Vector3, dark: Color, glow_col: Color,
-		amount: int = 26, size: float = 1.0) -> void:
+		amount: int = 26, size: float = 1.0, flash: bool = true) -> void:
 	var root := Node3D.new()
 	parent.add_child(root)
 	root.global_position = pos
@@ -47,15 +47,16 @@ static func burst(parent: Node, pos: Vector3, dark: Color, glow_col: Color,
 
 	var light := OmniLight3D.new()
 	light.light_color = glow_col
-	light.light_energy = 7.0
+	light.light_energy = 7.0 if flash else 1.2
 	light.omni_range = 7.0 * size
 	root.add_child(light)
 
-	var flash := Mat.mesh(root, Mat.sphere(0.35 * size, 12, 6), Mat.additive(glow_col))
 	var tw := root.create_tween().set_parallel(true)
 	tw.tween_property(light, "light_energy", 0.0, 0.45)
-	tw.tween_property(flash, "scale", Vector3.ONE * 3.5, 0.25)
-	tw.tween_property(flash, "transparency", 1.0, 0.25)
+	if flash:
+		var ball := Mat.mesh(root, Mat.sphere(0.35 * size, 12, 6), Mat.additive(glow_col))
+		tw.tween_property(ball, "scale", Vector3.ONE * 3.5, 0.25)
+		tw.tween_property(ball, "transparency", 1.0, 0.25)
 	root.get_tree().create_timer(1.7).timeout.connect(root.queue_free)
 
 

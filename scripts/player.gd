@@ -35,6 +35,11 @@ var _bob := 0.0
 var _vm_base := Vector3(0.3, -0.29, -0.6)
 var _recoil := 0.0
 var _t := 0.0
+var _kick := 0.0
+var _landed := false
+var _landed_power := false
+var _gup_react := ""
+var _gup_react_t := 9.0
 
 
 func _ready() -> void:
@@ -111,10 +116,19 @@ func _physics_process(dt: float) -> void:
 	var look := Vector2.ZERO
 	if touch:
 		look = touch.consume_look()
-	yaw -= look.x * LOOK_SENS
-	pitch = clampf(pitch - look.y * LOOK_SENS, -1.35, 1.35)
+	# Aim help: the crosshair gets a little "sticky" over the Raider and,
+	# while you're actively aiming, drifts gently onto him.
+	var assist := _assist_info()
+	var sens := LOOK_SENS * (0.6 if assist.near else 1.0)
+	yaw -= look.x * sens
+	pitch = clampf(pitch - look.y * sens, -1.35, 1.35)
+	var aiming := look.length() > 0.5 or (touch and touch.move_vector.length() > 0.2)
+	if assist.near and aiming:
+		var pull := minf(dt * 4.0, 1.0)
+		yaw = lerp_angle(yaw, assist.yaw, pull * 0.35)
+		pitch = lerpf(pitch, assist.pitch, pull * 0.25)
 	rotation.y = yaw
-	head.rotation.x = pitch
+	head.rotation.x = pitch + _kick
 
 	var input := Vector2.ZERO
 	if touch:
@@ -160,9 +174,28 @@ func _process(dt: float) -> void:
 	viewmodel.position = _vm_base + Vector3(sin(_bob) * 0.012, absf(cos(_bob)) * 0.012, 0) * amt \
 			+ Vector3(0, 0, 0.07) * _recoil
 	viewmodel.rotation.x = 0.25 * _recoil
+	_kick = lerpf(_kick, 0.0, minf(dt * 9.0, 1.0))
 	if chamber_guppy:
-		chamber_guppy.rotation.y = sin(_t * 2.0) * 0.25
-		chamber_guppy.rotation.z = sin(_t * 3.1) * 0.08
+		_gup_react_t += dt
+		var ry := sin(_t * 2.0) * 0.25
+		var rz := sin(_t * 3.1) * 0.08
+		var py := 0.035
+		var rt := _gup_react_t
+		match _gup_react:
+			"happy", "cheer":
+				# little hops and a spin
+				var hops := 3.0 if _gup_react == "cheer" else 2.0
+				var dur := 0.9 if _gup_react == "cheer" else 0.55
+				if rt < dur:
+					py += absf(sin(rt / dur * PI * hops)) * 0.05
+					ry += rt / dur * TAU
+			"hurt":
+				if rt < 0.5:
+					rz += sin(rt * 70.0) * 0.18 * (1.0 - rt / 0.5)
+					py -= 0.012 * (1.0 - rt / 0.5)
+		chamber_guppy.rotation.y = ry
+		chamber_guppy.rotation.z = rz
+		chamber_guppy.position.y = py
 	_shake = maxf(_shake - dt * 2.5, 0.0)
 	cam.position = Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.06
 
@@ -172,19 +205,42 @@ func _aim_dir() -> Vector3:
 	var origin := cam.global_position
 	var target := origin + fwd * 80.0
 	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(origin, target, 1 | 4)
+	var q := PhysicsRayQueryParameters3D.create(origin, target, 1 | 8)
 	q.exclude = [get_rid()]
 	var r := space.intersect_ray(q)
 	if not r.is_empty():
 		target = r.position
-	# Light aim assist toward the Raider
+	# Aim assist: if the crosshair is close to the Raider, send Guppy at his
+	# chest, leading him if he's strafing.
 	var raider: Node3D = main.raider
 	if raider and raider.alive:
-		var chest: Vector3 = raider.global_position + Vector3(0, 1.3, 0)
+		var chest: Vector3 = raider.global_position + Vector3(0, 1.25, 0)
 		var to := chest - origin
-		if to.length() < 45.0 and fwd.angle_to(to) < deg_to_rad(7.0):
-			target = chest
+		var d := to.length()
+		var cone := deg_to_rad(lerpf(14.0, 7.0, clampf(d / 40.0, 0.0, 1.0)))
+		if d < 45.0 and fwd.angle_to(to) < cone:
+			var flat_v: Vector3 = raider.velocity * Vector3(1, 0, 1)
+			target = chest + flat_v * (d / 44.0)
 	return (target - muzzle.global_position).normalized()
+
+
+func _assist_info() -> Dictionary:
+	var out := {"near": false, "yaw": yaw, "pitch": pitch}
+	var raider: Node3D = main.raider if main else null
+	if raider == null or not raider.alive or cam == null:
+		return out
+	var chest: Vector3 = raider.global_position + Vector3(0, 1.25, 0)
+	var to := chest - cam.global_position
+	var d := to.length()
+	if d > 40.0 or d < 1.0:
+		return out
+	var fwd := -cam.global_basis.z
+	if fwd.angle_to(to) > deg_to_rad(lerpf(10.0, 5.0, d / 40.0)):
+		return out
+	out.near = true
+	out.yaw = atan2(-to.x, -to.z)
+	out.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+	return out
 
 
 func try_fire() -> void:
@@ -194,8 +250,10 @@ func try_fire() -> void:
 	_cooldown = GUPPY_RETURN
 	_return_total = GUPPY_RETURN
 	chamber_guppy.visible = false
+	_landed = false
 	main.spawn_shot(muzzle.global_position, _aim_dir(), 44.0, true, 12.0, false, self)
 	_recoil = 1.0
+	_kick = 0.03
 	_shake = maxf(_shake, 0.2)
 
 
@@ -207,9 +265,14 @@ func try_power() -> void:
 	_cooldown = 1.1
 	_return_total = 1.1
 	chamber_guppy.visible = false
+	_landed = false
 	main.spawn_shot(muzzle.global_position, _aim_dir(), 38.0, true, 45.0, true, self)
 	_recoil = 1.6
+	_kick = 0.09
 	_shake = 1.0
+	var tw := create_tween()
+	tw.tween_property(cam, "fov", 90.0, 0.08).set_ease(Tween.EASE_OUT)
+	tw.tween_property(cam, "fov", 78.0, 0.45).set_trans(Tween.TRANS_SINE)
 	main.hud.power = 0.0
 	main.hud.power_burst()
 
@@ -220,6 +283,24 @@ func _guppy_return() -> void:
 	chamber_guppy.scale = Vector3.ONE * 0.1
 	create_tween().tween_property(chamber_guppy, "scale", Vector3.ONE * 0.45, 0.18) \
 			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	main.sfx.play("lockin", -8.0)
+	if _landed:
+		# He's proud of himself
+		guppy_react("happy")
+		main.sfx.guppy("happy")
+	elif randf() < 0.3:
+		main.sfx.guppy("lockin", false, -6.0)
+
+
+## Called when the shot Guppy was just fired as hits the Raider.
+func on_shot_landed(was_power: bool) -> void:
+	_landed = true
+	_landed_power = was_power
+
+
+func guppy_react(kind: String) -> void:
+	_gup_react = kind
+	_gup_react_t = 0.0
 
 
 func guppy_return_progress() -> float:
@@ -229,7 +310,11 @@ func guppy_return_progress() -> float:
 
 
 func add_power(dmg: float) -> void:
+	var was := power
 	power = minf(100.0, power + dmg * 1.9)
+	if was < 100.0 and power >= 100.0:
+		main.sfx.play("power_ready", -3.0, 0.0)
+		Sfx.buzz(60)
 	main.hud.power = power / 100.0
 
 
@@ -238,6 +323,12 @@ func take_damage(d: float) -> void:
 		return
 	health = maxf(health - d, 0.0)
 	_shake = maxf(_shake, 0.5)
+	_kick = -0.04
+	main.sfx.play("player_hurt", -2.0)
+	Sfx.buzz(70)
+	if _guppy_ready:
+		guppy_react("hurt")
+		main.sfx.guppy("hurt", false, -4.0)
 	main.hud.health = health / 100.0
 	main.hud.hurt()
 	if health <= 0.0:

@@ -45,6 +45,9 @@ var _hint_a := 0.0
 
 var _parts: Array[Dictionary] = []
 var _stack_bottom := 0.0
+var _hitmark := 0.0
+var _hitmark_power := false
+var _numbers: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
 
 
@@ -96,6 +99,20 @@ func enemy_reset() -> void:
 	enemy = -1.0
 
 
+## Hit confirmation around the crosshair.
+func hitmark(is_power: bool = false) -> void:
+	_hitmark = 1.0
+	_hitmark_power = is_power
+
+
+## Damage that pops off the target and floats up.
+func damage_number(world_pos: Vector3, amount: float, big: bool = false) -> void:
+	_numbers.append({"p": world_pos, "n": int(round(amount)), "big": big, "t": 0.0,
+			"dx": _rng.randf_range(-30, 30)})
+	if _numbers.size() > 8:
+		_numbers.pop_front()
+
+
 func power_ready() -> void:
 	_ready_callout = 2.4
 
@@ -121,6 +138,11 @@ func _process(dt: float) -> void:
 	_burst = maxf(_burst - dt * 1.4, 0.0)
 	_ready_callout = maxf(_ready_callout - dt, 0.0)
 	_enemy_hit = maxf(_enemy_hit - dt * 3.0, 0.0)
+	_hitmark = maxf(_hitmark - dt * 4.0, 0.0)
+	for i in range(_numbers.size() - 1, -1, -1):
+		_numbers[i]["t"] += dt
+		if _numbers[i]["t"] > 0.9:
+			_numbers.remove_at(i)
 
 	# trailing bars: the white chunk catches up after a beat
 	if health > _health_trail:
@@ -231,7 +253,9 @@ func _update_parts(dt: float) -> void:
 func _draw() -> void:
 	var ins := UiLayout.insets(size)
 	_draw_vignettes()
+	_draw_numbers()
 	_draw_crosshair()
+	_draw_hitmark()
 	_draw_health(Vector2(ins.x, ins.y))
 	_draw_rig(UiLayout.rig_rect(size))
 	var hint_y := ins.y + 8.0
@@ -292,6 +316,40 @@ func _draw_crosshair() -> void:
 		draw_polyline(pts, Color(col, a), 2.2, true)
 	draw_circle(c, 3.6, Color(K.INK, 0.7 * a))
 	draw_circle(c, 2.2, Color(K.VIOLET_HOT if not on_enemy else K.DANGER, a))
+
+
+func _draw_hitmark() -> void:
+	if _hitmark <= 0.0:
+		return
+	var c := size * 0.5
+	var col := K.VIOLET_HOT if _hitmark_power else K.WHITE
+	var a := _hitmark
+	var r0 := 14.0 + (1.0 - _hitmark) * 6.0
+	var r1 := r0 + (13.0 if _hitmark_power else 9.0)
+	for i in 4:
+		var d := Vector2.from_angle(PI / 4 + i * PI / 2)
+		draw_line(c + d * r0, c + d * r1, Color(K.INK, 0.8 * a), 6.0, true)
+		draw_line(c + d * r0, c + d * r1, Color(col, a), 3.0, true)
+
+
+func _draw_numbers() -> void:
+	if player == null or _numbers.is_empty():
+		return
+	var cam := player.cam
+	for q in _numbers:
+		var wp: Vector3 = q["p"]
+		if cam.is_position_behind(wp):
+			continue
+		var t: float = q["t"]
+		var sp := cam.unproject_position(wp) + Vector2(q["dx"] * t, -70.0 * t)
+		var big: bool = q["big"]
+		var pop := 1.0 + 0.6 * maxf(0.0, 1.0 - t / 0.12)
+		var a := clampf((0.9 - t) / 0.3, 0.0, 1.0)
+		var fs := int((44 if big else 30) * pop)
+		var col := K.VIOLET_HOT if big else Color(1.0, 0.92, 0.55)
+		draw_set_transform(sp, deg_to_rad(-6 if big else 4), Vector2.ONE)
+		K.text(self, K.display(), Vector2(0, 0), str(q["n"]), fs, col, HORIZONTAL_ALIGNMENT_CENTER, -1, a)
+		draw_set_transform(Vector2.ZERO)
 
 
 func _aim_on_enemy() -> bool:

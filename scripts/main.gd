@@ -9,10 +9,14 @@ var player: Player
 var raider: Raider
 var hud: Hud
 var touch: TouchControls
+var sfx: Sfx
 var _won := false
+var _slow_until := 0
 
 
 func _ready() -> void:
+	sfx = Sfx.new()
+	add_child(sfx)
 	world = World.new()
 	add_child(world)
 	world.build()
@@ -71,9 +75,41 @@ func spawn_shot(pos: Vector3, dir: Vector3, speed: float, is_player: bool, dmg: 
 	s.setup(pos, dir, speed, is_player, dmg, is_power, who)
 	add_child(s)
 	if is_player:
+		sfx.play("launch", -1.0 if not is_power else 2.0)
+		if is_power:
+			sfx.guppy("power", true, 0.0)
+		elif randf() < 0.65:
+			sfx.guppy("launch")
+		Sfx.buzz(20 if not is_power else 90)
 		s.hit.connect(func(target: Node, d: float):
 			if target == raider:
-				player.add_power(d))
+				player.add_power(d)
+				player.on_shot_landed(is_power)
+				hud.hitmark(is_power)
+				hud.damage_number(raider.global_position + Vector3(0, 2.1, 0), d, is_power)
+				hitstop(0.13 if is_power else 0.055)
+				Sfx.buzz(35 if not is_power else 140))
+	else:
+		sfx.play_at("rock_launch", pos, -3.0)
+
+
+## Freeze the action for a split second so hits land with weight.
+func hitstop(secs: float, scale: float = 0.04) -> void:
+	slowmo(secs, scale)
+
+
+func slowmo(secs: float, scale: float) -> void:
+	var until := Time.get_ticks_msec() + int(secs * 1000.0)
+	if Engine.time_scale < 1.0 and until <= _slow_until:
+		return
+	_slow_until = until
+	Engine.time_scale = minf(Engine.time_scale, scale) if Engine.time_scale < 1.0 else scale
+
+
+func _process(_dt: float) -> void:
+	# Real-clock timer, so slow motion always ends on time
+	if Engine.time_scale < 1.0 and Time.get_ticks_msec() >= _slow_until:
+		Engine.time_scale = 1.0
 
 
 func on_raider_engaged() -> void:
@@ -81,6 +117,7 @@ func on_raider_engaged() -> void:
 	hud.enemy_engage()
 	hud.set_hint("Take down the Raider")
 	hud.banner("GRUB GRABBER!", "Raider spotted", "alert", 2.0)
+	sfx.play("alert", -4.0, 0.0)
 
 
 func _on_raider_defeated() -> void:
@@ -88,10 +125,16 @@ func _on_raider_defeated() -> void:
 	hud.enemy_defeated()
 	hud.set_hint("")
 	hud.banner("RAIDER DOWN", "Guppy's first win", "victory", 3.2)
+	sfx.play_at("raider_down", raider.global_position, 0.0)
+	get_tree().create_timer(0.35).timeout.connect(func():
+		sfx.play("victory", -3.0, 0.0)
+		sfx.guppy("cheer", true, 0.0)
+		player.guppy_react("cheer"))
 
 
 func _on_player_died() -> void:
 	hud.banner("GET BACK UP", "", "alert", 2.4)
+	Engine.time_scale = 1.0
 	get_tree().create_timer(2.6).timeout.connect(func():
 		respawn_player()
 		raider.reset_to(world.ground_point(RAIDER_SPAWN.x, RAIDER_SPAWN.y) + Vector3(0, 0.2, 0))
@@ -157,10 +200,30 @@ func _run_shots(dir: String) -> void:
 	player.try_fire()
 	await _wait(0.05)
 	await _snap(dir, "04_launched")
-	await _wait(0.3)
+	await _wait(0.2)
+	await _snap(dir, "05a_hit")
+	await _wait(0.1)
 	await _snap(dir, "05_returning")
 	await _wait(0.33)
 	await _snap(dir, "06_locked_in")
+	# A clean hit: freeze the Raider, aim at him, fire, catch the impact
+	raider.set_physics_process(false)
+	var chest := raider.global_position + Vector3(0, 1.25, 0)
+	var dd := chest - player.cam.global_position
+	player.yaw = atan2(-dd.x, -dd.z)
+	player.pitch = atan2(dd.y, Vector2(dd.x, dd.z).length())
+	await _wait(0.1)
+	var hp0 := raider.health
+	player.try_fire()
+	for i in 60:
+		await get_tree().process_frame
+		if raider.health < hp0:
+			break
+	for i in 4:
+		await get_tree().process_frame
+	await _snap(dir, "06b_hit_confirm")
+	raider.set_physics_process(true)
+	await _wait(0.6)
 	player.take_damage(48)
 	player.add_power(35)
 	await _wait(0.12)
@@ -195,6 +258,53 @@ func _check(name: String, ok: bool) -> void:
 	print(("PASS  " if ok else "FAIL  ") + name)
 	if not ok:
 		_fails += 1
+
+
+## Fires Guppy at the outer edges of the Raider's body (no aim assist) and
+## checks every one connects.
+func _hitbox_test() -> void:
+	raider.set_physics_process(false)
+	raider.reset_to(world.ground_point(-4, -46) + Vector3(0, 0.2, 0))
+	_place(world.ground_point(-4, -31) + Vector3(0, 0.1, 0), 0, 0)
+	var to := player.global_position - raider.global_position
+	raider.rotation.y = atan2(to.x, to.z)
+	await _wait(0.3)
+	var spots := {
+		"left shoulder": Vector3(-0.5, 1.62, 0), "right shoulder": Vector3(0.48, 1.6, 0),
+		"top of head": Vector3(0, 2.02, 0), "boot": Vector3(0.16, 0.12, 0),
+		"blaster arm": Vector3(0.34, 1.6, -0.9), "left hand": Vector3(-0.45, 1.0, 0),
+		"knee": Vector3(-0.16, 0.5, 0),
+	}
+	var hits := 0
+	for k: String in spots:
+		raider.health = raider.max_health
+		var target := raider.to_global(spots[k])
+		var from := player.cam.global_position
+		spawn_shot(from, (target - from).normalized(), 44.0, true, 1.0, false, player)
+		await _wait(0.6)
+		var ok := raider.health < raider.max_health
+		print("   edge shot ", k, ": ", "HIT" if ok else "miss")
+		if ok:
+			hits += 1
+	_check("edge shots land (%d/%d)" % [hits, spots.size()], hits == spots.size())
+	# Near misses with aim assist: crosshair a few degrees off his chest
+	var assisted := 0
+	var offs := [Vector2(4, 0), Vector2(-5, 1), Vector2(6, -2), Vector2(0, 5)]
+	for o: Vector2 in offs:
+		raider.health = raider.max_health
+		var chest := raider.global_position + Vector3(0, 1.25, 0)
+		var d := chest - player.cam.global_position
+		player.yaw = atan2(-d.x, -d.z) + deg_to_rad(o.x)
+		player.pitch = atan2(d.y, Vector2(d.x, d.z).length()) + deg_to_rad(o.y)
+		player.rotation.y = player.yaw
+		player.head.rotation.x = player.pitch
+		await _wait(0.05)
+		player.try_fire()
+		await _wait(0.9)
+		if raider.health < raider.max_health:
+			assisted += 1
+	_check("near-miss aim gets helped (%d/%d)" % [assisted, offs.size()], assisted == offs.size())
+	raider.reset_to(world.ground_point(-4, -46) + Vector3(0, 0.2, 0))
 
 
 func _run_uitest() -> void:
@@ -264,5 +374,7 @@ func _run_uitest() -> void:
 	_check("Raider defeat shows stamp", hud._enemy_state == "defeat" and not raider.alive)
 	await _wait(3.2)
 	_check("Raider plate clears", hud._enemy_state == "hidden")
+	await _hitbox_test()
+	_check("all %d sounds loaded" % Sfx.NAMES.size(), sfx._streams.size() == Sfx.NAMES.size())
 	print("UITEST DONE, fails=", _fails)
 	get_tree().quit()
