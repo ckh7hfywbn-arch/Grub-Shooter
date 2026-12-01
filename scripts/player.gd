@@ -26,6 +26,10 @@ var chamber_guppy: Node3D
 
 var _cooldown := 0.0
 var _guppy_ready := true
+var _return_total := GUPPY_RETURN
+var guppy_ready: bool:
+	get:
+		return _guppy_ready
 var _shake := 0.0
 var _bob := 0.0
 var _vm_base := Vector3(0.3, -0.29, -0.6)
@@ -188,6 +192,7 @@ func try_fire() -> void:
 		return
 	_guppy_ready = false
 	_cooldown = GUPPY_RETURN
+	_return_total = GUPPY_RETURN
 	chamber_guppy.visible = false
 	main.spawn_shot(muzzle.global_position, _aim_dir(), 44.0, true, 12.0, false, self)
 	_recoil = 1.0
@@ -200,12 +205,13 @@ func try_power() -> void:
 	power = 0.0
 	_guppy_ready = false
 	_cooldown = 1.1
+	_return_total = 1.1
 	chamber_guppy.visible = false
 	main.spawn_shot(muzzle.global_position, _aim_dir(), 38.0, true, 45.0, true, self)
 	_recoil = 1.6
 	_shake = 1.0
 	main.hud.power = 0.0
-	main.hud.show_msg("OBSIDIAN BURST!", 1.6, Color(0.9, 0.6, 1.0))
+	main.hud.power_burst()
 
 
 func _guppy_return() -> void:
@@ -216,12 +222,15 @@ func _guppy_return() -> void:
 			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
+func guppy_return_progress() -> float:
+	if _guppy_ready:
+		return 1.0
+	return clampf(1.0 - _cooldown / maxf(_return_total, 0.01), 0.0, 1.0)
+
+
 func add_power(dmg: float) -> void:
-	var was := power
 	power = minf(100.0, power + dmg * 1.9)
 	main.hud.power = power / 100.0
-	if was < 100.0 and power >= 100.0:
-		main.hud.show_msg("POWER MOVE READY", 2.0, Color(0.9, 0.6, 1.0))
 
 
 func take_damage(d: float) -> void:

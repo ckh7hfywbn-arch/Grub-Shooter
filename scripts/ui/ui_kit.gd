@@ -1,0 +1,391 @@
+class_name UiKit
+extends RefCounted
+## Grub Shooter's visual language. Everything on screen is drawn from these
+## pieces: chunky outlined plates with cut corners, bolts, skewed energy cells,
+## and a small set of hand-built icons.
+
+# ---------------------------------------------------------------- palette
+const INK := Color(0.02, 0.015, 0.04)            # heavy outlines
+const MIDNIGHT := Color(0.09, 0.05, 0.17)        # deep midnight purple
+const MIDNIGHT_HI := Color(0.17, 0.1, 0.29)
+const VIOLET := Color(0.66, 0.3, 1.0)            # electric violet
+const VIOLET_HOT := Color(0.88, 0.6, 1.0)
+const CYAN := Color(0.25, 0.95, 0.95)
+const TEAL := Color(0.18, 0.82, 0.7)
+const BRASS := Color(0.7, 0.53, 0.28)
+const BRASS_DK := Color(0.38, 0.27, 0.14)
+const GUNMETAL := Color(0.2, 0.22, 0.27)
+const GUNMETAL_DK := Color(0.11, 0.12, 0.16)
+const AMBER := Color(1.0, 0.66, 0.2)
+const DANGER := Color(1.0, 0.3, 0.22)
+const WHITE := Color(0.97, 0.96, 1.0)
+
+# ---------------------------------------------------------------- fonts
+static var _display: Font
+static var _body: Font
+
+
+static func display() -> Font:
+	if _display == null:
+		_display = _load_font("res://fonts/Bangers-Regular.ttf")
+	return _display
+
+
+static func body() -> Font:
+	if _body == null:
+		_body = _load_font("res://fonts/ChakraPetch-Bold.ttf")
+	return _body
+
+
+static func _load_font(path: String) -> Font:
+	if ResourceLoader.exists(path):
+		var f := load(path) as Font
+		if f:
+			return f
+	return ThemeDB.fallback_font
+
+
+# ---------------------------------------------------------------- shapes
+
+## Rectangle with cut corners. cuts = [top-left, top-right, bottom-right, bottom-left]
+static func cut_rect(r: Rect2, cuts: Array = [12, 12, 12, 12]) -> PackedVector2Array:
+	var a: float = cuts[0]
+	var b: float = cuts[1]
+	var c: float = cuts[2]
+	var d: float = cuts[3]
+	var p := PackedVector2Array()
+	p.append(r.position + Vector2(a, 0))
+	p.append(Vector2(r.end.x - b, r.position.y))
+	p.append(Vector2(r.end.x, r.position.y + b))
+	p.append(Vector2(r.end.x, r.end.y - c))
+	p.append(Vector2(r.end.x - c, r.end.y))
+	p.append(Vector2(r.position.x + d, r.end.y))
+	p.append(Vector2(r.position.x, r.end.y - d))
+	p.append(Vector2(r.position.x, r.position.y + a))
+	return _dedupe(p)
+
+
+## A parallelogram leaning right by `skew` pixels.
+static func skew_rect(r: Rect2, skew: float) -> PackedVector2Array:
+	return PackedVector2Array([
+		r.position + Vector2(skew, 0), Vector2(r.end.x, r.position.y),
+		Vector2(r.end.x - skew, r.end.y), Vector2(r.position.x, r.end.y)])
+
+
+## Regular polygon (octagons, hexes, gears).
+static func ngon(c: Vector2, r: float, n: int, rot: float = 0.0) -> PackedVector2Array:
+	var p := PackedVector2Array()
+	for i in n:
+		var a := rot + TAU * float(i) / n
+		p.append(c + Vector2(cos(a), sin(a)) * r)
+	return p
+
+
+static func gear(c: Vector2, r_in: float, r_out: float, teeth: int, rot: float = 0.0) -> PackedVector2Array:
+	var p := PackedVector2Array()
+	var step := TAU / teeth
+	for i in teeth:
+		var a := rot + step * i
+		p.append(c + Vector2.from_angle(a - step * 0.3) * r_in)
+		p.append(c + Vector2.from_angle(a - step * 0.18) * r_out)
+		p.append(c + Vector2.from_angle(a + step * 0.18) * r_out)
+		p.append(c + Vector2.from_angle(a + step * 0.3) * r_in)
+	return p
+
+
+static func _dedupe(p: PackedVector2Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for v in p:
+		if out.is_empty() or out[out.size() - 1].distance_to(v) > 0.01:
+			out.append(v)
+	if out.size() > 1 and out[0].distance_to(out[out.size() - 1]) < 0.01:
+		out.remove_at(out.size() - 1)
+	return out
+
+
+static func grow(p: PackedVector2Array, d: float) -> PackedVector2Array:
+	var res := Geometry2D.offset_polygon(p, d, Geometry2D.JOIN_MITER)
+	if res.is_empty():
+		return p
+	return res[0]
+
+
+static func move(p: PackedVector2Array, off: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for v in p:
+		out.append(v + off)
+	return out
+
+
+# ---------------------------------------------------------------- drawing
+
+## Vertical gradient fill.
+static func fill_grad(ci: CanvasItem, p: PackedVector2Array, top: Color, bottom: Color) -> void:
+	if p.size() < 3:
+		return
+	var y0 := INF
+	var y1 := -INF
+	for v in p:
+		y0 = minf(y0, v.y)
+		y1 = maxf(y1, v.y)
+	var cols := PackedColorArray()
+	for v in p:
+		cols.append(top.lerp(bottom, (v.y - y0) / maxf(y1 - y0, 0.001)))
+	ci.draw_polygon(p, cols)
+
+
+## The signature plate: ink outline, metal rim, gradient body, inner bevel line.
+static func plate(ci: CanvasItem, p: PackedVector2Array, body_top: Color, body_bot: Color,
+		rim: Color = GUNMETAL, ink_w: float = 4.0, rim_w: float = 2.5, alpha: float = 1.0) -> void:
+	var ink := INK
+	ink.a = alpha
+	var rc := rim
+	rc.a *= alpha
+	ci.draw_colored_polygon(grow(p, ink_w + rim_w), ink)
+	ci.draw_colored_polygon(grow(p, rim_w), rc)
+	var bt := body_top
+	var bb := body_bot
+	bt.a *= alpha
+	bb.a *= alpha
+	fill_grad(ci, p, bt, bb)
+	var inner := grow(p, -3.0)
+	if inner.size() > 2:
+		var hl := Color(1, 1, 1, 0.09 * alpha)
+		var closed := inner.duplicate()
+		closed.append(inner[0])
+		ci.draw_polyline(closed, hl, 1.5, true)
+
+
+## A shape with just a thick comic outline (icons, knobs).
+static func inked(ci: CanvasItem, p: PackedVector2Array, col: Color, ink_w: float = 3.0,
+		alpha: float = 1.0) -> void:
+	var ink := INK
+	ink.a = alpha
+	ci.draw_colored_polygon(grow(p, ink_w), ink)
+	var c := col
+	c.a *= alpha
+	ci.draw_colored_polygon(p, c)
+
+
+static func bolt(ci: CanvasItem, pos: Vector2, r: float = 3.2, alpha: float = 1.0) -> void:
+	ci.draw_circle(pos, r + 1.5, Color(INK, alpha))
+	ci.draw_circle(pos, r, Color(BRASS, alpha))
+	ci.draw_circle(pos + Vector2(-r * 0.3, -r * 0.3), r * 0.35, Color(1, 0.9, 0.7, 0.6 * alpha))
+	ci.draw_line(pos + Vector2(-r * 0.6, r * 0.6), pos + Vector2(r * 0.6, -r * 0.6),
+			Color(BRASS_DK, alpha), 1.2)
+
+
+## A few faint scratches, seeded so they never jump around.
+static func scratches(ci: CanvasItem, r: Rect2, seed_val: int, n: int = 5, alpha: float = 1.0) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+	for i in n:
+		var a := Vector2(rng.randf_range(r.position.x + 8, r.end.x - 16), rng.randf_range(r.position.y + 6, r.end.y - 6))
+		var b := a + Vector2(rng.randf_range(6, 18), rng.randf_range(-4, 4))
+		ci.draw_line(a, b, Color(1, 1, 1, 0.07 * alpha), 1.0, true)
+
+
+static func hazard(ci: CanvasItem, r: Rect2, col: Color = AMBER, stripe: float = 9.0,
+		alpha: float = 1.0) -> void:
+	ci.draw_rect(r, Color(INK, alpha))
+	var x := r.position.x - r.size.y
+	while x < r.end.x:
+		var p := PackedVector2Array([
+			Vector2(x, r.end.y), Vector2(x + stripe, r.end.y),
+			Vector2(x + stripe + r.size.y, r.position.y), Vector2(x + r.size.y, r.position.y)])
+		var clipped := Geometry2D.intersect_polygons(p, PackedVector2Array([
+			r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]))
+		for cp in clipped:
+			ci.draw_colored_polygon(cp, Color(col, alpha))
+		x += stripe * 2.0
+
+
+## Skewed energy cell: dark slot + fill.
+static func cell(ci: CanvasItem, r: Rect2, skew: float, col: Color, fill: float = 1.0,
+		empty_col: Color = Color(0.04, 0.03, 0.08, 0.85)) -> void:
+	cell_bg(ci, r, skew, empty_col)
+	cell_fill(ci, r, skew, col, fill)
+
+
+static func cell_bg(ci: CanvasItem, r: Rect2, skew: float,
+		empty_col: Color = Color(0.04, 0.03, 0.08, 0.85)) -> void:
+	var p := skew_rect(r, skew)
+	ci.draw_colored_polygon(grow(p, 2.0), INK)
+	ci.draw_colored_polygon(p, empty_col)
+
+
+static func cell_fill(ci: CanvasItem, r: Rect2, skew: float, col: Color, fill: float) -> void:
+	if fill <= 0.001:
+		return
+	var fr := Rect2(r.position, Vector2(r.size.x * clampf(fill, 0, 1), r.size.y))
+	var sk := minf(skew, fr.size.x * 0.5)
+	fill_grad(ci, skew_rect(fr, sk), col.lightened(0.35), col.darkened(0.2))
+	var gr := Rect2(fr.position, Vector2(fr.size.x, fr.size.y * 0.32))
+	ci.draw_colored_polygon(skew_rect(gr, sk * 0.32), Color(1, 1, 1, 0.22 * col.a))
+
+
+# ---------------------------------------------------------------- text
+
+static func text(ci: CanvasItem, font: Font, pos: Vector2, s: String, fs: int, col: Color,
+		align: int = HORIZONTAL_ALIGNMENT_LEFT, outline: int = -1, alpha: float = 1.0) -> void:
+	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var p := pos
+	if align == HORIZONTAL_ALIGNMENT_CENTER:
+		p.x -= w * 0.5
+	elif align == HORIZONTAL_ALIGNMENT_RIGHT:
+		p.x -= w
+	var o := outline if outline >= 0 else maxi(4, fs / 5)
+	var c := col
+	c.a *= alpha
+	if o > 0:
+		# drop shadow + outline for the comic look
+		ci.draw_string_outline(font, p + Vector2(2, 3), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, o, Color(INK, 0.6 * alpha))
+		ci.draw_string_outline(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, o, Color(INK, alpha))
+	ci.draw_string(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c)
+
+
+static func text_w(font: Font, s: String, fs: int) -> float:
+	return font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+
+
+# ---------------------------------------------------------------- icons
+## Original icon set. All drawn around `c`, fitting roughly in a box of size `s`.
+
+static func icon(ci: CanvasItem, name: String, c: Vector2, s: float, col: Color,
+		alpha: float = 1.0) -> void:
+	match name:
+		"health": _icon_health(ci, c, s, col, alpha)
+		"blaster": _icon_blaster(ci, c, s, col, alpha)
+		"power": _icon_power(ci, c, s, col, alpha)
+		"enemy": _icon_enemy(ci, c, s, col, alpha)
+		"ammo": _icon_ammo(ci, c, s, col, alpha)
+		"interact": _icon_interact(ci, c, s, col, alpha)
+		"objective": _icon_objective(ci, c, s, col, alpha)
+		"jump": _icon_jump(ci, c, s, col, alpha)
+		"guppy": guppy(ci, c, s / 46.0, 0.0, 1.0, alpha)
+
+
+static func _icon_health(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
+	# A heart riveted into a hex plate
+	var hex := ngon(c, s * 0.5, 6, PI / 6)
+	inked(ci, hex, GUNMETAL_DK, 2.5, a)
+	var h := PackedVector2Array()
+	for i in 24:
+		var t := TAU * i / 24.0
+		var x := 16.0 * pow(sin(t), 3)
+		var y := -(13.0 * cos(t) - 5.0 * cos(2 * t) - 2.0 * cos(3 * t) - cos(4 * t))
+		h.append(c + Vector2(x, y) * s * 0.018 + Vector2(0, s * 0.02))
+	inked(ci, h, col, 2.0, a)
+	ci.draw_circle(c + Vector2(-s * 0.12, -s * 0.1), s * 0.06, Color(1, 1, 1, 0.55 * a))
+
+
+static func _icon_blaster(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
+	var u := s / 40.0
+	var body := PackedVector2Array([c + Vector2(-16, -6) * u, c + Vector2(10, -6) * u,
+		c + Vector2(14, -2) * u, c + Vector2(14, 4) * u, c + Vector2(-4, 4) * u,
+		c + Vector2(-8, 14) * u, c + Vector2(-15, 14) * u, c + Vector2(-12, 4) * u, c + Vector2(-16, 2) * u])
+	inked(ci, body, col, 2.5, a)
+	var barrel := PackedVector2Array([c + Vector2(14, -4) * u, c + Vector2(20, -4) * u,
+		c + Vector2(20, 2) * u, c + Vector2(14, 2) * u])
+	inked(ci, barrel, BRASS, 2.0, a)
+	ci.draw_circle(c + Vector2(-2, -1) * u, 3.2 * u, Color(VIOLET_HOT, a))
+
+
+static func _icon_power(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
+	var u := s / 40.0
+	var b := PackedVector2Array([c + Vector2(4, -18) * u, c + Vector2(-10, 3) * u, c + Vector2(-1, 3) * u,
+		c + Vector2(-5, 18) * u, c + Vector2(10, -4) * u, c + Vector2(1, -4) * u])
+	inked(ci, b, col, 2.5, a)
+
+
+static func _icon_enemy(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
+	# Targeting reticle with a mean eye
+	var r := s * 0.45
+	ci.draw_arc(c, r, 0, TAU, 32, Color(INK, a), 6.0, true)
+	ci.draw_arc(c, r, 0, TAU, 32, Color(col, a), 3.0, true)
+	for i in 4:
+		var d := Vector2.from_angle(i * PI / 2)
+		ci.draw_line(c + d * r * 0.7, c + d * r * 1.25, Color(INK, a), 6.0)
+		ci.draw_line(c + d * r * 0.72, c + d * r * 1.2, Color(col, a), 3.0)
+	var eye := PackedVector2Array()
+	for i in 16:
+		var t := TAU * i / 16.0
+		eye.append(c + Vector2(cos(t) * r * 0.55, sin(t) * r * 0.3 - (r * 0.12 if sin(t) < 0 else 0.0)))
+	inked(ci, eye, WHITE, 2.0, a)
+	ci.draw_circle(c, r * 0.18, Color(DANGER, a))
+	ci.draw_line(c + Vector2(-r * 0.6, -r * 0.42), c + Vector2(r * 0.1, -r * 0.2), Color(INK, a), 3.0)
+
+
+static func _icon_ammo(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
+	# Grub shell casing
+	var u := s / 40.0
+	var shell := cut_rect(Rect2(c + Vector2(-7, -10) * u, Vector2(14, 24) * u), [6 * u, 6 * u, 0, 0])
+	inked(ci, shell, col, 2.5, a)
+	ci.draw_rect(Rect2(c + Vector2(-8, 10) * u, Vector2(16, 5) * u), Color(BRASS, a))
+	ci.draw_circle(c + Vector2(0, -2) * u, 3.5 * u, Color(VIOLET_HOT, a))
+
+
+static func _icon_interact(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
+	# Pointing hand in a cog
+	inked(ci, gear(c, s * 0.38, s * 0.48, 8), GUNMETAL, 2.5, a)
+	var u := s / 40.0
+	var hand := PackedVector2Array([c + Vector2(-2, -12) * u, c + Vector2(2, -12) * u, c + Vector2(2, -2) * u,
+		c + Vector2(9, -1) * u, c + Vector2(9, 9) * u, c + Vector2(-6, 9) * u, c + Vector2(-8, 1) * u,
+		c + Vector2(-2, 1) * u])
+	inked(ci, hand, col, 2.0, a)
+
+
+static func _icon_objective(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
+	# Diamond waypoint with a notch
+	var r := s * 0.42
+	var d := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r * 0.75, 0), c + Vector2(0, r), c + Vector2(-r * 0.75, 0)])
+	inked(ci, d, col, 2.5, a)
+	ci.draw_circle(c, r * 0.22, Color(INK, a))
+
+
+static func _icon_jump(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
+	var u := s / 40.0
+	for k in 2:
+		var o := Vector2(0, (k * 10 - 4) * u)
+		var ch := PackedVector2Array([c + o + Vector2(0, -10) * u, c + o + Vector2(12, 2) * u,
+			c + o + Vector2(7, 6) * u, c + o + Vector2(0, -1) * u, c + o + Vector2(-7, 6) * u,
+			c + o + Vector2(-12, 2) * u])
+		inked(ci, ch, col if k == 0 else Color(col, 0.55), 2.0, a)
+
+
+# ---------------------------------------------------------------- Guppy
+
+## Guppy, side-on: obsidian body, glowing purple trim rings, big eyes.
+## glow 0..1 brightens the trim. Size ~ 46*k wide.
+static func guppy(ci: CanvasItem, c: Vector2, k: float, t: float, glow: float = 1.0,
+		alpha: float = 1.0) -> void:
+	var bob := sin(t * 3.0) * 1.5 * k
+	var trim := VIOLET.lerp(VIOLET_HOT, glow * 0.5)
+	# body segments, tail to head
+	var segs := [[Vector2(-17, 3), 6.5], [Vector2(-9, 1), 9.0], [Vector2(1, 0), 11.0], [Vector2(11, -1), 12.0]]
+	for i in segs.size():
+		var p: Vector2 = c + (segs[i][0] as Vector2) * k + Vector2(0, bob * (0.4 + i * 0.2))
+		var r: float = segs[i][1] * k
+		ci.draw_circle(p, r + 2.8, Color(INK, alpha))
+	for i in segs.size():
+		var p: Vector2 = c + (segs[i][0] as Vector2) * k + Vector2(0, bob * (0.4 + i * 0.2))
+		var r: float = segs[i][1] * k
+		ci.draw_circle(p, r, Color(0.07, 0.05, 0.11, alpha))
+		ci.draw_circle(p + Vector2(-r * 0.25, -r * 0.4), r * 0.35, Color(0.4, 0.3, 0.55, 0.35 * alpha))
+		if i < segs.size() - 1:
+			ci.draw_arc(p + Vector2(r * 0.55, 0), r * 0.95, -1.1, 1.1, 10, Color(trim, alpha), 2.2 * k, true)
+	var head: Vector2 = c + Vector2(11, -1) * k + Vector2(0, bob)
+	# horns
+	for s in [-1.0, 1.0]:
+		var base := head + Vector2(-2 + s * 4, -9) * k
+		var horn := PackedVector2Array([base + Vector2(-2.5, 0) * k, base + Vector2(2.5, 0) * k,
+				base + Vector2(1 + s * 2.5, -7) * k])
+		inked(ci, horn, trim, 1.6, alpha)
+	# eye
+	var eye := head + Vector2(4, -2) * k
+	ci.draw_circle(eye, 5.2 * k, Color(INK, alpha))
+	ci.draw_circle(eye, 4.0 * k, Color(WHITE, alpha))
+	ci.draw_circle(eye + Vector2(1.2, 0.3) * k, 2.3 * k, Color(INK, alpha))
+	ci.draw_circle(eye + Vector2(0.2, -1.2) * k, 0.9 * k, Color(1, 1, 1, alpha))
+	# little grin
+	ci.draw_arc(head + Vector2(7, 4) * k, 3.0 * k, 0.2, 1.6, 6, Color(trim, alpha), 1.6 * k)

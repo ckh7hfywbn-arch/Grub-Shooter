@@ -1,11 +1,16 @@
 class_name TouchControls
 extends Control
-## On-screen controls for iPhone.
+## On-screen controls for iPhone, styled like the rest of the gear.
 ## Left side: floating joystick. Right side: drag to look.
-## Buttons: FIRE (also drags to look), JUMP, POWER.
+## Buttons: FIRE (you can also drag it to aim), JUMP, POWER.
 
+const K := preload("res://scripts/ui/ui_kit.gd")
 const JOY_R := 85.0
+const FIRE_R := 72.0
+const JUMP_R := 44.0
+const POWER_R := 52.0
 
+var player: Player
 var move_vector := Vector2.ZERO
 var fire_held := false
 var power_ratio := 0.0
@@ -19,7 +24,14 @@ var _joy_center := Vector2.ZERO
 var _joy_pos := Vector2.ZERO
 var _look_index := -1
 var _fire_index := -1
-var _pulse := 0.0
+
+var _t := 0.0
+var _fire_flash := 0.0
+var _fire_spin := 0.0
+var _press_fire := 0.0
+var _press_jump := 0.0
+var _press_power := 0.0
+var _was_loaded := true
 
 
 func _ready() -> void:
@@ -28,19 +40,19 @@ func _ready() -> void:
 
 
 func fire_pos() -> Vector2:
-	return Vector2(size.x - 150, size.y - 135)
+	return UiLayout.fire_pos(size)
 
 
 func jump_pos() -> Vector2:
-	return Vector2(size.x - 285, size.y - 70)
+	return UiLayout.jump_pos(size)
 
 
 func power_pos() -> Vector2:
-	return Vector2(size.x - 110, size.y - 285)
+	return UiLayout.power_pos(size)
 
 
 func joy_home() -> Vector2:
-	return Vector2(165, size.y - 150)
+	return UiLayout.joy_home(size)
 
 
 func consume_look() -> Vector2:
@@ -66,13 +78,15 @@ func _input(e: InputEvent) -> void:
 		var t := e as InputEventScreenTouch
 		if t.pressed:
 			var p := t.position
-			if p.distance_to(fire_pos()) < 80:
+			if p.distance_to(fire_pos()) < FIRE_R + 10:
 				_fire_index = t.index
 				fire_held = true
-			elif p.distance_to(jump_pos()) < 52:
+			elif p.distance_to(jump_pos()) < JUMP_R + 8:
 				_jump = true
-			elif p.distance_to(power_pos()) < 60:
+				_press_jump = 1.0
+			elif p.distance_to(power_pos()) < POWER_R + 8:
 				_power = true
+				_press_power = 1.0
 			elif p.x < size.x * 0.42 and _joy_index == -1:
 				_joy_index = t.index
 				_joy_center = p
@@ -104,52 +118,131 @@ func _input(e: InputEvent) -> void:
 func _process(dt: float) -> void:
 	position = Vector2.ZERO
 	size = get_viewport_rect().size
-	_pulse += dt
+	_t += dt
+	_fire_flash = maxf(_fire_flash - dt * 3.5, 0.0)
+	_fire_spin = move_toward(_fire_spin, 0.0, dt * 6.0)
+	_press_fire = move_toward(_press_fire, 1.0 if fire_held else 0.0, dt * 14.0)
+	_press_jump = maxf(_press_jump - dt * 5.0, 0.0)
+	_press_power = maxf(_press_power - dt * 4.0, 0.0)
+	if _was_loaded and not guppy_loaded:
+		_fire_flash = 1.0
+		_fire_spin = 1.0
+	_was_loaded = guppy_loaded
 	queue_redraw()
 
 
+func _scaled(center: Vector2, s: float) -> void:
+	draw_set_transform(center * (1.0 - s), 0.0, Vector2(s, s))
+
+
+# ================================================================ draw
+
 func _draw() -> void:
-	var font := ThemeDB.fallback_font
-	# Joystick
-	var c := _joy_center if _joy_index != -1 else joy_home()
-	var k := _joy_pos if _joy_index != -1 else joy_home()
-	draw_circle(c, JOY_R, Color(0.05, 0.08, 0.18, 0.35))
-	draw_arc(c, JOY_R, 0, TAU, 48, Color(0.5, 0.8, 1.0, 0.45), 3.0, true)
-	draw_circle(k, 36, Color(0.55, 0.85, 1.0, 0.55))
-	draw_arc(k, 36, 0, TAU, 32, Color(1, 1, 1, 0.6), 2.0, true)
+	_draw_joystick()
+	_draw_jump(jump_pos())
+	_draw_power(power_pos())
+	_draw_fire(fire_pos())
 
-	# FIRE
-	var fp := fire_pos()
-	var fire_col := Color(0.72, 0.25, 1.0, 0.85 if guppy_loaded else 0.35)
-	draw_circle(fp, 72, Color(0.08, 0.03, 0.14, 0.55))
-	draw_arc(fp, 72, 0, TAU, 48, fire_col, 5.0, true)
-	if fire_held:
-		draw_circle(fp, 62, Color(0.72, 0.25, 1.0, 0.3))
-	_label(font, fp, "FIRE", 24, Color(1, 1, 1, 0.95))
 
-	# JUMP
-	var jp := jump_pos()
-	draw_circle(jp, 44, Color(0.05, 0.08, 0.18, 0.45))
-	draw_arc(jp, 44, 0, TAU, 40, Color(0.5, 0.8, 1.0, 0.6), 3.0, true)
-	_label(font, jp, "JUMP", 16, Color(1, 1, 1, 0.9))
+func _draw_joystick() -> void:
+	var active := _joy_index != -1
+	var c := _joy_center if active else joy_home()
+	var k := _joy_pos if active else joy_home()
+	var a := 1.0 if active else 0.6
+	draw_circle(c, JOY_R, Color(K.MIDNIGHT, 0.22 * a))
+	draw_arc(c, JOY_R, 0, TAU, 56, Color(K.INK, 0.45 * a), 6.0, true)
+	draw_arc(c, JOY_R, 0, TAU, 56, Color(K.CYAN, 0.32 * a), 2.0, true)
+	draw_arc(c, JOY_R - 10, 0, TAU, 48, Color(1, 1, 1, 0.06 * a), 1.0, true)
+	for i in 8:
+		var d := Vector2.from_angle(i * TAU / 8.0)
+		var lw := 3.0 if i % 2 == 0 else 1.5
+		draw_line(c + d * (JOY_R - 9), c + d * (JOY_R - 2), Color(K.CYAN, 0.45 * a), lw)
+	if active and move_vector.length() > 0.15:
+		var ang := move_vector.angle()
+		draw_arc(c, JOY_R, ang - 0.45, ang + 0.45, 16, Color(K.VIOLET_HOT, 0.85), 5.0, true)
+	# knob
+	var knob := K.ngon(k, 31, 8, PI / 8)
+	K.plate(self, knob, Color(K.GUNMETAL.lightened(0.1), 0.85), Color(K.GUNMETAL_DK, 0.85),
+			K.GUNMETAL, 3.0, 2.0, 0.75 * a + 0.1)
+	draw_circle(k, 14, Color(K.INK, 0.7 * a))
+	draw_circle(k, 11, Color(K.MIDNIGHT_HI, 0.9 * a))
+	draw_circle(k, 5, Color(K.VIOLET_HOT, 0.9 * a))
 
-	# POWER: ring fills up as the meter charges
-	var pp := power_pos()
+
+func _draw_fire(c: Vector2) -> void:
+	var loaded := guppy_loaded
+	var press := _press_fire
+	_scaled(c, 1.0 - 0.08 * press)
+	if loaded:
+		var g := 0.18 + 0.08 * sin(_t * 2.5)
+		draw_arc(c, FIRE_R + 6, 0, TAU, 56, Color(K.VIOLET, g), 10.0, true)
+	var rot := _t * 0.15 + _fire_spin * 0.9
+	var gear := K.gear(c, FIRE_R - 6, FIRE_R + 2, 14, rot)
+	K.plate(self, gear, Color(K.GUNMETAL.lightened(0.05), 0.92), Color(K.GUNMETAL_DK, 0.92),
+			K.GUNMETAL, 3.5, 1.5)
+	var face := K.ngon(c, FIRE_R - 14, 8, PI / 8)
+	var ftop := K.MIDNIGHT_HI.lerp(K.VIOLET.darkened(0.4), press * 0.8)
+	K.plate(self, face, Color(ftop, 0.95), Color(K.MIDNIGHT, 0.95), K.BRASS, 3.0, 2.5)
+	for i in 4:
+		K.bolt(self, c + Vector2.from_angle(PI / 8 + i * PI / 2) * (FIRE_R - 22), 2.6)
+	if not loaded and player:
+		var prog := player.guppy_return_progress()
+		draw_arc(c, FIRE_R - 14, -PI / 2, -PI / 2 + TAU * prog, 48, Color(K.CYAN, 0.9), 4.0, true)
+	var ia := 1.0 if loaded else 0.4
+	K.icon(self, "blaster", c + Vector2(0, -12), 50, K.GUNMETAL.lightened(0.45), ia)
+	K.text(self, K.display(), c + Vector2(0, 32), "FIRE", 28, K.WHITE if loaded else Color(0.7, 0.7, 0.8),
+			HORIZONTAL_ALIGNMENT_CENTER, -1, ia)
+	draw_set_transform(Vector2.ZERO)
+	if _fire_flash > 0.0:
+		var f := 1.0 - _fire_flash
+		draw_arc(c, FIRE_R + f * 34.0, 0, TAU, 56, Color(K.VIOLET_HOT, _fire_flash), 6.0 * _fire_flash + 1.0, true)
+		draw_circle(c, FIRE_R - 16, Color(1, 1, 1, _fire_flash * 0.25))
+
+
+func _draw_jump(c: Vector2) -> void:
+	var p := _press_jump
+	_scaled(c, 1.0 - 0.1 * p)
+	var hex := K.ngon(c, JUMP_R, 6, 0.0)
+	K.plate(self, hex, Color(K.GUNMETAL, 0.85).lerp(Color(K.CYAN.darkened(0.4), 0.9), p),
+			Color(K.GUNMETAL_DK, 0.85), K.BRASS, 3.0, 2.0)
+	draw_colored_polygon(K.ngon(c, JUMP_R - 9, 6, 0.0), Color(K.MIDNIGHT, 0.6))
+	K.icon(self, "jump", c + Vector2(0, -5), 30, K.CYAN)
+	K.text(self, K.body(), c + Vector2(0, 26), "JUMP", 11, K.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 3)
+	draw_set_transform(Vector2.ZERO)
+
+
+func _draw_power(c: Vector2) -> void:
 	var ready := power_ratio >= 1.0
-	var pc := Color(1.0, 0.55, 1.0) if ready else Color(0.72, 0.25, 1.0)
-	var r := 52.0
+	var p := _press_power
+	var pulse := 0.5 + 0.5 * sin(_t * 7.0)
+	_scaled(c, (1.0 - 0.1 * p) * (1.0 + (0.04 * pulse if ready else 0.0)))
 	if ready:
-		r += sin(_pulse * 8.0) * 4.0
-		draw_circle(pp, r + 10, Color(0.85, 0.3, 1.0, 0.25))
-	draw_circle(pp, r, Color(0.08, 0.03, 0.14, 0.55))
-	draw_arc(pp, r, 0, TAU, 40, Color(1, 1, 1, 0.15), 5.0, true)
-	if power_ratio > 0.0:
-		draw_arc(pp, r, -PI / 2, -PI / 2 + TAU * clampf(power_ratio, 0, 1), 48, pc, 6.0, true)
-	_label(font, pp, "POWER", 15, Color(1, 1, 1, 0.95 if ready else 0.6))
-
-
-func _label(font: Font, center: Vector2, text: String, fs: int, col: Color) -> void:
-	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var pos := center + Vector2(-w * 0.5, fs * 0.35)
-	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.6))
-	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+		draw_circle(c, POWER_R + 18, Color(K.VIOLET, 0.12 + 0.12 * pulse))
+		for i in 12:
+			var a0 := _t * 1.6 + i * TAU / 12.0
+			draw_arc(c, POWER_R + 13, a0, a0 + 0.3, 6, Color(K.VIOLET_HOT, 0.9), 3.0, true)
+	var segs := 12
+	var filled := power_ratio * segs
+	for i in segs:
+		var a0 := -PI / 2 + i * TAU / segs + 0.05
+		var a1 := a0 + TAU / segs - 0.1
+		draw_arc(c, POWER_R + 5, a0, a1, 6, Color(K.INK, 0.8), 7.0, true)
+		var f := clampf(filled - i, 0.0, 1.0)
+		if f > 0.0:
+			var col := K.VIOLET.lerp(K.CYAN, float(i) / segs)
+			if ready:
+				col = col.lerp(K.WHITE, 0.3 * pulse)
+			draw_arc(c, POWER_R + 5, a0, lerpf(a0, a1, f), 6, col, 4.0, true)
+	var hex := K.ngon(c, POWER_R - 2, 6, PI / 6)
+	var top := K.VIOLET.darkened(0.25) if ready else K.MIDNIGHT_HI
+	var bot := K.VIOLET.darkened(0.65) if ready else K.MIDNIGHT
+	K.plate(self, hex, Color(top, 0.95), Color(bot, 0.95), K.VIOLET_HOT if ready else K.GUNMETAL, 3.5, 2.5)
+	if ready:
+		K.icon(self, "power", c + Vector2(0, -8), 34, K.WHITE)
+		K.text(self, K.display(), c + Vector2(0, 26), "POWER", 20, K.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	else:
+		K.icon(self, "power", c + Vector2(0, -12), 26, K.GUNMETAL.lightened(0.35), 0.8)
+		K.text(self, K.body(), c + Vector2(0, 12), "%d%%" % int(power_ratio * 100.0), 14,
+				Color(0.8, 0.72, 1.0), HORIZONTAL_ALIGNMENT_CENTER, 3)
+		K.text(self, K.body(), c + Vector2(0, 28), "POWER", 10, Color(1, 1, 1, 0.5), HORIZONTAL_ALIGNMENT_CENTER, 3)
+	draw_set_transform(Vector2.ZERO)
