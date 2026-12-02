@@ -54,3 +54,19 @@ jobs:
           git add -A
           git commit -q -m "Windows build $GITHUB_SHA"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" pc-builds
+
+      - name: Export for the browser
+        run: |
+          mkdir -p build/web
+          ./godot --headless --export-release "Web" build/web/index.html
+          touch build/web/.nojekyll
+          ls -la build/web
+      - name: Publish the browser version (GitHub Pages branch)
+        run: |
+          cd build/web
+          git init -q -b gh-pages
+          git config user.email "builds@users.noreply.github.com"
+          git config user.name "build"
+          git add -A
+          git commit -q -m "Web build $GITHUB_SHA"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages

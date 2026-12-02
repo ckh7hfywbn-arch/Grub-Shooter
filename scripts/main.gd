@@ -24,7 +24,7 @@ func _ready() -> void:
 		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest="):
 			testing = true
 	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
-	pc_mode = OS.has_feature("pc") and not ("--touch" in args)
+	pc_mode = (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) and not ("--touch" in args)
 	GameSettings.load_settings()
 	sfx = Sfx.new()
 	add_child(sfx)
