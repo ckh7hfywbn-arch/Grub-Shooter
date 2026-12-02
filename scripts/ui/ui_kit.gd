@@ -359,33 +359,62 @@ static func _icon_jump(ci: CanvasItem, c: Vector2, s: float, col: Color, a: floa
 ## glow 0..1 brightens the trim. Size ~ 46*k wide.
 static func guppy(ci: CanvasItem, c: Vector2, k: float, t: float, glow: float = 1.0,
 		alpha: float = 1.0) -> void:
-	var bob := sin(t * 3.0) * 1.5 * k
-	var trim := VIOLET.lerp(VIOLET_HOT, glow * 0.5)
-	# body segments, tail to head
-	var segs := [[Vector2(-17, 3), 6.5], [Vector2(-9, 1), 9.0], [Vector2(1, 0), 11.0], [Vector2(11, -1), 12.0]]
-	for i in segs.size():
-		var p: Vector2 = c + (segs[i][0] as Vector2) * k + Vector2(0, bob * (0.4 + i * 0.2))
-		var r: float = segs[i][1] * k
-		ci.draw_circle(p, r + 2.8, Color(INK, alpha))
-	for i in segs.size():
-		var p: Vector2 = c + (segs[i][0] as Vector2) * k + Vector2(0, bob * (0.4 + i * 0.2))
-		var r: float = segs[i][1] * k
-		ci.draw_circle(p, r, Color(0.07, 0.05, 0.11, alpha))
-		ci.draw_circle(p + Vector2(-r * 0.25, -r * 0.4), r * 0.35, Color(0.4, 0.3, 0.55, 0.35 * alpha))
-		if i < segs.size() - 1:
-			ci.draw_arc(p + Vector2(r * 0.55, 0), r * 0.95, -1.1, 1.1, 10, Color(trim, alpha), 2.2 * k, true)
-	var head: Vector2 = c + Vector2(11, -1) * k + Vector2(0, bob)
-	# horns
-	for s in [-1.0, 1.0]:
-		var base := head + Vector2(-2 + s * 4, -9) * k
-		var horn := PackedVector2Array([base + Vector2(-2.5, 0) * k, base + Vector2(2.5, 0) * k,
-				base + Vector2(1 + s * 2.5, -7) * k])
-		inked(ci, horn, trim, 1.6, alpha)
-	# eye
-	var eye := head + Vector2(4, -2) * k
-	ci.draw_circle(eye, 5.2 * k, Color(INK, alpha))
-	ci.draw_circle(eye, 4.0 * k, Color(WHITE, alpha))
-	ci.draw_circle(eye + Vector2(1.2, 0.3) * k, 2.3 * k, Color(INK, alpha))
-	ci.draw_circle(eye + Vector2(0.2, -1.2) * k, 0.9 * k, Color(1, 1, 1, alpha))
-	# little grin
-	ci.draw_arc(head + Vector2(7, 4) * k, 3.0 * k, 0.2, 1.6, 6, Color(trim, alpha), 1.6 * k)
+	## Guppy the Crystal Newt, side view facing right (matches models/guppy.glb).
+	var bob := sin(t * 3.0) * 1.2 * k
+	var obs := Color(0.1, 0.085, 0.15)
+	var belly := Color(0.3, 0.62, 0.95)
+	var ember := Color(1.0, 0.52, 0.16)
+	var water := Color(0.5, 0.85, 1.0)
+	var purp := VIOLET.lerp(VIOLET_HOT, glow * 0.35)
+	var wag := sin(t * 4.0) * 2.0 * k
+	var o := c + Vector2(0, bob)
+	# tail and its three-blade crystal club
+	var tail := PackedVector2Array([o + Vector2(-10, -3) * k, o + Vector2(-24, -4) * k + Vector2(0, wag * 0.5),
+			o + Vector2(-31, -7) * k + Vector2(0, wag), o + Vector2(-30, -3) * k + Vector2(0, wag),
+			o + Vector2(-22, 2) * k + Vector2(0, wag * 0.5), o + Vector2(-9, 6) * k])
+	inked(ci, tail, obs, 2.2 * k, alpha)
+	var club := o + Vector2(-31, -6) * k + Vector2(0, wag)
+	inked(ci, PackedVector2Array([club, club + Vector2(-4, -11) * k, club + Vector2(-8, -3) * k]), purp, 1.6 * k, alpha)
+	inked(ci, PackedVector2Array([club, club + Vector2(-10, -1) * k, club + Vector2(-6, 4) * k]), ember, 1.6 * k, alpha)
+	inked(ci, PackedVector2Array([club, club + Vector2(-8, 6) * k, club + Vector2(-2, 5) * k]), water, 1.6 * k, alpha)
+	# legs
+	for lx: float in [-8.0, 6.0]:
+		ci.draw_circle(o + Vector2(lx, 9) * k, 3.6 * k, Color(INK, alpha))
+		ci.draw_circle(o + Vector2(lx, 9) * k, 2.6 * k, Color(obs, alpha))
+	# back plates
+	for p: Vector2 in [Vector2(-7, -6), Vector2(-1, -8), Vector2(5, -9)]:
+		var b := o + p * k
+		inked(ci, PackedVector2Array([b + Vector2(-3, 1) * k, b + Vector2(3, 0) * k, b + Vector2(-3, -7) * k]), purp, 1.5 * k, alpha)
+	# body and head with the water belly
+	var body := PackedVector2Array()
+	var bel := PackedVector2Array()
+	for a in 20:
+		var ang := TAU * a / 20.0
+		body.append(o + Vector2(-2 + cos(ang) * 14, 1 + sin(ang) * 8.5) * k)
+		if sin(ang) > 0.1:
+			bel.append(o + Vector2(-2 + cos(ang) * 12.5, 2.5 + sin(ang) * 7.0) * k)
+	inked(ci, body, obs, 2.4 * k, alpha)
+	var head := o + Vector2(11, -3) * k
+	ci.draw_circle(head, 11.5 * k, Color(INK, alpha))
+	ci.draw_circle(head, 9.5 * k, Color(obs, alpha))
+	ci.draw_colored_polygon(bel, Color(belly, alpha))
+	ci.draw_arc(head + Vector2(1, 2) * k, 8.5 * k, 0.15, 2.4, 10, Color(belly, alpha), 4.0 * k)
+	# ember stripes and the purple seam
+	for sx: float in [-9.0, -3.0, 3.0]:
+		ci.draw_line(o + Vector2(sx, -6) * k, o + Vector2(sx - 2, -1) * k, Color(ember, alpha), 1.6 * k)
+	ci.draw_arc(o + Vector2(-2, -1) * k, 12.0 * k, 0.35, 2.75, 10, Color(purp, alpha), 1.2 * k)
+	# temple fins: water, ember, purple, swept back
+	var root := head + Vector2(-5, -5) * k
+	inked(ci, PackedVector2Array([root, root + Vector2(-6, -12) * k, root + Vector2(2, -4) * k]), water, 1.5 * k, alpha)
+	inked(ci, PackedVector2Array([root, root + Vector2(-13, -5) * k, root + Vector2(0, -1) * k]), ember, 1.5 * k, alpha)
+	inked(ci, PackedVector2Array([root, root + Vector2(-10, 3) * k, root + Vector2(1, 2) * k]), purp, 1.5 * k, alpha)
+	# big purple eye
+	var eye := head + Vector2(4, -3) * k
+	ci.draw_circle(eye, 5.6 * k, Color(INK, alpha))
+	ci.draw_circle(eye, 4.6 * k, Color(WHITE, alpha))
+	ci.draw_circle(eye + Vector2(1.0, 0.3) * k, 3.1 * k, Color(purp.darkened(0.2), alpha))
+	ci.draw_circle(eye + Vector2(1.3, 0.3) * k, 1.6 * k, Color(INK, alpha))
+	ci.draw_circle(eye + Vector2(0.0, -1.3) * k, 1.0 * k, Color(1, 1, 1, alpha))
+	# ember blush and a small smile
+	ci.draw_circle(head + Vector2(5, 3) * k, 1.6 * k, Color(ember, 0.9 * alpha))
+	ci.draw_arc(head + Vector2(7, 3) * k, 2.6 * k, 0.3, 1.7, 6, Color(INK, alpha), 1.3 * k)

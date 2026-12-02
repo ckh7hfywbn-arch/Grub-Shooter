@@ -23,12 +23,19 @@ def reset():
     return scn
 
 
+# Godot's glTF import gamma-decodes vertex colors a second time. With LIFT on,
+# palette values render as written (the Raider was tuned before this, so it's off there).
+LIFT = False
+
+
 def _color_attr(obj, col):
     """RGB = color. Alpha = gloss (1 for metal, 0 for cloth/skin), read by
     the Godot toon shader."""
     me = obj.data
     attr = me.color_attributes.new("Color", 'BYTE_COLOR', 'CORNER')
     c = (col[0], col[1], col[2], col[3] if len(col) > 3 else 0.0)
+    if LIFT:
+        c = (c[0] ** (1 / 2.2), c[1] ** (1 / 2.2), c[2] ** (1 / 2.2), c[3])
     for i in range(len(attr.data)):
         attr.data[i].color_srgb = c
     me.color_attributes.active_color = attr
@@ -106,6 +113,7 @@ def torus(r_major, r_minor, loc, col, bone, rot=(0, 0, 0), scale=(1, 1, 1), seg=
 def tube(points, r, col, bone, verts=8, glow=False):
     """A tube along a list of points (straps, hoses, cables)."""
     pts = [Vector(p) for p in points]
+    made = []
     for i in range(len(pts) - 1):
         a, b = pts[i], pts[i + 1]
         d = b - a
@@ -119,7 +127,8 @@ def tube(points, r, col, bone, verts=8, glow=False):
         o.select_set(True)
         bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
         o.select_set(False)
-        _finish(o, col, bone, glow, True)
+        made.append(_finish(o, col, bone, glow, True))
+    return made
 
 
 def limb(bone_name, r1, r2, col, verts=12, inset=0.0, rig_bones=None):

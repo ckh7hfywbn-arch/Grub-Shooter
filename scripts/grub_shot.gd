@@ -38,7 +38,13 @@ func setup(pos: Vector3, dir: Vector3, speed: float, is_player: bool, dmg: float
 
 
 func _ready() -> void:
-	_model = GrubModel.build(self, body_col, trim_col, false, 1.0)
+	if from_player:
+		# Guppy himself, streamlined for flight
+		var g := GuppyRig.make(self, 0.77, "fly")
+		g.set_variant(trim_col, not trim_col.is_equal_approx(GrubModel.GUPPY_PURPLE))
+		_model = g
+	else:
+		_model = GrubModel.build(self, body_col, trim_col, false, 1.0)
 	_model.scale = Vector3.ONE * (1.6 if power else 0.8)
 	_face()
 
@@ -56,8 +62,17 @@ func _hatch() -> void:
 	if power and main.has_method("slowmo"):
 		# Guppy bursting into his full form gets a beat of slow motion
 		main.slowmo(0.22, 0.3)
-	_model.queue_free()
-	_model = GrubModel.build(self, body_col, trim_col, true, 4.0)
+	if _model is GuppyRig:
+		# Guppy stays Guppy; the Burst shot hatches into his Obsidian form
+		var g := _model as GuppyRig
+		g.flash(0.8)
+		create_tween().tween_method(g.flash, 0.8, 0.0, 0.2)
+		if power:
+			g.set_powered(true)
+			g.play("charge", 0.05)
+	else:
+		_model.queue_free()
+		_model = GrubModel.build(self, body_col, trim_col, true, 4.0)
 	if power:
 		# Grows into full Obsidian form as it flies away from you
 		var full := _model.scale * 2.2
@@ -145,7 +160,7 @@ func _physics_process(dt: float) -> void:
 		_streak.visible = true
 	velocity.y -= 3.0 * dt
 	_face()
-	if _model and _hatched:
+	if _model and _hatched and not (_model is GuppyRig):
 		_model.rotate_object_local(Vector3.FORWARD, dt * 10.0)
 	if _t > 3.0:
 		queue_free()

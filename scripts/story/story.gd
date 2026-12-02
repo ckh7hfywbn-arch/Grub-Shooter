@@ -53,6 +53,7 @@ var _t := 0.0
 func setup(m: Node) -> void:
 	main = m
 	load_save()
+	main.player.set_outfit(outfit)
 	ui = StoryUI.new()
 	ui.touch_mode = not main.pc_mode
 	add_child(ui)
@@ -379,7 +380,7 @@ func _burst_unlock_scene() -> void:
 	fwd = fwd.normalized()
 	var spot := p.global_position + fwd * 3.0
 	spot.y = p.global_position.y + 0.9
-	var gup := GuppyArt.build(main, false)
+	var gup := GuppyRig.make(main, 1.0, "bounce", "ground")
 	gup.scale = Vector3.ONE * 1.3
 	gup.global_position = p.muzzle.global_position
 	gup.look_at(cam.global_position, Vector3.UP)
@@ -393,8 +394,10 @@ func _burst_unlock_scene() -> void:
 	gup.look_at(Vector3(cam.global_position.x, gup.global_position.y, cam.global_position.z), Vector3.UP)
 	gup.rotate_object_local(Vector3.UP, PI)
 	main.sfx.guppy("happy", true, 0.0)
+	gup.play("happy")
 	await _wait(0.4)
-	# Energy gathers
+	# Energy gathers: he crouches and shakes as the transformation starts
+	gup.transform_to_obsidian()
 	main.sfx.play("charge", 0.0, 0.0)
 	var aura := Mat.mesh(main, Mat.sphere(0.6, 16, 10), Mat.additive(Color(0.7, 0.3, 1.0, 0.0)))
 	aura.global_position = spot + Vector3(0, 0.25, 0)
@@ -413,10 +416,7 @@ func _burst_unlock_scene() -> void:
 	await g2.finished
 	# Crack into obsidian form, in slow motion
 	main.slowmo(1.1, 0.35)
-	var form := GuppyArt.build(main, true)
-	form.global_transform = gup.global_transform
-	form.scale = Vector3.ONE * 0.4
-	gup.queue_free()
+	var form := gup
 	FX.obsidian_burst(main, spot + Vector3(0, 0.4, 0), p.global_position.y)
 	main.sfx.play("obsidian", 2.0, 0.0)
 	p.shake(0.8)
@@ -435,11 +435,10 @@ func _burst_unlock_scene() -> void:
 	roar.tween_property(form, "scale", Vector3.ONE * 1.5, 0.2)
 	await _wait(1.8)
 	# Back to normal and back on the blaster
-	var back := GuppyArt.build(main, false)
-	back.global_transform = form.global_transform
-	back.scale = Vector3.ONE * 1.3
+	var back := form
+	back.revert()
+	create_tween().tween_property(back, "scale", Vector3.ONE * 1.3, 0.25)
 	FX.burst(main, form.global_position, GrubModel.OBSIDIAN, GrubModel.GUPPY_PURPLE, 18, 0.6, false)
-	form.queue_free()
 	await _wait(0.5)
 	var home_tw := create_tween()
 	home_tw.tween_property(back, "global_position", p.muzzle.global_position + Vector3(0, 0.3, 0), 0.35).set_ease(Tween.EASE_IN_OUT)
@@ -581,6 +580,7 @@ func _act(id: String) -> void:
 			wardrobe.open(outfit)
 			var o: String = await wardrobe.closed
 			outfit = o
+			main.player.set_outfit(outfit)
 			save()
 			if main.pc_mode:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

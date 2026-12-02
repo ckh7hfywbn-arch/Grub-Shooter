@@ -15,21 +15,33 @@ uniform float rim = 0.4;
 uniform float flash = 0.0;
 uniform vec4 flash_color : source_color = vec4(1.0, 0.95, 0.9, 1.0);
 uniform vec4 tint : source_color = vec4(1.0);
+// a > 0: recolor purple parts (Grub color variants)
+uniform vec4 swap_color : source_color = vec4(0.0);
 
 varying vec4 vcol;
 
+vec3 swap_purple(vec3 c) {
+	float purp = smoothstep(0.12, 0.25, c.b - c.g) * smoothstep(0.08, 0.18, c.r - c.g);
+	float lum = max(c.r, c.b);
+	vec3 to = swap_color.rgb * (lum / max(max(swap_color.r, swap_color.g), max(swap_color.b, 0.01)));
+	return mix(c, to, purp * swap_color.a);
+}
+
 void vertex() {
-	// vertex colors arrive sRGB-encoded; light them in linear space
 	vcol = COLOR;
 }
 
 void fragment() {
-	vec3 c = vcol.rgb * tint.rgb;
+	vec3 c = swap_purple(vcol.rgb) * tint.rgb;
+	// gloss 0.45-0.55 = crystal: a soft inner light and a rim tinted by its own color
+	float crystal = step(0.45, vcol.a) * step(vcol.a, 0.55);
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 	float f = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	EMISSION = rim_color.rgb * smoothstep(0.6, 0.8, f) * rim * (c * 1.4 + 0.08) + flash_color.rgb * flash;
+	vec3 rim_c = mix(rim_color.rgb, c * 1.3 + 0.05, crystal);
+	EMISSION = rim_c * smoothstep(0.6, 0.8, f) * mix(rim, 0.7, crystal) * mix(c * 1.4 + 0.08, vec3(1.0), crystal)
+		+ c * 0.1 * crystal + flash_color.rgb * flash;
 }
 
 void light() {
@@ -43,8 +55,12 @@ void light() {
 		tone = mix(tone, vec3(1.05, 1.02, 1.0), s2);
 		DIFFUSE_LIGHT += tone * LIGHT_COLOR * ATTENUATION / PI;
 		vec3 h = normalize(VIEW + LIGHT);
-		float sp = smoothstep(0.9, 0.915, dot(NORMAL, h));
-		SPECULAR_LIGHT += sp * vcol.a * LIGHT_COLOR * ATTENUATION / PI * 1.4;
+		// gloss 0.3 and under = glassy: a small sharp highlight (obsidian skin);
+		// above that = the broad metal highlight
+		float glassy = step(0.001, vcol.a) * step(vcol.a, 0.3) + step(0.45, vcol.a) * step(vcol.a, 0.55);
+		float th = mix(0.9, 0.989, glassy);
+		float sp = smoothstep(th, th + 0.006, dot(NORMAL, h));
+		SPECULAR_LIGHT += sp * mix(vcol.a, 0.8, glassy) * LIGHT_COLOR * ATTENUATION / PI * 1.4;
 	}
 }
 """
@@ -55,6 +71,7 @@ render_mode cull_back, unshaded;
 
 uniform float energy = 2.6;
 uniform float flash = 0.0;
+uniform vec4 swap_color : source_color = vec4(0.0);
 varying vec4 vcol;
 
 void vertex() {
@@ -62,7 +79,11 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = vcol.rgb * (energy * 0.6 + flash);
+	vec3 c = vcol.rgb;
+	float purp = smoothstep(0.12, 0.25, c.b - c.g) * smoothstep(0.08, 0.18, c.r - c.g);
+	vec3 to = swap_color.rgb * (max(c.r, c.b) / max(max(swap_color.r, swap_color.g), max(swap_color.b, 0.01)));
+	c = mix(c, to, purp * swap_color.a);
+	ALBEDO = c * (energy * 0.6 + flash);
 }
 """
 
@@ -80,7 +101,9 @@ static func _shaders() -> void:
 
 ## Gives `model` its own pair of materials (so hit flashes stay per
 ## character) and returns them as {"toon": ..., "glow": ...}.
-static func apply(model: Node, outline: float = 2.2) -> Dictionary:
+## `tints`: mesh name -> Color. Those meshes get their own toon material
+## multiplied by the color (used to dye the player's jacket per outfit).
+static func apply(model: Node, outline: float = 2.2, tints: Dictionary = {}) -> Dictionary:
 	_shaders()
 	var toon := ShaderMaterial.new()
 	toon.shader = _toon_shader
@@ -88,13 +111,19 @@ static func apply(model: Node, outline: float = 2.2) -> Dictionary:
 		toon.next_pass = Toon.ink(outline)
 	var glow := ShaderMaterial.new()
 	glow.shader = _glow_shader
+	var out := {"toon": toon, "glow": glow}
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		var m := mi as MeshInstance3D
+		var mat := toon
+		if tints.has(String(m.name)):
+			mat = toon.duplicate() as ShaderMaterial
+			mat.set_shader_parameter("tint", tints[String(m.name)])
+			out[String(m.name)] = mat
 		for i in m.mesh.get_surface_count():
 			var src := m.mesh.surface_get_material(i)
 			var nm := src.resource_name if src else ""
-			m.set_surface_override_material(i, glow if nm.begins_with("GLOW") else toon)
-	return {"toon": toon, "glow": glow}
+			m.set_surface_override_material(i, glow if nm.begins_with("GLOW") else mat)
+	return out
 
 
 static func set_flash(mats: Dictionary, amount: float) -> void:

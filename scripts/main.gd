@@ -28,7 +28,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var testing := false
 	for a in args:
-		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest="):
+		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook="):
 			testing = true
 	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
 	pc_mode = (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) and not ("--touch" in args)
@@ -142,6 +142,8 @@ func _ready() -> void:
 			_run_guppytest(a.trim_prefix("--guppytest="))
 		elif a.begins_with("--looktest="):
 			_run_looktest(a.trim_prefix("--looktest="))
+		elif a.begins_with("--guppylook="):
+			_run_guppylook(a.trim_prefix("--guppylook="))
 		elif a.begins_with("--storytest="):
 			_run_storytest(a.trim_prefix("--storytest="))
 
@@ -802,6 +804,149 @@ func _run_looktest(dir: String) -> void:
 		_place(world.ground_point(p.x, p.z) + Vector3(0, 0.1, 0), s[2], s[3])
 		await _wait(0.6)
 		await _snap(dir, s[0])
+	get_tree().quit()
+
+
+## Dev: a Guppy design file under the game's real lighting (woods, home, lab).
+## Run: --guppylook=DIR --nostory --gfile=PATH
+func _run_guppylook(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	var gfile := "/tmp/gconcept/guppy2.glb"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--gfile="):
+			gfile = a.trim_prefix("--gfile=")
+	var GP = load("res://dev/guppy_preview.gd")
+	var home := Home.new()
+	home.position = Story.HOME_OFF
+	add_child(home)
+	home.build()
+	var lab := Lab.new()
+	lab.position = Story.LAB_OFF
+	add_child(lab)
+	lab.build()
+	raider.set_physics_process(false)
+	player.set_physics_process(false)
+	hud.visible = false
+	player.set_drawn(false)
+	for n in [player.chamber_guppy, player.shoulder_guppy]:
+		if n:
+			n.visible = false
+	await _wait(1.5)
+	var stage := Node3D.new()
+	add_child(stage)
+	# [name, eye position (null y = woods ground), yaw, both forms on the floor?]
+	var shots := [
+		["l1_woods_yard", Vector3(2, -1, -8.5), 175.0],
+		["l2_woods_trail", Vector3(-1, -1, -18), 0.0],
+		["l3_home", Story.HOME_OFF + Vector3(3.6, 0.1, 3.2), -20.0],
+		["l4_lab", Story.LAB_OFF + Vector3(-5.6, 0.1, -4.2), 0.0],
+	]
+	for sp in shots:
+		for c in stage.get_children():
+			c.free()
+		var p: Vector3 = sp[1]
+		var woods := p.y < 0.0
+		var eye := world.ground_point(p.x, p.z) + Vector3(0, 0.1, 0) if woods else p
+		_place(eye, sp[2], -28.0)
+		await _wait(0.3)
+		var cam: Camera3D = get_viewport().get_camera_3d()
+		var fwd := -cam.global_basis.z
+		fwd.y = 0
+		fwd = fwd.normalized()
+		var right := fwd.cross(Vector3.UP)
+		for k in 2:
+			var at := eye + fwd * 0.95 + right * (-0.16 if k == 0 else 0.16)
+			var g: Node3D = GP.spawn(stage, gfile, k == 1, 0.3)
+			g.global_position = world.ground_point(at.x, at.z) if woods else Vector3(at.x, eye.y - 0.1, at.z)
+			g.look_at(Vector3(cam.global_position.x, g.global_position.y, cam.global_position.z), Vector3.UP)
+			g.rotate_y(deg_to_rad(-40.0 if k == 0 else 40.0))
+		await _wait(0.5)
+		await _snap(dir, sp[0])
+		var mid_g := Vector3.ZERO
+		for g in stage.get_children():
+			mid_g += (g as Node3D).global_position / 2.0
+		var dc := Camera3D.new()
+		dc.fov = 34.0
+		dc.near = 0.02
+		add_child(dc)
+		Look.add_outline(dc)
+		dc.global_position = mid_g - fwd * 0.85 + Vector3(0, 0.3, 0)
+		dc.look_at(mid_g + Vector3(0, 0.08, 0), Vector3.UP)
+		dc.make_current()
+		await _wait(0.3)
+		await _snap(dir, sp[0] + "_close")
+		cam.make_current()
+		dc.queue_free()
+	# Ryder and the player in the home, Guppy riding the player's shoulder
+	for c in stage.get_children():
+		c.free()
+	var e2 := Story.HOME_OFF + Vector3(3.6, 0.1, 3.2)
+	_place(e2, -20.0, -4.0)
+	await _wait(0.3)
+	var cam2: Camera3D = get_viewport().get_camera_3d()
+	var f2 := -cam2.global_basis.z
+	f2.y = 0
+	f2 = f2.normalized()
+	var r2 := f2.cross(Vector3.UP)
+	var mid := e2 + f2 * 3.2
+	mid.y = e2.y - 0.1
+	var face_cam := Vector3(cam2.global_position.x, mid.y, cam2.global_position.z)
+	var ry := RyderArt.build(stage)
+	ry.global_position = mid + r2 * 0.7
+	ry.look_at(face_cam, Vector3.UP)
+	var pl := PlayerArt.build(stage)
+	pl.global_position = mid - r2 * 0.7
+	pl.look_at(face_cam, Vector3.UP)
+	var sh: Node3D = GP.spawn(pl, gfile, false, 0.24)
+	sh.position = Vector3(0.22, 1.46, 0.0)
+	await _wait(0.5)
+	await _snap(dir, "l5_shoulder")
+	var fov0 := cam2.fov
+	cam2.fov = 20.0
+	cam2.look_at(pl.global_position + Vector3(0.1, 1.45, 0), Vector3.UP)
+	await _wait(0.3)
+	await _snap(dir, "l6_shoulder_close")
+	cam2.fov = fov0
+	# First person with the blaster holstered: Guppy on the shoulder, standing,
+	# walking and sprinting, then with a Raider close by
+	for c in stage.get_children():
+		c.free()
+	player.chamber_guppy.visible = true
+	player.shoulder_guppy.visible = true
+	player.set_drawn(false)
+	player.set_physics_process(true)
+	var p3 := Vector3(-4, 0, -40)
+	_place(world.ground_point(p3.x, p3.z) + Vector3(0, 0.3, 0), 180.0, -6.0)
+	await _wait(1.2)
+	await _snap(dir, "s1_shoulder_still")
+	var k := InputEventKey.new()
+	k.keycode = KEY_W
+	k.physical_keycode = KEY_W
+	k.pressed = true
+	Input.parse_input_event(k)
+	await _wait(0.5)
+	await _snap(dir, "s2_shoulder_walk")
+	var sk := InputEventKey.new()
+	sk.keycode = KEY_SHIFT
+	sk.physical_keycode = KEY_SHIFT
+	sk.pressed = true
+	Input.parse_input_event(sk)
+	await _wait(0.4)
+	await _snap(dir, "s3_shoulder_sprint")
+	sk.pressed = false
+	Input.parse_input_event(sk)
+	k.pressed = false
+	Input.parse_input_event(k)
+	await _wait(0.6)
+	var fwd3 := -player.cam.global_basis.z
+	fwd3.y = 0
+	raider.activate(player.global_position + fwd3.normalized() * 9.0)
+	raider.set_physics_process(false)
+	await _wait(1.0)
+	await _snap(dir, "s4_shoulder_alert")
+	player.set_drawn(true)
+	await _wait(1.0)
+	await _snap(dir, "s5_blaster_anticipate")
 	get_tree().quit()
 
 

@@ -115,9 +115,17 @@ func build() -> void:
 		[Color(0.28, 0.32, 0.5), Color(0.6, 0.8, 1.0)],
 		[Color(0.62, 0.4, 0.18), Color(1.0, 0.82, 0.4)],
 	]
-	for r in roster:
-		var g := GrubModel.build(self, r[0], r[1], false, 1.6)
-		g.scale = Vector3.ONE * 0.9
+	for i in roster.size():
+		var r: Array = roster[i]
+		var g: Node3D
+		if i == 0:
+			# Guppy plays in the pen with the others
+			var gr := GuppyRig.make(self, 0.7, "idle", "ground")
+			gr.add_shadow()
+			g = gr
+		else:
+			g = GrubModel.build(self, r[0], r[1], false, 1.6)
+			g.scale = Vector3.ONE * 0.9
 		var p := Vector3(_rng.randf_range(PEN_MIN.x + 0.5, PEN_MAX.x - 0.5), 0.08, _rng.randf_range(PEN_MIN.y + 0.5, PEN_MAX.y - 0.5))
 		g.position = p
 		_grubs.append({"node": g, "target": p, "wait": _rng.randf_range(0.0, 2.0), "speed": _rng.randf_range(0.35, 0.6)})
@@ -224,15 +232,22 @@ func _process(dt: float) -> void:
 		g.wait = float(g.wait) - dt
 		var to: Vector3 = (g.target as Vector3) - n.position
 		to.y = 0.0
+		var rig := n as GuppyRig
 		if to.length() < 0.08 or float(g.wait) > 0.0:
 			if to.length() < 0.08 and float(g.wait) <= 0.0:
 				g.wait = _rng.randf_range(1.0, 3.5)
 				g.target = Vector3(_rng.randf_range(PEN_MIN.x + 0.5, PEN_MAX.x - 0.5), 0.08,
 						_rng.randf_range(PEN_MIN.y + 0.5, PEN_MAX.y - 0.5))
+				if rig:
+					rig.play("look" if _rng.randf() < 0.5 else "idle")
 			continue
 		var d := to.normalized()
 		n.position += d * float(g.speed) * dt
-		n.position.y = 0.08 + absf(sin(Time.get_ticks_msec() * 0.008 + n.get_instance_id())) * 0.025
+		if rig:
+			rig.play("walk")
+			n.position.y = 0.0
+		else:
+			n.position.y = 0.08 + absf(sin(Time.get_ticks_msec() * 0.008 + n.get_instance_id())) * 0.025
 		n.rotation.y = lerp_angle(n.rotation.y, atan2(-d.x, -d.z), minf(dt * 6.0, 1.0))
 
 

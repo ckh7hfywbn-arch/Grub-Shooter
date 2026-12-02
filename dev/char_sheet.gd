@@ -143,6 +143,47 @@ func _run() -> void:
 	if only == "rigged":
 		await _rigged("raider", 2.05)
 		return
+	if only == "player":
+		await _player_sheet()
+		return
+	if only == "guppyanim":
+		await _guppyanim()
+		return
+	if only == "guppy2":
+		var gf := "/tmp/gconcept/guppy2.glb"
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--file="):
+				gf = a.substr(7)
+		await _guppy2(gf)
+		return
+	if only == "gconcept":
+		var gd := "/tmp/gconcept"
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--dir="):
+				gd = a.substr(6)
+		await _gconcept(gd)
+		return
+	if only == "ab":
+		await _clear()
+		var old := PlayerArt.build(turntable)
+		old.position.x = 0.6
+		var m := ModelLoader.load_model("player", 1.78)
+		m.position.x = -0.6
+		turntable.add_child(m)
+		CharMat.apply(m, 2.2, {"Jacket": Color(0.15, 0.15, 0.17)})
+		var ap := ModelLoader.find_player(m)
+		ap.play("idle")
+		ap.seek(0.5, true)
+		ap.pause()
+		var sp := MeshInstance3D.new()
+		sp.mesh = SphereMesh.new()
+		sp.material_override = Mat.std(Color(0.74, 0.52, 0.37), 1.0)
+		sp.position = Vector3(0, 0.3, 0)
+		sp.scale = Vector3.ONE * 0.4
+		turntable.add_child(sp)
+		_look(Vector3(0, 1.0, -6.0), Vector3(0, 0.9, 0), 26)
+		await _snap("ab")
+		return
 	if only == "" or only == "guppy":
 		await _clear()
 		var g := GuppyArt.build(turntable, false)
@@ -242,3 +283,175 @@ func _rigged(name: String, h: float) -> void:
 		ap.seek(ap.get_animation(an).length * (0.25 if an != "death" else 0.99), true)
 		ap.pause()
 		await _snap(name + "_anim_" + an)
+
+
+func _player_sheet() -> void:
+	await _clear()
+	var m := ModelLoader.load_model("player", 1.78)
+	turntable.add_child(m)
+	CharMat.apply(m, 2.2, {"Jacket": Color(0.36, 0.37, 0.42)})
+	var ap := ModelLoader.find_player(m)
+	ap.play("idle")
+	ap.seek(0.5, true)
+	ap.pause()
+	_look(Vector3(0, 0.95, -6.2), Vector3(0, 0.88, 0), 22)
+	await _turn("player_rig", 1.0, 6.0)
+	turntable.rotation_degrees.y = -28
+	_look(Vector3(-0.15, 1.62, -1.5), Vector3(0, 1.58, 0), 24)
+	await _snap("player_face_three")
+	turntable.rotation_degrees.y = 0
+	_look(Vector3(0, 1.6, -1.25), Vector3(0, 1.58, 0), 22)
+	await _snap("player_face_front")
+	turntable.rotation_degrees.y = -25
+	_look(Vector3(0, 0.95, -6.2), Vector3(0, 0.88, 0), 22)
+	ap.play("pose")
+	ap.seek(0.5, true)
+	ap.pause()
+	await _snap("player_pose")
+	for an in ["walk", "run"]:
+		ap.play(an)
+		ap.seek(ap.get_animation(an).length * 0.25, true)
+		ap.pause()
+		await _snap("player_" + an)
+	# outfit dyes
+	var dyes := [Color(0.13, 0.3, 0.2), Color(0.58, 0.22, 0.09), Color(0.62, 0.7, 0.8), Color(0.33, 0.14, 0.52), Color(0.56, 0.45, 0.3)]
+	for i in dyes.size():
+		await _clear()
+		var mm := ModelLoader.load_model("player", 1.78)
+		turntable.add_child(mm)
+		CharMat.apply(mm, 2.2, {"Jacket": dyes[i]})
+		var a2 := ModelLoader.find_player(mm)
+		a2.play("pose")
+		a2.seek(0.5, true)
+		a2.pause()
+		turntable.rotation_degrees.y = -25
+		await _snap("player_dye_%d" % i)
+
+
+## Guppy concept directions: --only=gconcept --dir=/tmp/gconcept
+func _gup(path: String, powered: bool, scale: float = 1.0) -> Node3D:
+	# the real in-game controller (path kept for the old concept files)
+	if not path.begins_with("res://models/guppy"):
+		var m := ModelLoader._load_path(path)
+		var holder := Node3D.new()
+		holder.add_child(m)
+		m.rotation.y = PI
+		holder.scale = Vector3.ONE * scale
+		turntable.add_child(holder)
+		CharMat.apply(m, 2.0)
+		return holder
+	var g := GuppyRig.make(turntable, 1.33 * scale, "idle", "ground")
+	g.add_shadow(0.3)
+	g.set_powered(powered)
+	g.ap.play("obs_idle" if powered else "idle", 0.0)
+	g.ap.seek(0.4, true)
+	g.ap.pause()
+	return g
+
+
+func _gconcept(dir: String) -> void:
+	for d in ["a", "b", "c"]:
+		var p := dir.path_join("guppy_%s.glb" % d)
+		await _clear()
+		_gup(p, false)
+		_look(Vector3(0, 0.62, -2.7), Vector3(0, 0.3, 0), 26)
+		await _turn("g%s" % d, 0.5, 2.7)
+		turntable.rotation_degrees.y = -32
+		_look(Vector3(-0.1, 0.48, -1.3), Vector3(0, 0.38, -0.25), 26)
+		await _snap("g%s_e_face" % d)
+		await _clear()
+		_gup(p, true)
+		turntable.rotation_degrees.y = -35
+		_look(Vector3(0, 0.62, -2.7), Vector3(0, 0.33, 0), 26)
+		await _snap("g%s_f_obsidian" % d)
+		await _clear()
+		_gup(p, true)
+		turntable.rotation_degrees.y = 0
+		_look(Vector3(0, 0.62, -2.7), Vector3(0, 0.33, 0), 26)
+		await _snap("g%s_g_obsidian_front" % d)
+	# scale: Ryder, the player, and each Guppy at real size (palm-sized)
+	await _clear()
+	turntable.rotation_degrees.y = 0
+	var ry := RyderArt.build(turntable)
+	ry.position.x = 0.75
+	var pl := PlayerArt.build(turntable)
+	pl.position.x = -0.75
+	var xs := [-0.2, 0.05, 0.3]
+	for i in 3:
+		var g := _gup(dir.path_join("guppy_%s.glb" % ["a", "b", "c"][i]), false, 0.24)
+		g.position = Vector3(xs[i], 0, -0.4)
+		g.rotation_degrees.y = -30
+	# and Guppy A riding the player's shoulder
+	var sh := _gup(dir.path_join("guppy_a.glb"), false, 0.24)
+	sh.reparent(pl, false)
+	sh.position = Vector3(0.24, 1.5, 0.02)
+	sh.rotation_degrees.y = 0
+	_look(Vector3(0, 1.05, -4.6), Vector3(0, 0.9, 0), 30)
+	await _snap("g_scale")
+
+
+## Refined Guppy: --only=guppy2 --file=PATH
+func _guppy2(path: String) -> void:
+	var angles := [["a_front", 0.0], ["b_three", 35.0], ["c_side", 90.0], ["d_back", 180.0]]
+	for powered in [false, true]:
+		var tag := "obs" if powered else "nrm"
+		await _clear()
+		_gup(path, powered)
+		_look(Vector3(0, 0.66, -2.9), Vector3(0, 0.34, 0), 26)
+		for v in angles:
+			turntable.rotation_degrees.y = v[1]
+			await _snap("g2_%s_%s" % [tag, v[0]])
+		turntable.rotation_degrees.y = 25
+		_look(Vector3(-0.05, 0.5, -1.35), Vector3(0, 0.42, -0.2), 28)
+		await _snap("g2_%s_face" % tag)
+	# shoulder ride next to Ryder and the player, plus the two forms on the ground
+	await _clear()
+	turntable.rotation_degrees.y = 0
+	var ry := RyderArt.build(turntable)
+	ry.position.x = 0.8
+	var pl := PlayerArt.build(turntable)
+	pl.position.x = -0.75
+	var sh := _gup(path, false, 0.24)
+	sh.reparent(pl, false)
+	sh.position = Vector3(0.24, 1.5, 0.02)
+	if sh is GuppyRig:
+		var r := sh as GuppyRig
+		r.ap.play("ride", 0.0)
+		r.ap.seek(0.8, true)
+		r.ap.pause()
+		r.rotation.y = -0.4
+	var g1 := _gup(path, false, 0.24)
+	g1.position = Vector3(-0.05, 0, -0.5)
+	g1.rotation_degrees.y = -30
+	var g2 := _gup(path, true, 0.24)
+	g2.position = Vector3(0.3, 0, -0.5)
+	g2.rotation_degrees.y = 30
+	_look(Vector3(0, 1.05, -4.6), Vector3(0, 0.9, 0), 30)
+	await _snap("g2_scale")
+	_look(Vector3(-0.45, 1.62, -1.1), Vector3(-0.6, 1.45, 0), 30)
+	await _snap("g2_shoulder")
+
+
+## Guppy animation check: --only=guppyanim
+func _guppyanim() -> void:
+	var clips := ["idle", "look", "bounce", "happy", "alert", "anticipate", "hit", "ko", "recover", "walk", "ride", "fly", "chamber", "charge", "transform", "obs_idle", "obs_attack", "obs_charge"]
+	for c in clips:
+		await _clear()
+		var g := GuppyRig.make(turntable, 1.3, "idle", "ground")
+		g.add_shadow()
+		if c.begins_with("obs_"):
+			g.set_powered(true)
+		if c == "transform":
+			g._show("Obsidian", true)
+		var len := g.ap.get_animation(c).length
+		var fr := [0.0, 0.33, 0.66, 0.98] if c != "transform" else [0.2, 0.45, 0.55, 0.98]
+		for i in fr.size():
+			g.ap.play(c, 0.0)
+			g.ap.seek(len * fr[i], true)
+			g.ap.pause()
+			if c == "transform" and i >= 2:
+				g._show("Calm", false)
+				g._show("ObsFace", true)
+			turntable.rotation_degrees.y = 55
+			_look(Vector3(0, 0.75, -3.0), Vector3(0, 0.38, 0), 26)
+			await _snap("ga_%s_%d" % [c, i])

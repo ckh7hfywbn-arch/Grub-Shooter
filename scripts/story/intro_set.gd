@@ -118,10 +118,12 @@ func build() -> void:
 	add_child(lantern_light)
 
 	# Guppy, left with the kid
-	guppy = GuppyArt.build(self)
+	var gr := GuppyRig.make(self, 0.8, "idle", "ground")
+	gr.personality = true
+	gr.add_shadow()
+	guppy = gr
 	guppy.position = Vector3(-0.15, 0, 2.55)
 	guppy.rotation.y = PI
-	guppy.scale = Vector3.ONE * 0.8
 
 	# Faint moonlight rim from behind the tunnel so parents read as shapes
 	var back := OmniLight3D.new()

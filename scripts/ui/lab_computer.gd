@@ -352,9 +352,11 @@ func _build_grub() -> void:
 
 func _show_model(g: Dictionary) -> void:
 	_clear_model()
-	_model = GuppyArt.build(_model_root, false, GrubData.variant_color(g) if g.variant != "nightglass" else Color(0, 0, 0, 0))
-	_model.scale = Vector3.ONE * 0.95
-	_model.position.y = 0.0
+	var rig := GuppyRig.make(_model_root, 0.95, "idle", "ground")
+	rig.set_variant(GrubData.variant_color(g), g.variant != "nightglass")
+	rig.personality = true
+	rig.add_shadow()
+	_model = rig
 
 
 func _clear_model() -> void:

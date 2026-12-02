@@ -32,8 +32,11 @@ var head: Node3D
 var cam: Camera3D
 var viewmodel: Node3D
 var muzzle: Node3D
-var chamber_guppy: Node3D
-var shoulder_guppy: Node3D
+var chamber_guppy: GuppyRig
+var shoulder_guppy: GuppyRig
+const _SHOULDER_BASE := Vector3(0.4, -0.33, -0.56)
+var _shoulder: Node3D
+var _shoulder_mat: ShaderMaterial
 var drawn := true     # blaster out (H toggles)
 var carried: Prop
 var _throw_cd := 0.0
@@ -137,7 +140,7 @@ func _build_viewmodel() -> void:
 		Mat.mesh(holder, Mat.box(Vector3(0.022, 0.03, 0.3)), brass, Vector3(x, -0.035, 0.0))
 	for z: float in [-0.12, 0.12]:
 		Mat.mesh(holder, Mat.box(Vector3(0.13, 0.03, 0.022)), brass, Vector3(0, -0.035, z))
-	chamber_guppy = GrubModel.build(holder, GrubModel.OBSIDIAN, GrubModel.GUPPY_PURPLE, false, 1.6)
+	chamber_guppy = GuppyRig.make(holder, 0.77, "chamber")
 	chamber_guppy.scale = Vector3.ONE * 0.45
 	chamber_guppy.position = Vector3(0, 0.035, -0.02)
 
@@ -182,11 +185,38 @@ func _build_viewmodel() -> void:
 	holder.add_child(_charge_light)
 
 	# When the blaster is put away, Guppy rides on your shoulder
-	shoulder_guppy = GrubModel.build(cam, GrubModel.OBSIDIAN, GrubModel.GUPPY_PURPLE, false, 1.6)
-	shoulder_guppy.scale = Vector3.ONE * 0.3
-	shoulder_guppy.position = Vector3(0.5, -0.31, -0.62)
-	shoulder_guppy.rotation = Vector3(0.15, 0.7, 0.0)
-	shoulder_guppy.visible = false
+	# The top of your hoodie shoulder sits in the corner of the view; Guppy rides on it
+	_shoulder = Node3D.new()
+	_shoulder.position = _SHOULDER_BASE
+	_shoulder.rotation = Vector3(0.22, 0.42, 0.0)
+	cam.add_child(_shoulder)
+	_shoulder_mat = Toon.mat(Color(0.1, 0.1, 0.11), {"rim": 0.2})
+	var pad := MeshInstance3D.new()
+	var pm := SphereMesh.new()
+	pm.radial_segments = 20
+	pm.rings = 10
+	pad.mesh = pm
+	pad.material_override = _shoulder_mat
+	pad.scale = Vector3(0.42, 0.17, 0.44)
+	pad.position = Vector3(0.0, -0.08, 0.08)
+	pad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_shoulder.add_child(pad)
+	# a seam across the top so it reads as cloth
+	var seam := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.19
+	tm.outer_radius = 0.2
+	seam.mesh = tm
+	seam.material_override = Toon.mat(Color(0.06, 0.06, 0.07))
+	seam.scale = Vector3(1.0, 1.0, 1.05)
+	seam.rotation = Vector3(0, 0, 1.45)
+	seam.position = Vector3(0.0, -0.1, 0.08)
+	seam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_shoulder.add_child(seam)
+	shoulder_guppy = GuppyRig.make(_shoulder, 0.77, "ride", "ground")
+	shoulder_guppy.scale = Vector3.ONE * 0.33
+	shoulder_guppy.position = Vector3(-0.01, 0.0, 0.0)
+	_shoulder.visible = false
 
 
 func _physics_process(dt: float) -> void:
@@ -298,7 +328,7 @@ func _unhandled_input(e: InputEvent) -> void:
 func set_drawn(on: bool) -> void:
 	drawn = on
 	viewmodel.visible = on and armed
-	shoulder_guppy.visible = armed and not on
+	_shoulder.visible = armed and not on
 
 
 func _use_or_drop() -> void:
@@ -335,17 +365,10 @@ func apply_grub(g: Dictionary) -> void:
 	if col == trim_color:
 		return
 	trim_color = col
-	for which in ["chamber", "shoulder"]:
-		var old: Node3D = chamber_guppy if which == "chamber" else shoulder_guppy
-		var parent := old.get_parent()
-		var fresh := GrubModel.build(parent, GrubModel.OBSIDIAN, col, false, 1.6)
-		fresh.transform = old.transform
-		fresh.visible = old.visible
-		old.queue_free()
-		if which == "chamber":
-			chamber_guppy = fresh
-		else:
-			shoulder_guppy = fresh
+	var on: bool = g.get("variant", "nightglass") != "nightglass"
+	for rig: GuppyRig in [chamber_guppy, shoulder_guppy]:
+		if rig:
+			rig.set_variant(col, on)
 
 
 ## Clears held mouse buttons, used when a menu opens.
@@ -377,6 +400,10 @@ func _process(dt: float) -> void:
 			+ Vector3(-_sway.x, _sway.y, 0) * 0.0006 \
 			+ Vector3(0, -0.015, 0.04) * charge
 	viewmodel.rotation.x = 0.25 * _recoil + _sway.y * 0.0015 + charge * 0.06
+	if _shoulder and _shoulder.visible:
+		# your shoulder rocks with your stride; Guppy holds on
+		_shoulder.position = _SHOULDER_BASE + Vector3(sin(_bob) * 0.008, absf(cos(_bob)) * 0.014 - 0.01, 0) * amt \
+				+ Vector3(-_sway.x, _sway.y, 0) * 0.0003
 	viewmodel.rotation.y = -_sway.x * 0.0012
 	viewmodel.rotation.z = _lean + _sway.x * 0.0008
 	_kick = lerpf(_kick, 0.0, minf(dt * 9.0, 1.0))
@@ -465,6 +492,9 @@ func _process(dt: float) -> void:
 		chamber_guppy.rotation.z = rz
 		chamber_guppy.position.y = py
 		chamber_guppy.position.x = px
+		chamber_guppy.want(_guppy_clip())
+	if shoulder_guppy and shoulder_guppy.visible:
+		shoulder_guppy.want("alert" if _enemy_near() else "ride")
 	_shake = maxf(_shake - dt * 2.5, 0.0)
 	cam.position = Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.06
 
@@ -628,6 +658,48 @@ func shake(amount: float) -> void:
 func guppy_react(kind: String) -> void:
 	_gup_react = kind
 	_gup_react_t = 0.0
+	if chamber_guppy and kind == "hurt":
+		chamber_guppy.one_shot("hit")
+
+
+## Matches the shoulder in the corner of the view to the outfit you wear.
+func set_outfit(outfit: String) -> void:
+	var pal: Dictionary = PlayerArt.PALETTES.get(outfit, {})
+	if _shoulder_mat:
+		_shoulder_mat.set_shader_parameter("albedo", (pal.get("hoodie", Color(0.15, 0.15, 0.17)) as Color).darkened(0.35))
+
+
+## Which animation the blaster Guppy should be playing right now.
+func _guppy_clip() -> String:
+	if _charge_t >= 0.0:
+		return "charge"
+	if _gup_react in ["happy", "cheer"] and _gup_react_t < (0.9 if _gup_react == "cheer" else 0.55):
+		return "happy"
+	match _fidget:
+		"look": return "look"
+		"hop": return "bounce"
+	if _enemy_near():
+		return "anticipate"
+	return "chamber"
+
+
+var _enemy_check_t := 0.0
+var _enemy_near_cached := false
+
+
+## A live enemy within 18 m (checked a few times a second).
+func _enemy_near() -> bool:
+	_enemy_check_t -= get_physics_process_delta_time()
+	if _enemy_check_t > 0.0:
+		return _enemy_near_cached
+	_enemy_check_t = 0.3
+	_enemy_near_cached = false
+	for e in get_tree().get_nodes_in_group("enemy"):
+		var n := e as Node3D
+		if n and n.visible and bool(n.get("alive")) and n.global_position.distance_to(global_position) < 18.0:
+			_enemy_near_cached = true
+			break
+	return _enemy_near_cached
 
 
 func guppy_return_progress() -> float:
