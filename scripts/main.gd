@@ -201,6 +201,12 @@ func spawn_shot(pos: Vector3, dir: Vector3, speed: float, is_player: bool, dmg: 
 			sfx.guppy("launch")
 		Sfx.buzz(20 if not is_power else 90)
 		s.hit.connect(func(target: Node, d: float):
+			var trainee: bool = target is Node and (target as Node).is_in_group("training")
+			if trainee:
+				player.add_power(d)
+				player.on_shot_landed(is_power)
+				hud.hitmark(is_power)
+				sfx.play("shatter", -4.0)
 			if target == raider:
 				shots_hit += 1
 				player.add_power(d)
@@ -691,10 +697,29 @@ func _run_storytest(dir: String) -> void:
 	await _wait(0.6)
 	await _snap(dir, "d01_back_home")
 	story.interacted.emit("chest")
-	while not story.done:
+	await _until_obj("training ring")
+	await _snap(dir, "d02_meet_ryder")
+	story.interacted.emit("train")
+	await _until_obj("Knock down")
+	await _wait(1.6)
+	await _snap(dir, "e01_targets")
+	var lb: Node3D = story.lab
+	for d in lb.discs:
+		d.take_damage(12.0)
+		player.add_power(12.0)
+		await _wait(0.25)
+	await _until_obj("boulder")
+	await _wait(0.6)
+	await _snap(dir, "e02_boulder")
+	_check("burst locked before training ends", not player.burst_hold)
+	lb.boulder.take_damage(45.0)
+	while not moments.is_showing_results():
 		await _wait(0.3)
-	await _wait(0.8)
-	await _snap(dir, "d02_done")
+	await _wait(1.4)
+	await _snap(dir, "e03_results")
+	_check("burst unlocked and saved", story.burst_unlocked and player.burst_unlocked)
+	moments._close_results()
+	await _wait(0.5)
 	print("STORY OK stash=", story.stash, " outfit=", story.outfit)
 	get_tree().quit()
 

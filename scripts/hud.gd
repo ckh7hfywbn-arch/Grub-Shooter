@@ -479,11 +479,16 @@ func _draw_rig(r: Rect2) -> void:
 			HORIZONTAL_ALIGNMENT_LEFT, 3)
 	var pct := "%d%%" % int(floor(_power_shown * 100.0 + 0.001))
 	var rlabel := "OBSIDIAN " + pct
-	if _burst > 0.3:
+	var locked := player != null and not player.burst_unlocked
+	if locked:
+		rlabel = "OBSIDIAN  LOCKED"
+	elif _burst > 0.3:
 		rlabel = "OBSIDIAN FORM!"
 	elif ready:
 		rlabel = "BURST READY"
 	var rcol := K.VIOLET_HOT if ready else Color(0.75, 0.68, 0.95)
+	if locked:
+		rcol = Color(0.55, 0.52, 0.62)
 	K.text(self, K.body(), Vector2(plate_r.end.x - 34, plate_r.position.y + 18), rlabel, 12, rcol,
 			HORIZONTAL_ALIGNMENT_RIGHT, 3)
 	K.icon(self, "power", Vector2(plate_r.end.x - 20, plate_r.position.y + 12), 18,

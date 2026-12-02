@@ -13,6 +13,9 @@ var bench_pos := Vector3(-2.6, 0, -4.4)
 var train_pos := Vector3(0.6, 0, 2.6)
 var ryder_pos := Vector3(-3.4, 0, 0.6)
 var ryder: Node3D
+var discs: Array[TrainTarget] = []
+var boulder: TrainTarget
+var coach_pos := Vector3(1.6, 0, 5.4)
 var _static: StaticBody3D
 var _grubs: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
@@ -165,13 +168,6 @@ func build() -> void:
 	# Training ring
 	Mat.mesh(self, Mat.cyl(2.4, 2.4, 0.04, 28), Mat.std(Color(0.12, 0.12, 0.17), 0.6), train_pos + Vector3(0, 0.02, 0))
 	Mat.mesh(self, Mat.torus(2.2, 2.4, 28), Mat.glow(Color(0.35, 0.2, 0.06), Color(1.0, 0.6, 0.15), 0.7), train_pos + Vector3(0, 0.06, 0))
-	for i in 3:
-		var a := PI * (0.2 + i * 0.3)
-		var dp := train_pos + Vector3(cos(a) * 1.7, 0, -sin(a) * 1.7 - 0.2)
-		Mat.mesh(self, Mat.cyl(0.07, 0.09, 1.3, 8), Mat.wood_free(Color(0.3, 0.2, 0.14), 0.9), dp + Vector3(0, 0.65, 0))
-		Mat.mesh(self, Mat.cyl(0.4, 0.4, 0.05, 20), Mat.std(Color(0.85, 0.85, 0.8), 0.8), dp + Vector3(0, 1.25, 0.06), Vector3(90, 0, 0))
-		Mat.mesh(self, Mat.cyl(0.25, 0.25, 0.06, 20), Mat.std(Color(0.9, 0.2, 0.15), 0.8), dp + Vector3(0, 1.25, 0.065), Vector3(90, 0, 0))
-		Mat.mesh(self, Mat.cyl(0.1, 0.1, 0.07, 20), Mat.std(Color(0.95, 0.9, 0.8), 0.8), dp + Vector3(0, 1.25, 0.07), Vector3(90, 0, 0))
 	var tl := OmniLight3D.new()
 	tl.light_color = Color(1.0, 0.7, 0.4)
 	tl.light_energy = 1.8
@@ -189,6 +185,24 @@ func build() -> void:
 		ol.omni_range = 8.0
 		ol.position = lp - Vector3(0, 0.4, 0)
 		add_child(ol)
+
+	# Practice targets for Guppy's training: they rise out of the floor
+	var spots := [Vector3(6.2, 0, 1.2), Vector3(7.8, 0, 2.6), Vector3(6.6, 0, 4.2), Vector3(8.4, 0, 5.4), Vector3(5.4, 0, 6.0), Vector3(8.6, 0, 0.6)]
+	for sp: Vector3 in spots:
+		var t := TrainTarget.make(self, "disc", sp)
+		t.rotation.y = PI * 0.5
+		discs.append(t)
+	boulder = TrainTarget.make(self, "boulder", Vector3(7.4, 0, 3.4))
+	boulder.visible = false
+	var bl2 := OmniLight3D.new()
+	bl2.light_color = Color(0.8, 0.6, 1.0)
+	bl2.light_energy = 1.4
+	bl2.omni_range = 4.5
+	bl2.position = Vector3(6.0, 2.4, 3.4)
+	add_child(bl2)
+	# A painted lane on the floor from the ring to the targets
+	for i in 6:
+		Mat.mesh(self, Mat.box(Vector3(0.6, 0.02, 0.12)), Mat.glow(Color(0.4, 0.25, 0.08), Color(1.0, 0.6, 0.15), 0.8), train_pos + Vector3(2.6 + i * 0.9, 0.02, 0.4))
 
 	# Ryder (for the tour)
 	ryder = RyderArt.build(self)

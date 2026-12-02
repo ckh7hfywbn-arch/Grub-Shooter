@@ -116,7 +116,7 @@ func _input(e: InputEvent) -> void:
 			elif p.distance_to(jump_pos()) < (JUMP_R + 8) * ks:
 				_jump = true
 				_press_jump = 1.0
-			elif p.distance_to(power_pos()) < (POWER_R + 8) * ks:
+			elif p.distance_to(power_pos()) < (POWER_R + 8) * ks and (player == null or player.burst_unlocked):
 				_power = true
 				_press_power = 1.0
 			elif p.x < size.x * 0.42 and _joy_index == -1:
@@ -175,7 +175,8 @@ func _scaled(center: Vector2, s: float) -> void:
 func _draw() -> void:
 	_draw_joystick()
 	_draw_jump(jump_pos())
-	_draw_power(power_pos())
+	if player == null or player.burst_unlocked:
+		_draw_power(power_pos())
 	_draw_fire(fire_pos())
 	if player and player.armed:
 		_draw_small(UiLayout.holster_pos(size), "DRAW" if not player.drawn else "HOLSTER", _press_holster, K.VIOLET)

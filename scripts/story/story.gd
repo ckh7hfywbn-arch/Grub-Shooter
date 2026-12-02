@@ -27,6 +27,8 @@ var wardrobe: Wardrobe
 var cut_cam: Camera3D
 var outfit := "default"
 var done := false
+var burst_unlocked := false
+var _train_start := 0
 var carried: Dictionary = {}
 var stash: Dictionary = {}
 var inside := false
@@ -74,6 +76,7 @@ func load_save() -> void:
 	var d: Variant = JSON.parse_string(f.get_as_text())
 	if d is Dictionary:
 		done = bool(d.get("done", false))
+		burst_unlocked = bool(d.get("burst", false))
 		outfit = str(d.get("outfit", "default"))
 		var st: Variant = d.get("stash", {})
 		if st is Dictionary:
@@ -83,7 +86,7 @@ func load_save() -> void:
 func save() -> void:
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"done": done, "outfit": outfit, "stash": stash}))
+		f.store_string(JSON.stringify({"done": done, "burst": burst_unlocked, "outfit": outfit, "stash": stash}))
 
 
 # ------------------------------------------------------------------ flow
@@ -93,6 +96,9 @@ func run(skip_to_hub: bool = false) -> void:
 	var p: Player = main.player
 	p.armed = false
 	p.frozen = true
+	p.burst_unlocked = burst_unlocked
+	p.power = 0.0
+	main.hud.power = 0.0
 	p.viewmodel.visible = done or skip_to_hub
 	main.hud.visible = false
 	if done or skip_to_hub:
@@ -109,6 +115,8 @@ func _enter_home_free() -> void:
 	_to_home(home.bed_pos + Vector3(1.9, 0, 0), PI * 0.5)
 	main.player.cam.make_current()
 	ui.set_objective("")
+	if not burst_unlocked:
+		_coach_ready()
 	await ui.fade_to(0.0, 0.6)
 	main.player.frozen = false
 	await _hub_loop("")
@@ -275,10 +283,15 @@ func _wake_and_tutorial() -> void:
 	main.player.frozen = true
 	await ui.say_lines([
 		["RYDER", "Not bad for a first run. Guppy looks proud of himself."],
-		["RYDER", "This is home. Change your look, rest up, and stash what you find. Grabbers don't quit, so we don't either."],
+		["RYDER", "He's been holding something back, though. Every Obsidian Grit Grub has a second form."],
+		["RYDER", "Meet me at the training ring downstairs. Time he showed you."],
 	])
 	done = true
 	save()
+	_coach_ready()
+	main.player.frozen = false
+	await _hub_loop("train")
+
 	var secs := (Time.get_ticks_msec() - start_ms) / 1000
 	var acc := "--" if main.shots_fired == 0 else "%d%%" % roundi(100.0 * main.shots_hit / main.shots_fired)
 	ui.set_objective("")
@@ -287,12 +300,125 @@ func _wake_and_tutorial() -> void:
 		["RAIDER", "DEFEATED"],
 		["LOOT STASHED", "%d / %d" % [LOOT.size(), LOOT.size()]],
 		["GUPPY ACCURACY", acc],
-		["KNOCKOUTS", str(main.knockouts)],
+		["OBSIDIAN BURST", "UNLOCKED"],
 	])
 	main.player.frozen = false
 	ui.set_objective("")
 	main.hud.set_hint("Explore, stash loot, change your fit. Head out when you're ready.")
 	await _hub_loop("")
+
+
+# ------------------------------------------------------------------ Guppy's training
+
+## Ryder waits at the training ring until Guppy has learned the Burst.
+func _coach_ready() -> void:
+	ui.set_objective("Meet Ryder at the training ring (downstairs)")
+	lab.ryder.visible = true
+	lab.ryder.position = lab.coach_pos
+	lab.ryder.rotation.y = PI * 0.75
+
+
+func _training() -> void:
+	var p: Player = main.player
+	_train_start = Time.get_ticks_msec()
+	await ui.fade_to(1.0, 0.4)
+	_to_lab(lab.train_pos + Vector3(0, 0, 0.6), -PI * 0.5)
+	p.set_drawn(true)
+	p.power = 0.0
+	main.hud.power = 0.0
+	_cutscene = true
+	ui.letterbox(true)
+	var L := LAB_OFF
+	_shot(L + Vector3(-1.4, 1.9, 6.2), L + Vector3(4.5, 1.0, 2.6))
+	cut_cam.make_current()
+	await ui.fade_to(0.0, 0.5)
+	await ui.say_lines([
+		["RYDER", "Every solid hit Guppy lands charges him up. Fill him all the way and he can turn into living glass."],
+		["RYDER", "Obsidian form. Only lasts a second, but it hits like a rockslide."],
+		["RYDER", "First, the charge. Targets are coming up. Knock every one of them down."],
+	])
+	ui.letterbox(false)
+	_cutscene = false
+	p.cam.make_current()
+	# Step 1: land hits to fill the meter for the first time
+	p.burst_unlocked = true
+	p.burst_hold = true
+	var down := 0
+	var total := lab.discs.size()
+	ui.set_objective("Knock down the targets  (0/%d)" % total)
+	main.hud.set_hint("Click to launch Guppy at the targets")
+	p.frozen = false
+	_busy = true
+	for i in total:
+		get_tree().create_timer(0.15 * i).timeout.connect(lab.discs[i].pop_up)
+	while down < total:
+		await _any_disc_hit()
+		down += 1
+		ui.set_objective("Knock down the targets  (%d/%d)" % [down, total])
+		main.sfx.play("ui_tick", -4.0)
+	main.hud.set_hint("")
+	# Make sure he's full even if a shot or two missed
+	await _wait(0.6)
+	if p.power < 100.0:
+		p.power = 99.0
+		p.add_power(5.0)
+	p.frozen = true
+	await ui.say_lines([
+		["GUPPY", "Rrrrk!"],
+		["RYDER", "Feel him buzzing? That's a full charge."],
+		["RYDER", "Right click and keep steady. Let him change. Then send him into that rock."],
+	])
+	# Step 2: the Burst
+	lab.boulder.visible = true
+	lab.boulder.pop_up()
+	p.burst_hold = false
+	p.frozen = false
+	ui.set_objective("Break the boulder with an Obsidian Burst")
+	main.hud.set_hint("Right click to use the Obsidian Burst" if main.pc_mode else "Tap POWER to use the Obsidian Burst")
+	var broke_flag: Array = []   # lambdas capture by value, so use an array
+	lab.boulder.broken.connect(func(_t): broke_flag.append(true), CONNECT_ONE_SHOT)
+	var regive := 0.0
+	while broke_flag.is_empty():
+		await get_tree().process_frame
+		# Missed? Ryder tops him back up so you can try again
+		if p.power <= 0.0 and not p.charging() and p.guppy_ready:
+			regive += get_process_delta_time()
+			if regive > 1.2:
+				regive = 0.0
+				await ui.say("RYDER", "Missed it. Here, he's still got some fire. Again.")
+				p.power = 99.0
+				p.add_power(5.0)
+	main.hud.set_hint("")
+	await _wait(1.2)
+	p.frozen = true
+	burst_unlocked = true
+	save()
+	main.hud.banner("OBSIDIAN BURST UNLOCKED", "Fill the meter in a fight, then let him loose", "power", 3.4)
+	main.sfx.guppy("cheer", true, 0.0)
+	p.guppy_react("cheer")
+	await _wait(1.6)
+	await ui.say_lines([
+		["RYDER", "Ha! That's my boy. That's YOUR boy, I mean."],
+		["RYDER", "Use it when it counts. A Raider won't stand up to that twice."],
+	])
+	_busy = false
+	p.frozen = false
+	ui.set_objective("")
+
+
+func _any_disc_hit() -> TrainTarget:
+	var got: Array = []
+	var cbs: Array[Callable] = []
+	for d in lab.discs:
+		var cb := func(t: TrainTarget): got.append(t)
+		d.hit_once.connect(cb, CONNECT_ONE_SHOT)
+		cbs.append(cb)
+	while got.is_empty():
+		await get_tree().process_frame
+	for i in lab.discs.size():
+		if lab.discs[i].hit_once.is_connected(cbs[i]):
+			lab.discs[i].hit_once.disconnect(cbs[i])
+	return got[0]
 
 
 # ------------------------------------------------------------------ set pieces
@@ -360,7 +486,7 @@ func _lab_tour() -> void:
 	])
 	_shot(L + Vector3(0.0, 2.0, -1.0), L + Vector3(-2.6, 1.0, -5.9))
 	await ui.say_lines([
-		["RYDER", "Upgrade bench and training ring. That's where a good Grub turns into a great one."],
+		["RYDER", "Upgrade bench and training ring. That's where a good Grub turns into a great one. We'll use it soon."],
 		["RYDER", "Take a few capsules. Then head up and outside. You've got a Raider to deal with."],
 	])
 	capsules = 3
@@ -465,7 +591,10 @@ func _act(id: String) -> void:
 				["RYDER", "Right now it's still waiting on parts."],
 			])
 		"train":
-			await ui.say("RYDER", "The training ring's almost ready. Dummies are on order.")
+			if not burst_unlocked:
+				await _training()
+			else:
+				await ui.say("RYDER", "Ring's always open. Keep him sharp.")
 		"door":
 			if inside:
 				if door_open:
@@ -585,7 +714,8 @@ func _interactables() -> Array:
 		list.append({"id": "pen", "pos": l + lab.pen_pos, "r": 2.6, "label": "E   Visit the play pen"})
 		list.append({"id": "capsules", "pos": l + lab.capsule_pos, "r": 2.0, "label": "E   Grab capsules"})
 		list.append({"id": "bench", "pos": l + lab.bench_pos, "r": 1.9, "label": "E   Upgrade bench"})
-		list.append({"id": "train", "pos": l + lab.train_pos, "r": 1.8, "label": "E   Training ring"})
+		list.append({"id": "train", "pos": l + lab.train_pos, "r": 2.2,
+				"label": "E   Train with Ryder" if not burst_unlocked else "E   Training ring"})
 	elif inside:
 		var h := HOME_OFF
 		list.append({"id": "wardrobe", "pos": h + home.wardrobe_pos, "r": 1.9, "label": "E   Change outfit"})

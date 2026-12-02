@@ -22,6 +22,8 @@ var pitch := 0.0
 var pc_mode := false
 var frozen := false   # cutscenes, menus and dialogue
 var armed := true     # false until Ryder hands over the blaster
+var burst_unlocked := true   # the story locks it until Guppy's training
+var burst_hold := false      # meter can fill but the Burst can't fire yet
 var sens_mult := 1.0
 
 var head: Node3D
@@ -516,6 +518,8 @@ func try_fire() -> void:
 func try_power() -> void:
 	if power < 100.0 or not _guppy_ready or not alive or not armed or frozen or not drawn or carried:
 		return
+	if not burst_unlocked or burst_hold:
+		return
 	if _charge_t >= 0.0:
 		return
 	# Wind-up: Guppy hunkers down, shards grow, energy gathers
@@ -610,6 +614,8 @@ func guppy_return_progress() -> float:
 
 
 func add_power(dmg: float) -> void:
+	if not burst_unlocked:
+		return
 	var was := power
 	power = minf(100.0, power + dmg * 1.9)
 	if was < 100.0 and power >= 100.0:
