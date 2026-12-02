@@ -8,6 +8,8 @@ const SPEED := 5.5
 const JUMP := 5.4
 const GRAVITY := 16.0
 const LOOK_SENS := 0.0042
+const MOUSE_SCALE := 0.55
+const SPRINT := 1.45
 const GUPPY_RETURN := 0.6
 
 var main: Node
@@ -17,6 +19,8 @@ var power := 0.0
 var alive := true
 var yaw := 0.0
 var pitch := 0.0
+var pc_mode := false
+var sens_mult := 1.0
 
 var head: Node3D
 var cam: Camera3D
@@ -40,6 +44,9 @@ var _landed := false
 var _landed_power := false
 var _gup_react := ""
 var _gup_react_t := 9.0
+var _mouse := Vector2.ZERO
+var _mouse_fire := false
+var _mouse_power := false
 
 
 func _ready() -> void:
@@ -116,6 +123,9 @@ func _physics_process(dt: float) -> void:
 	var look := Vector2.ZERO
 	if touch:
 		look = touch.consume_look()
+	if pc_mode:
+		look += _mouse * MOUSE_SCALE * sens_mult
+		_mouse = Vector2.ZERO
 	# Aim help: the crosshair gets a little "sticky" over the Raider and,
 	# while you're actively aiming, drifts gently onto him.
 	var assist := _assist_info()
@@ -140,8 +150,9 @@ func _physics_process(dt: float) -> void:
 	if input.length() > 1.0:
 		input = input.normalized()
 	var dir := transform.basis * Vector3(input.x, 0, input.y)
-	velocity.x = lerpf(velocity.x, dir.x * SPEED, minf(12.0 * dt, 1.0))
-	velocity.z = lerpf(velocity.z, dir.z * SPEED, minf(12.0 * dt, 1.0))
+	var spd := SPEED * (SPRINT if pc_mode and Input.is_key_pressed(KEY_SHIFT) else 1.0)
+	velocity.x = lerpf(velocity.x, dir.x * spd, minf(12.0 * dt, 1.0))
+	velocity.z = lerpf(velocity.z, dir.z * spd, minf(12.0 * dt, 1.0))
 	if not is_on_floor():
 		velocity.y -= GRAVITY * dt
 	var want_jump := Input.is_key_pressed(KEY_SPACE)
@@ -151,9 +162,11 @@ func _physics_process(dt: float) -> void:
 		velocity.y = JUMP
 	move_and_slide()
 
-	if (touch and touch.fire_held) or Input.is_key_pressed(KEY_F):
+	if (touch and touch.fire_held) or Input.is_key_pressed(KEY_F) or _mouse_fire:
 		try_fire()
-	if (touch and touch.consume_power()) or Input.is_key_pressed(KEY_Q):
+	var want_power := _mouse_power
+	_mouse_power = false
+	if (touch and touch.consume_power()) or Input.is_key_pressed(KEY_Q) or want_power:
 		try_power()
 
 	_cooldown -= dt
@@ -164,6 +177,32 @@ func _physics_process(dt: float) -> void:
 		touch.guppy_loaded = _guppy_ready
 	if global_position.y < -20.0:
 		main.respawn_player()
+
+
+func _unhandled_input(e: InputEvent) -> void:
+	if not pc_mode:
+		return
+	if e is InputEventMouseMotion:
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			_mouse += (e as InputEventMouseMotion).relative
+	elif e is InputEventMouseButton:
+		var mb := e as InputEventMouseButton
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			# First click back in the window grabs the mouse again
+			if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			return
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			_mouse_fire = mb.pressed
+		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+			_mouse_power = true
+
+
+## Clears held mouse buttons, used when a menu opens.
+func release_inputs() -> void:
+	_mouse_fire = false
+	_mouse_power = false
+	_mouse = Vector2.ZERO
 
 
 func _process(dt: float) -> void:

@@ -42,6 +42,7 @@ func _ready() -> void:
 	add_child(cs)
 	_build_hurtbox()
 	_build_model()
+	_try_real_model()
 
 
 ## Hitbox for Grub shots. Bigger than the movement capsule so it covers his
@@ -65,6 +66,18 @@ func _build_hurtbox() -> void:
 	arm.shape = box
 	arm.position = Vector3(0.3, 1.55, -0.6)
 	hb.add_child(arm)
+
+
+## If raider.glb is in the models folder, it replaces the built-in stand-in body.
+func _try_real_model() -> void:
+	var glb := ModelLoader.load_model("raider", 1.95)
+	if glb == null:
+		return
+	for c in _model.get_children():
+		if c is Node3D and not (c is Light3D):
+			(c as Node3D).visible = false
+	_model.add_child(glb)
+	ModelLoader.play_any(glb, ["idle"])
 
 
 func _m(c: Color, rough: float = 0.8, metal: float = 0.0) -> StandardMaterial3D:

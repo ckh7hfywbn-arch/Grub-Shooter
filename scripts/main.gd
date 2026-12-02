@@ -10,11 +10,21 @@ var raider: Raider
 var hud: Hud
 var touch: TouchControls
 var sfx: Sfx
+var pause_menu: PauseMenu
+var pc_mode := false
 var _won := false
 var _slow_until := 0
 
 
 func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	var testing := false
+	for a in args:
+		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest="):
+			testing = true
+	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
+	pc_mode = OS.has_feature("pc") and not ("--touch" in args)
+	GameSettings.load_settings()
 	sfx = Sfx.new()
 	add_child(sfx)
 	world = World.new()
@@ -27,10 +37,16 @@ func _ready() -> void:
 	ui.add_child(hud)
 	touch = TouchControls.new()
 	ui.add_child(touch)
+	if pc_mode:
+		touch.visible = false
+		touch.set_process_input(false)
+		touch.set_process(false)
 
 	player = Player.new()
 	player.main = self
-	player.touch = touch
+	player.pc_mode = pc_mode
+	player.sens_mult = GameSettings.sens
+	player.touch = null if pc_mode else touch
 	add_child(player)
 	hud.main = self
 	hud.player = player
@@ -46,17 +62,29 @@ func _ready() -> void:
 	respawn_player()
 	raider.reset_to(world.ground_point(RAIDER_SPAWN.x, RAIDER_SPAWN.y) + Vector3(0, 0.2, 0))
 
+	pause_menu = PauseMenu.new()
+	pause_menu.main = self
+	add_child(pause_menu)
+	GameSettings.apply(get_tree())
+	if pc_mode and not testing:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
 	hud.banner("RYDER'S WOODS", "Home turf", "zone", 3.0)
-	hud.set_hint("Left side moves  /  right side looks  /  FIRE launches Guppy")
+	if pc_mode:
+		hud.set_hint("WASD moves  /  mouse looks  /  click launches Guppy  /  Esc for menu")
+	else:
+		hud.set_hint("Left side moves  /  right side looks  /  FIRE launches Guppy")
 	get_tree().create_timer(6.0).timeout.connect(func():
 		if raider.state == "idle":
 			hud.set_hint("Something's moving out in the woods. Go see."))
 
-	for a in OS.get_cmdline_user_args():
+	for a in args:
 		if a.begins_with("--shots="):
 			_run_shots(a.trim_prefix("--shots="))
 		elif a == "--uitest":
 			_run_uitest()
+		elif a.begins_with("--pctest="):
+			_run_pctest(a.trim_prefix("--pctest="))
 
 
 func respawn_player() -> void:
@@ -104,6 +132,12 @@ func slowmo(secs: float, scale: float) -> void:
 		return
 	_slow_until = until
 	Engine.time_scale = minf(Engine.time_scale, scale) if Engine.time_scale < 1.0 else scale
+
+
+func _notification(what: int) -> void:
+	# Alt-tabbing away opens the menu so the mouse is free
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and pc_mode and pause_menu and not _won:
+		pause_menu.open()
 
 
 func _process(_dt: float) -> void:
@@ -378,3 +412,95 @@ func _run_uitest() -> void:
 	_check("all %d sounds loaded" % Sfx.NAMES.size(), sfx._streams.size() == Sfx.NAMES.size())
 	print("UITEST DONE, fails=", _fails)
 	get_tree().quit()
+
+
+## Checks the mouse-and-keyboard controls and the pause menu, with pictures.
+func _run_pctest(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	raider.set_physics_process(false)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	await _wait(0.8)
+	_check("PC mode on, touch buttons hidden", pc_mode and not touch.visible and player.touch == null)
+	await _snap(dir, "pc1_hud")
+	# mouse look
+	var y0: float = player.yaw
+	var mm := InputEventMouseMotion.new()
+	mm.relative = Vector2(120, 0)
+	Input.parse_input_event(mm)
+	await _wait(0.3)
+	_check("mouse turns camera", absf(player.yaw - y0) > 0.1)
+	# walk and sprint
+	var k := InputEventKey.new()
+	k.keycode = KEY_W
+	k.physical_keycode = KEY_W
+	k.pressed = true
+	Input.parse_input_event(k)
+	await _wait(0.8)
+	var walk_speed := Vector2(player.velocity.x, player.velocity.z).length()
+	var sk := InputEventKey.new()
+	sk.keycode = KEY_SHIFT
+	sk.physical_keycode = KEY_SHIFT
+	sk.pressed = true
+	Input.parse_input_event(sk)
+	await _wait(0.8)
+	var run_speed := Vector2(player.velocity.x, player.velocity.z).length()
+	print("   walk ", walk_speed, " sprint ", run_speed)
+	_check("W walks", walk_speed > 3.0)
+	_check("Shift sprints faster", run_speed > walk_speed * 1.2)
+	sk.pressed = false
+	Input.parse_input_event(sk)
+	k.pressed = false
+	Input.parse_input_event(k)
+	await _wait(0.5)
+	# left click fires
+	_check("Guppy loaded", player.guppy_ready)
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	mb.pressed = true
+	Input.parse_input_event(mb)
+	await _wait(0.25)
+	_check("left click fires Guppy", not player.guppy_ready)
+	mb.pressed = false
+	Input.parse_input_event(mb)
+	await _wait(1.2)
+	# right click power
+	player.add_power(60)
+	await _wait(0.2)
+	var rb := InputEventMouseButton.new()
+	rb.button_index = MOUSE_BUTTON_RIGHT
+	rb.pressed = true
+	Input.parse_input_event(rb)
+	await _wait(0.25)
+	_check("right click fires Obsidian Burst", player.power == 0.0 and not player.guppy_ready)
+	rb.pressed = false
+	Input.parse_input_event(rb)
+	await _wait(1.5)
+	# Esc menu
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.physical_keycode = KEY_ESCAPE
+	esc.pressed = true
+	Input.parse_input_event(esc)
+	await _wait(0.3)
+	_check("Esc opens menu and pauses", pause_menu.is_open() and get_tree().paused)
+	await _snap(dir, "pc2_menu")
+	pause_menu._set_quality(0)
+	_check("Low quality turns shadows off", not _any_sun_shadow())
+	pause_menu._set_quality(1)
+	_check("Medium quality turns shadows on", _any_sun_shadow())
+	esc.pressed = false
+	Input.parse_input_event(esc)
+	await _wait(0.1)
+	esc.pressed = true
+	Input.parse_input_event(esc)
+	await _wait(0.3)
+	_check("Esc closes menu and resumes", not pause_menu.is_open() and not get_tree().paused)
+	print("PCTEST DONE, fails=", _fails)
+	get_tree().quit()
+
+
+func _any_sun_shadow() -> bool:
+	for n in get_tree().root.find_children("*", "DirectionalLight3D", true, false):
+		if (n as DirectionalLight3D).shadow_enabled:
+			return true
+	return false
