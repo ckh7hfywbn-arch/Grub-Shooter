@@ -17,8 +17,19 @@ uniform vec4 flash_color : source_color = vec4(1.0, 0.95, 0.9, 1.0);
 uniform vec4 tint : source_color = vec4(1.0);
 // a > 0: recolor purple parts (Grub color variants)
 uniform vec4 swap_color : source_color = vec4(0.0);
+// 1 = volcanic glass skin on glassy parts (Guppy): sheen, flecks, ember cracks
+uniform float skin_fx = 0.0;
 
 varying vec4 vcol;
+varying vec3 lpos;
+varying vec3 lnorm;
+
+float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float vn3(vec3 p) {
+	vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+			mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
 
 vec3 swap_purple(vec3 c) {
 	float purp = smoothstep(0.12, 0.25, c.b - c.g) * smoothstep(0.08, 0.18, c.r - c.g);
@@ -29,10 +40,38 @@ vec3 swap_purple(vec3 c) {
 
 void vertex() {
 	vcol = COLOR;
+	lpos = VERTEX;
+	lnorm = NORMAL;
 }
 
 void fragment() {
 	vec3 c = swap_purple(vcol.rgb) * tint.rgb;
+	float fx = skin_fx * step(0.001, vcol.a) * step(vcol.a, 0.3);
+	vec3 glass_em = vec3(0.0);
+	if (fx > 0.0) {
+		// volcanic glass: mottled depth, glinting flecks, an iridescent sheen
+		// at grazing angles and fine ember cracks across the back
+		float mot = vn3(lpos * 6.0) * 0.6 + vn3(lpos * 13.0) * 0.4;
+		c *= mix(0.8, 1.25, mot);
+		float speck = step(0.9, vn3(lpos * 64.0));
+		float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.0);
+		float hue = 0.5 + 0.5 * sin(dot(lpos, vec3(9.0, 7.0, 11.0)) + fres * 5.0);
+		vec3 irid = mix(vec3(0.62, 0.3, 1.0), vec3(0.22, 0.78, 1.0), hue);
+		float dark = 1.0 - smoothstep(0.12, 0.3, max(c.r, max(c.g, c.b)));
+		float n = vn3(lpos * 4.0 + vec3(3.1));
+		float crack = (1.0 - smoothstep(0.006, 0.022, abs(n - 0.5))) * smoothstep(0.45, 0.85, lnorm.y) * dark;
+		glass_em = irid * (fres * 0.5 + speck * 0.15) * dark
+				+ vec3(1.0, 0.45, 0.12) * crack * (0.75 + 0.25 * sin(TIME * 2.2 + lpos.x * 9.0)) * 1.0;
+		glass_em *= fx;
+	}
+	// crystals on Guppy: inner banding and bright facet edges, like cut gems
+	float gem = skin_fx * step(0.45, vcol.a) * step(vcol.a, 0.55);
+	if (gem > 0.0) {
+		float band = vn3(lpos * 9.0 + vec3(1.7)) * 0.6 + vn3(lpos * 23.0) * 0.4;
+		c *= mix(0.72, 1.18, band);
+		float gf = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 1.6);
+		glass_em += c * gf * 0.7 * gem;
+	}
 	// gloss 0.45-0.55 = crystal: a soft inner light and a rim tinted by its own color
 	float crystal = step(0.45, vcol.a) * step(vcol.a, 0.55);
 	ALBEDO = c;
@@ -41,7 +80,7 @@ void fragment() {
 	float f = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	vec3 rim_c = mix(rim_color.rgb, c * 1.3 + 0.05, crystal);
 	EMISSION = rim_c * smoothstep(0.6, 0.8, f) * mix(rim, 0.7, crystal) * mix(c * 1.4 + 0.08, vec3(1.0), crystal)
-		+ c * 0.1 * crystal + flash_color.rgb * flash;
+		+ c * 0.1 * crystal + glass_em + flash_color.rgb * flash;
 }
 
 void light() {
@@ -60,7 +99,9 @@ void light() {
 		float glassy = step(0.001, vcol.a) * step(vcol.a, 0.3) + step(0.45, vcol.a) * step(vcol.a, 0.55);
 		float th = mix(0.9, 0.989, glassy);
 		float sp = smoothstep(th, th + 0.006, dot(NORMAL, h));
-		SPECULAR_LIGHT += sp * mix(vcol.a, 0.8, glassy) * LIGHT_COLOR * ATTENUATION / PI * 1.4;
+		// glassy glints are softer, and lavender on Guppy's volcanic glass skin
+		vec3 gl = mix(vec3(1.0), vec3(0.78, 0.7, 1.0), skin_fx);
+		SPECULAR_LIGHT += sp * mix(vcol.a, mix(0.8, 0.4, skin_fx), glassy) * mix(vec3(1.0), gl, glassy) * LIGHT_COLOR * ATTENUATION / PI * 1.4;
 	}
 }
 """

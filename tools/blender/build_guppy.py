@@ -26,10 +26,10 @@ from kit import ball, cyl, tube, box, torus
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "/tmp/guppy.glb"
 
-OBS = (0.12, 0.105, 0.16, 0.25)       # glassy obsidian skin
+OBS = (0.11, 0.08, 0.15, 0.25)        # volcanic glass skin
 OBS_HI = (0.21, 0.19, 0.3, 0.25)
 OBS_DK = (0.05, 0.045, 0.07, 0.0)
-OBS_M = (0.12, 0.105, 0.16, 0.0)       # matte: limbs, tail, small parts
+OBS_M = (0.11, 0.08, 0.15, 0.25)      # (skin everywhere is glass now)
 BELLY = (0.24, 0.58, 0.88, 0.0)       # water underside
 BELLY_DK = (0.17, 0.43, 0.72, 0.0)
 BELLY_LT = (0.48, 0.8, 0.98, 0.0)
@@ -80,6 +80,156 @@ GROW = ["grow.crest.L", "grow.crest.R", "grow.crown", "grow.p1", "grow.p2", "gro
 
 kit.reset()
 kit.LIFT = True
+
+
+def decal(o, offset=0.005):
+    """A painted detail (stripe, seam, mouth line): projected onto the
+    sculpted skin so it sits flush."""
+    for x in (o if isinstance(o, list) else [o]):
+        x["decal"] = offset
+    return o
+
+
+def skin(o):
+    """Marks a part as skin: all skin parts are fused into one sculpted body."""
+    for x in (o if isinstance(o, list) else [o]):
+        x["skin"] = 1
+    return o
+
+
+def _smooth_weights(obj, repeat=4, keep=0.5):
+    """Blur bone weights across neighbouring vertices, then normalise."""
+    import numpy as np
+    me = obj.data
+    nv = len(me.vertices)
+    ng = len(obj.vertex_groups)
+    W = np.zeros((nv, ng))
+    for v in me.vertices:
+        for g in v.groups:
+            W[v.index, g.group] = g.weight
+    e = np.array([ed.vertices[:] for ed in me.edges])
+    deg = np.bincount(e.ravel(), minlength=nv).astype(float)[:, None]
+    for _ in range(repeat):
+        acc = np.zeros_like(W)
+        np.add.at(acc, e[:, 0], W[e[:, 1]])
+        np.add.at(acc, e[:, 1], W[e[:, 0]])
+        W = keep * W + (1 - keep) * acc / np.maximum(deg, 1)
+    W[W < 0.02] = 0
+    W /= np.maximum(W.sum(1, keepdims=True), 1e-6)
+    for gi, g in enumerate(obj.vertex_groups):
+        g.remove(list(range(nv)))
+        idx = np.nonzero(W[:, gi])[0]
+        for i in idx:
+            g.add([int(i)], float(W[i, gi]), 'REPLACE')
+
+
+def sculpt(voxel=0.0085, target_faces=9000):
+    """Fuse every skin part into one smooth organic body. The colors and bone
+    weights of the original parts are copied onto the new surface, then the
+    weights are blurred so the neck, legs and tail bend softly."""
+    parts = [o for o in kit._parts if o.get("skin")]
+    dups = []
+    for o in parts:
+        d = o.copy()
+        d.data = o.data.copy()
+        bpy.context.scene.collection.objects.link(d)
+        dups.append(d)
+    bpy.ops.object.select_all(action='DESELECT')
+    for d in dups:
+        d.select_set(True)
+    bpy.context.view_layer.objects.active = dups[0]
+    bpy.ops.object.join()
+    src = bpy.context.active_object
+    tgt = src.copy()
+    tgt.data = src.data.copy()
+    bpy.context.scene.collection.objects.link(tgt)
+    tgt.vertex_groups.clear()
+    for a in list(tgt.data.color_attributes):
+        tgt.data.color_attributes.remove(a)
+    bpy.ops.object.select_all(action='DESELECT')
+    tgt.select_set(True)
+    bpy.context.view_layer.objects.active = tgt
+    m = tgt.modifiers.new("rm", 'REMESH')
+    m.mode = 'VOXEL'
+    m.voxel_size = voxel
+    bpy.ops.object.modifier_apply(modifier="rm")
+    sm = tgt.modifiers.new("sm", 'LAPLACIANSMOOTH')
+    sm.lambda_factor = 0.5
+    sm.iterations = 5
+    sm.use_volume_preserve = True
+    bpy.ops.object.modifier_apply(modifier="sm")
+    faces = len(tgt.data.polygons)
+    if faces > target_faces:
+        dc = tgt.modifiers.new("dc", 'DECIMATE')
+        dc.ratio = target_faces / faces
+        bpy.ops.object.modifier_apply(modifier="dc")
+    # colors and weights from the parts: each new vertex takes the color and
+    # bone of the nearest original part surface, then both are blurred a
+    # little so color edges (the belly line) read as soft gradients
+    import numpy as np
+    from mathutils.bvhtree import BVHTree
+    bm = bmesh.new()
+    bm.from_mesh(src.data)
+    bm.faces.ensure_lookup_table()
+    bvh = BVHTree.FromBMesh(bm)
+    sattr = src.data.color_attributes[0]
+    face_col = [tuple(sattr.data[p.loop_start].color) for p in src.data.polygons]
+    gnames = [g.name for g in src.vertex_groups]
+    face_grp = []
+    for p in src.data.polygons:
+        v = src.data.vertices[p.vertices[0]]
+        face_grp.append(v.groups[0].group if len(v.groups) else 0)
+    nv = len(tgt.data.vertices)
+    C = np.zeros((nv, 4))
+    G = np.zeros(nv, dtype=int)
+    for v in tgt.data.vertices:
+        loc, nrm, fi, d = bvh.find_nearest(v.co)
+        C[v.index] = face_col[fi]
+        G[v.index] = face_grp[fi]
+    bm.free()
+    e = np.array([ed.vertices[:] for ed in tgt.data.edges])
+    deg = np.bincount(e.ravel(), minlength=nv).astype(float)[:, None]
+    for _ in range(2):
+        acc = np.zeros_like(C)
+        np.add.at(acc, e[:, 0], C[e[:, 1]])
+        np.add.at(acc, e[:, 1], C[e[:, 0]])
+        C = 0.5 * C + 0.5 * acc / np.maximum(deg, 1)
+    tattr = tgt.data.color_attributes.new("Color", 'BYTE_COLOR', 'CORNER')
+    for loop in tgt.data.loops:
+        tattr.data[loop.index].color = tuple(C[loop.vertex_index])
+    tgt.data.color_attributes.active_color = tattr
+    for gname in gnames:
+        tgt.vertex_groups.new(name=gname)
+    for gi in range(len(gnames)):
+        idx = np.nonzero(G == gi)[0]
+        if len(idx):
+            tgt.vertex_groups[gi].add([int(i) for i in idx], 1.0, 'REPLACE')
+    _smooth_weights(tgt, repeat=4)
+    # painted details hug the new skin
+    for o in list(kit._parts):
+        if o.get("decal") is None:
+            continue
+        sw = o.modifiers.new("sw", 'SHRINKWRAP')
+        sw.target = tgt
+        sw.wrap_method = 'NEAREST_SURFACEPOINT'
+        sw.wrap_mode = 'ON_SURFACE'
+        sw.offset = float(o["decal"])
+        bpy.ops.object.select_all(action='DESELECT')
+        bpy.context.view_layer.objects.active = o
+        o.select_set(True)
+        bpy.ops.object.modifier_apply(modifier="sw")
+    for p in tgt.data.polygons:
+        p.use_smooth = True
+    tgt.data.materials.clear()
+    tgt["glow"] = 0
+    tgt["skin"] = 0
+    for o in parts + [src]:
+        if o in kit._parts:
+            kit._parts.remove(o)
+        bpy.data.objects.remove(o, do_unlink=True)
+    kit._parts.append(tgt)
+    print("SCULPT faces", len(tgt.data.polygons), "groups", [g.name for g in tgt.vertex_groups])
+    return tgt
 
 
 def split(o, name):
@@ -163,34 +313,34 @@ def m3(p, s):
 # ================================================================ body
 HEAD_C = (0, -0.36, 0.36)
 HS = (1.25, 1.0, 0.92)
-ball(0.2, HEAD_C, OBS, "head", scale=HS, seg=24, rings=16)
-ball(0.17, (0, -0.4, 0.29), OBS, "head", scale=(1.27, 0.95, 0.7), seg=20, rings=12)       # jaw
-ball(0.19, (0, -0.12, 0.25), OBS, "chest", scale=(1.08, 1.0, 0.95), seg=20, rings=14)
-ball(0.18, (0, 0.06, 0.235), OBS, "pelvis", scale=(1.05, 1.15, 0.9), seg=20, rings=14)
+skin(ball(0.2, HEAD_C, OBS, "head", scale=HS, seg=24, rings=16))
+skin(ball(0.17, (0, -0.4, 0.29), OBS, "head", scale=(1.27, 0.95, 0.7), seg=20, rings=12)) # jaw
+skin(ball(0.19, (0, -0.12, 0.25), OBS, "chest", scale=(1.08, 1.0, 0.95), seg=20, rings=14))
+skin(ball(0.18, (0, 0.06, 0.235), OBS, "pelvis", scale=(1.05, 1.15, 0.9), seg=20, rings=14))
 
 # water underside: chin, throat and belly, wrapping a little up the flanks
-ball(0.16, (0, -0.42, 0.255), BELLY, "head", scale=(1.3, 0.92, 0.5), seg=20, rings=12)
-ball(0.19, (0, -0.13, 0.19), BELLY, "chest", scale=(1.06, 0.95, 0.62), seg=20, rings=12)
-ball(0.18, (0, 0.06, 0.185), BELLY, "pelvis", scale=(1.03, 1.12, 0.6), seg=20, rings=12)
-ball(0.1, (0, -0.08, 0.13), BELLY_LT, "chest", scale=(1.2, 1.9, 0.4))                   # paler middle
+skin(ball(0.16, (0, -0.42, 0.255), BELLY, "head", scale=(1.3, 0.92, 0.5), seg=20, rings=12))
+skin(ball(0.19, (0, -0.13, 0.19), BELLY, "chest", scale=(1.06, 0.95, 0.62), seg=20, rings=12))
+skin(ball(0.18, (0, 0.06, 0.185), BELLY, "pelvis", scale=(1.03, 1.12, 0.6), seg=20, rings=12))
+skin(ball(0.1, (0, -0.08, 0.13), BELLY_LT, "chest", scale=(1.2, 1.9, 0.4))) # paler middle
 
 # the seam: purple glows where water skin meets the dark fire-marked back
 def seam(s, side):
     pts = [(0.27, -0.42, 0.29), (0.21, -0.27, 0.255), (0.205, -0.13, 0.235), (0.195, 0.02, 0.225), (0.18, 0.15, 0.22), (0.1, 0.27, 0.205)]
-    return tube([m3(p, s) for p in pts], 0.008, PURPLE, "chest", verts=6, glow=True)
+    return decal(tube([m3(p, s) for p in pts], 0.008, PURPLE, "chest", verts=6, glow=True))
 mirror(seam)
 
 # ember stripes: forward-pointing chevrons down the back, a crack over the skull
 for y, zc, bone in ((-0.21, 0.428, "chest"), (-0.1, 0.43, "chest"), (0.02, 0.4, "pelvis"), (0.13, 0.37, "pelvis")):
     for s in (1, -1):
         pts = [(0.17 * s, y + 0.05, zc - 0.075), (0.1 * s, y + 0.015, zc - 0.022), (0.035 * s, y - 0.02, zc + 0.002)]
-        tube(pts, 0.012, EMBER_SKIN, bone, verts=6)
-        split(tube(pts, 0.012, EMBER_HOT, bone, verts=6, glow=True), "ObsFace")
-tube([(0, -0.5, 0.49), (0, -0.44, 0.535), (0.015, -0.36, 0.55), (-0.01, -0.28, 0.535)], 0.014, EMBER_SKIN, "head", verts=6)
-tube([(0.015, -0.36, 0.55), (0.06, -0.31, 0.535)], 0.011, EMBER_SKIN, "head", verts=6)
+        decal(tube(pts, 0.012, EMBER_SKIN, bone, verts=6))
+        split(decal(tube(pts, 0.012, EMBER_HOT, bone, verts=6, glow=True), 0.009), "ObsFace")
+decal(tube([(0, -0.5, 0.49), (0, -0.44, 0.535), (0.015, -0.36, 0.55), (-0.01, -0.28, 0.535)], 0.014, EMBER_SKIN, "head", verts=6))
+decal(tube([(0.015, -0.36, 0.55), (0.06, -0.31, 0.535)], 0.011, EMBER_SKIN, "head", verts=6))
 # ember rings on the tail
 for y, z, r, b in ((0.3, 0.215, 0.105, "tail1"), (0.46, 0.215, 0.085, "tail2")):
-    torus(r, 0.012, (0, y, z), EMBER_SKIN, b, rot=(90, 0, 0))
+    decal(torus(r, 0.012, (0, y, z), EMBER_SKIN, b, rot=(90, 0, 0)))
 
 def lid(center, bone, rest_tilt=-78.0):
     bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=12, radius=0.086, location=(0, 0, 0))
@@ -205,9 +355,7 @@ def lid(center, bone, rest_tilt=-78.0):
     return kit._finish(o, OBS_M, bone, False, True)
 
 
-# belly scutes: soft darker bands across the water underside
-for y, w, b in ((-0.2, 0.17, "chest"), (-0.11, 0.185, "chest"), (-0.02, 0.185, "pelvis"), (0.07, 0.18, "pelvis"), (0.16, 0.16, "pelvis")):
-    tube([(w, y, 0.2), (w * 0.6, y, 0.105), (0, y, 0.083), (-w * 0.6, y, 0.105), (-w, y, 0.2)], 0.006, BELLY_DK, b, verts=5)
+# (belly bands removed: the sculpted belly has a soft gradient edge instead)
 
 # ================================================================ face
 for s in (1, -1):
@@ -217,7 +365,7 @@ for s in (1, -1):
     split(ball(0.028, (ex * 1.03, -0.556, 0.425), PUPIL, "head", scale=(1.0, 0.4, 1.15)), "Calm")
     ball(0.012, (ex * 1.03 - 0.013 * s, -0.559, 0.444), EYE_W, "head", glow=True)
     ball(0.007, (ex * 1.03 + 0.011 * s, -0.56, 0.408), EYE_W, "head", glow=True)
-    ball(0.028, (ex * 1.55, -0.485, 0.33), EMBER, "head", scale=(1.3, 0.4, 0.8), glow=True)      # ember blush
+    decal(ball(0.028, (ex * 1.55, -0.485, 0.33), EMBER, "head", scale=(1.3, 0.4, 0.8), glow=True))      # ember blush
     # Obsidian eyes: glowing purple iris, slit pupil, heavy angled brows
     split(ball(0.05, (ex * 1.02, -0.542, 0.425), (0.5, 0.16, 0.85), "head", scale=(1.0, 0.42, 1.12), glow=True), "ObsFace")
     # focused pupils, a touch narrower than his calm round ones
@@ -228,13 +376,13 @@ for s in (1, -1):
     # up and back like an upper lid; rotating it forward closes the eye.
     lid((ex, -0.49, 0.43), "lid." + ("L" if s > 0 else "R"))
     # nostrils
-    ball(0.011, (0.024 * s, -0.553, 0.355), OBS_DK, "head", scale=(1.3, 0.6, 0.8))
+    decal(ball(0.011, (0.024 * s, -0.553, 0.355), OBS_DK, "head", scale=(1.3, 0.6, 0.8)))
 # calm: small friendly smile
 pts = []
 for k in range(9):
     t = (k - 4) / 4.0
     pts.append((0.062 * t, -0.551 + 0.012 * t * t, 0.302 + 0.022 * t * t))
-split(tube(pts, 0.008, MOUTH, "head", verts=6), "Calm")
+split(decal(tube(pts, 0.008, MOUTH, "head", verts=6)), "Calm")
 # obsidian: a confident closed smirk, one side pulled up, two little fangs
 # showing over the lip
 pts = []
@@ -242,7 +390,7 @@ for k in range(9):
     t = (k - 4) / 4.0
     lift = 0.036 * t * t + 0.026 * t * t * (t > 0)
     pts.append((0.078 * t, -0.551 + 0.014 * t * t, 0.292 + lift))
-split(tube(pts, 0.009, MOUTH, "head", verts=6), "ObsFace")
+split(decal(tube(pts, 0.009, MOUTH, "head", verts=6)), "ObsFace")
 for x, z in ((0.05, 0.322), (-0.048, 0.312)):
     split(spike((x, -0.551, z), (x * 0.96, -0.555, z - 0.022), 0.011, TOOTH, "head", verts=6, smooth=True), "ObsFace")
 
@@ -250,14 +398,16 @@ for x, z in ((0.05, 0.322), (-0.048, 0.312)):
 def legs(s, side):
     for bone in ("arm." + side, "leg." + side):
         h, t, _ = BONES[bone]
-        kit.limb(bone, 0.06, 0.046, OBS_M, verts=12, rig_bones=BONES)
-        kit.joint(bone, 0.072, OBS_M, rig_bones=BONES)
+        skin(kit.limb(bone, 0.06, 0.046, OBS_M, verts=12, rig_bones=BONES))
+        skin(kit.joint(bone, 0.072, OBS_M, rig_bones=BONES))
         fx, fy, fz = t
-        ball(0.056, (fx, fy - 0.03, 0.035), OBS_M, bone, scale=(1.15, 1.3, 0.55))
-        ball(0.04, (fx, fy - 0.03, 0.022), BELLY, bone, scale=(1.2, 1.3, 0.35))         # water pads
-        for k in (-1, 0, 1):
-            ball(0.02, (fx + k * 0.032, fy - 0.087, 0.026), OBS_HI, bone, scale=(1, 1.3, 0.8))
-        ball(0.018, (fx + 0.012 * s, fy - 0.02, 0.07), EMBER_SKIN, bone, scale=(1.4, 1.6, 0.4))  # ember spot
+        skin(ball(0.056, (fx, fy - 0.03, 0.035), OBS_M, bone, scale=(1.15, 1.3, 0.55)))
+        skin(ball(0.04, (fx, fy - 0.03, 0.022), BELLY, bone, scale=(1.2, 1.3, 0.35))) # water pads
+        for k, ang in ((-1.5, -0.5), (-0.5, -0.16), (0.5, 0.16), (1.5, 0.5)):
+            tx, ty = fx + k * 0.024, fy - 0.06
+            skin(spike((tx, ty, 0.03), (tx + math.sin(ang) * 0.05, ty - math.cos(ang) * 0.05, 0.016), 0.017, OBS_M, bone, verts=8, r_tip=0.011, smooth=True))
+            ball(0.012, (tx + math.sin(ang) * 0.052, ty - math.cos(ang) * 0.052, 0.016), OBS_HI, bone)   # claw tip
+        decal(ball(0.018, (fx + 0.012 * s, fy - 0.02, 0.07), EMBER_SKIN, bone, scale=(1.4, 1.6, 0.4)))  # ember spot
 mirror(legs)
 
 # ================================================================ head fins
@@ -265,8 +415,7 @@ mirror(legs)
 # it: water on top, ember in the middle (longest), purple below.
 def fins(s, side):
     c = "crest." + side
-    ball(0.062, m3((0.215, -0.335, 0.425), s), OBS_M, c, scale=(0.75, 1.25, 1.05))
-    ball(0.026, m3((0.245, -0.335, 0.43), s), PURPLE, c, scale=(0.5, 1.5, 1.3), glow=True)
+    skin(ball(0.062, m3((0.215, -0.335, 0.425), s), OBS_M, c, scale=(0.75, 1.25, 1.05)))
     root = Vector(m3((0.24, -0.34, 0.43), s))
     blade(root + Vector((0, -0.02, 0.03)), m3((0.33, -0.15, 0.63), s), 0.075, CRYS_W, c, side=(0, -0.3, 1), flat=0.24, bulge=0.35)
     blade(root, m3((0.42, -0.06, 0.5), s), 0.085, CRYS_E, c, side=(0, -0.2, 1), flat=0.24, bulge=0.35)
@@ -302,10 +451,10 @@ bones = ["tail1", "tail1", "tail2", "tail3", "tail3"]
 for i in range(4):
     r1 = 0.12 + (0.058 - 0.12) * (i / 4)
     r2 = 0.12 + (0.058 - 0.12) * ((i + 1) / 4)
-    spike(pts[i], pts[i + 1], r1, OBS_M, bones[i + 1], verts=14, r_tip=r2, smooth=True)
-    ball(r2, pts[i + 1], OBS_M, bones[i + 1], seg=14, rings=9)
+    skin(spike(pts[i], pts[i + 1], r1, OBS_M, bones[i + 1], verts=14, r_tip=r2, smooth=True))
+    skin(ball(r2, pts[i + 1], OBS_M, bones[i + 1], seg=14, rings=9))
 # water stripe under the tail
-tube([(0, 0.14, 0.13), (0, 0.3, 0.13), (0, 0.46, 0.15), (0, 0.6, 0.2)], 0.03, BELLY, "tail2", verts=8)
+skin(tube([(0, 0.14, 0.13), (0, 0.3, 0.13), (0, 0.46, 0.15), (0, 0.6, 0.2)], 0.03, BELLY, "tail2", verts=8))
 
 # club: an obsidian collar, a hex crystal core with a purple heart, and three
 # blades (purple up, ember left, water right) like a crystal tail-fin
@@ -328,12 +477,13 @@ split(ball(0.055, (0, 0.8, 0.33), PURPLE_HOT, "grow.club", glow=True), "Obsidian
 # the seam blazes: thick purple, with ember above and water below
 def surge(s, side):
     base = [(0.272, -0.42, 0.292), (0.214, -0.27, 0.258), (0.209, -0.13, 0.238), (0.199, 0.02, 0.228), (0.184, 0.15, 0.223)]
-    o = tube([m3(p, s) for p in base], 0.012, PURPLE, "chest", verts=6, glow=True)
+    o = decal(tube([m3(p, s) for p in base], 0.012, PURPLE, "chest", verts=6, glow=True), 0.01)
     o += tube([m3((p[0] - 0.01, p[1], p[2] + 0.04), s) for p in base[1:]], 0.007, EMBER, "chest", verts=5, glow=True)
     o += tube([m3((p[0] - 0.005, p[1], p[2] - 0.04), s) for p in base[1:]], 0.007, WATER, "chest", verts=5, glow=True)
     return split(o, "ObsFace")
 mirror(surge)
 
+sculpt()
 rig = kit.skeleton("GuppyRig", BONES)
 kit.bind(rig, "Body")
 # ================================================================ animations

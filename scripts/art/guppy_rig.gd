@@ -80,6 +80,8 @@ func _build(length: float, pivot: String, outline: float = 1.8) -> void:
 	# after the half turn, x and z flip sign
 	scene.position = Vector3(c.x * s, y, c.z * s)
 	mats = CharMat.apply(scene, outline)
+	if mats.has("toon"):
+		(mats.toon as ShaderMaterial).set_shader_parameter("skin_fx", 1.0)
 	ap = ModelLoader.find_player(scene)
 	if ap:
 		CharMat.set_loops(ap, LOOPS)
