@@ -75,30 +75,14 @@ static func torus(inner: float, outer: float, segs: int = 16) -> TorusMesh:
 	return t
 
 
-static var _grain: NoiseTexture2D
+## Plank wood with seams, grain and knots (see Look.surface).
+static func wood_free(c: Color, rough: float = 0.85) -> Material:
+	return Look.surface(c, 0, 0.28, rough)
 
 
-## Wood or stone with a noise grain, so flat boxes get a little texture.
-static func wood_free(c: Color, rough: float = 0.85) -> StandardMaterial3D:
-	var m := std(c, rough)
-	if _grain == null:
-		var n := FastNoiseLite.new()
-		n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-		n.frequency = 0.03
-		n.fractal_octaves = 3
-		_grain = NoiseTexture2D.new()
-		_grain.noise = n
-		_grain.width = 256
-		_grain.height = 256
-		_grain.seamless = true
-		var ramp := Gradient.new()
-		ramp.set_color(0, Color(0.55, 0.55, 0.55))
-		ramp.set_color(1, Color(1.2, 1.15, 1.15))
-		_grain.color_ramp = ramp
-	m.albedo_texture = _grain
-	m.uv1_triplanar = true
-	m.uv1_scale = Vector3(0.3, 0.3, 0.3)
-	return m
+## Stone blocks (see Look.surface).
+static func stone(c: Color, rough: float = 0.9) -> Material:
+	return Look.surface(c, 1, 0.42, rough)
 
 
 static func cone_like(r: float, h: float) -> CylinderMesh:

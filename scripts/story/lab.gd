@@ -25,14 +25,14 @@ func build() -> void:
 	_static = StaticBody3D.new()
 	_static.collision_layer = 1
 	add_child(_static)
-	var stone := Mat.wood_free(Color(0.13, 0.14, 0.2), 0.9)
-	var stone_hi := Mat.wood_free(Color(0.2, 0.21, 0.29), 0.85)
+	var stone := Mat.stone(Color(0.17, 0.18, 0.26), 0.9)
+	var stone_hi := Mat.stone(Color(0.24, 0.25, 0.34), 0.85)
 	var metal := Mat.std(Color(0.3, 0.33, 0.4), 0.4, 0.8)
 	var brass := Mat.std(Color(0.8, 0.55, 0.22), 0.3, 0.9)
 	var warm := Mat.glow(Color(1.0, 0.75, 0.45), Color(1.0, 0.65, 0.3), 3.0)
 
 	# Shell
-	Mat.mesh(self, Mat.box(Vector3(19, 0.3, 14)), Mat.wood_free(Color(0.1, 0.1, 0.14), 0.7), Vector3(0, -0.15, 0))
+	Mat.mesh(self, Mat.box(Vector3(19, 0.3, 14)), Mat.stone(Color(0.15, 0.15, 0.2), 0.7), Vector3(0, -0.15, 0))
 	_col(Vector3(0, -0.5, 0), Vector3(19, 1.0, 14))
 	Mat.mesh(self, Mat.box(Vector3(19, 0.3, 14)), stone, Vector3(0, CEIL + 0.15, 0))
 	_col(Vector3(0, CEIL + 0.5, 0), Vector3(19, 1.0, 14))

@@ -54,6 +54,7 @@ func setup(m: Node) -> void:
 	cut_cam.fov = 62.0
 	cut_cam.far = 200.0
 	add_child(cut_cam)
+	Look.add_outline(cut_cam)
 	home = Home.new()
 	home.position = HOME_OFF
 	main.add_child(home)

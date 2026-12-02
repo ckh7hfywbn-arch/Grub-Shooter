@@ -28,6 +28,11 @@ func build() -> void:
 	_mushrooms()
 	_crystals()
 	_fireflies()
+	_rocks()
+	_plants()
+	_grass()
+	_landmarks()
+	_light_shafts()
 	_cabin()
 	_cabin_decor()
 
@@ -62,13 +67,15 @@ func _environment() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.1
 	env.glow_enabled = true
-	env.glow_intensity = 0.9
+	env.glow_intensity = 0.75
 	env.glow_bloom = 0.08
 	env.glow_hdr_threshold = 0.9
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.06, 0.09, 0.22)
-	env.fog_density = 0.018
+	env.fog_density = 0.016
+	env.fog_height = 0.6
+	env.fog_height_density = 0.12
 	env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.2
@@ -85,6 +92,12 @@ func _environment() -> void:
 	sun.shadow_opacity = 0.55
 	sun.directional_shadow_max_distance = 45.0
 	add_child(sun)
+	# Warm bounce from the other side: cool shadows, warm edges
+	var warm := DirectionalLight3D.new()
+	warm.light_color = Color(1.0, 0.62, 0.38)
+	warm.light_energy = 0.28
+	warm.rotation_degrees = Vector3(-25, 215, 0)
+	add_child(warm)
 
 
 # ---------------------------------------------------------------- ground
@@ -120,8 +133,7 @@ func _ground() -> void:
 			var hd := heights[maxi(zi - 1, 0) * n + xi]
 			var hu := heights[mini(zi + 1, n - 1) * n + xi]
 			norms[zi * n + xi] = Vector3(hl - hr, 2.0, hd - hu).normalized()
-	var mat := Mat.std(Color.WHITE, 0.95)
-	mat.vertex_color_use_as_albedo = true
+	var mat := Look.ground()
 	# Split into 8 x 8 chunks. Each chunk only gets lit by the lights near it,
 	# so lamps and crystals don't pop in and out on one giant mesh.
 	var chunk := 20
@@ -216,57 +228,127 @@ func _trees() -> void:
 		if ok:
 			tree_spots.append(Vector3(x, h, z))
 
-	var trunk_mm := MultiMesh.new()
-	trunk_mm.transform_format = MultiMesh.TRANSFORM_3D
-	trunk_mm.use_colors = true
-	var trunk := Mat.cyl(0.55, 1.0, 1.0, 7)
-	var tmat := Mat.std(Color.WHITE, 0.85)
-	tmat.vertex_color_use_as_albedo = true
-	trunk.material = tmat
-	trunk_mm.mesh = trunk
-	trunk_mm.instance_count = tree_spots.size()
-
-	var leaf_mm := MultiMesh.new()
-	leaf_mm.transform_format = MultiMesh.TRANSFORM_3D
-	leaf_mm.use_colors = true
-	var leaf := Mat.sphere(1.0, 9, 6)
-	var lmat := Mat.glow(Color.WHITE, Color(0.08, 0.2, 0.75), 0.4, 0.8)
-	lmat.vertex_color_use_as_albedo = true
-	leaf.material = lmat
-	leaf_mm.mesh = leaf
-	leaf_mm.instance_count = tree_spots.size() * 3
-
+	# Three tree families so the woods don't read as one shape repeated:
+	#   blob  - round puffy canopy (most common)
+	#   spire - tall stacked cones with glowing tips
+	#   cap   - giant mushroom trees with a glowing underside
+	var trunk_x: Array[Transform3D] = []
+	var trunk_c: Array[Color] = []
+	var blob_x: Array[Transform3D] = []
+	var blob_c: Array[Color] = []
+	var cone_x: Array[Transform3D] = []
+	var cone_c: Array[Color] = []
+	var tip_x: Array[Transform3D] = []
+	var cap_x: Array[Transform3D] = []
+	var cap_c: Array[Color] = []
+	var gill_x: Array[Transform3D] = []
+	var gill_c: Array[Color] = []
 	for i in tree_spots.size():
 		var p := tree_spots[i]
+		var roll := _rng.randf()
+		var kind := 0 if roll < 0.55 else (1 if roll < 0.8 else 2)
 		var th := _rng.randf_range(6.5, 11.0)
 		var tw := _rng.randf_range(0.32, 0.45)
-		var lean := Basis(Vector3(1, 0, 0), _rng.randf_range(-0.06, 0.06))
-		trunk_mm.set_instance_transform(i, Transform3D(lean.scaled(Vector3(tw, th, tw)),
-				p + Vector3(0, th * 0.5, 0)))
-		trunk_mm.set_instance_color(i, Color(0.06, 0.07, 0.15).lerp(Color(0.1, 0.09, 0.2), _rng.randf()))
-		var leaf_col := Color(0.05, 0.09, 0.3).lerp(Color(0.1, 0.06, 0.32), _rng.randf())
-		var k := _rng.randf_range(0.85, 1.25)
-		var blobs := [[0.7, Vector3(2.6, 1.7, 2.6)], [0.92, Vector3(2.0, 1.5, 2.0)], [1.1, Vector3(1.25, 1.1, 1.25)]]
-		for b in 3:
-			var yy: float = blobs[b][0]
-			var sc: Vector3 = blobs[b][1]
-			var off := Vector3(_rng.randf_range(-0.3, 0.3), 0, _rng.randf_range(-0.3, 0.3))
-			var rot := Basis(Vector3.UP, _rng.randf() * TAU)
-			leaf_mm.set_instance_transform(i * 3 + b, Transform3D(rot.scaled(sc * k),
-					p + Vector3(0, th * yy, 0) + off))
-			leaf_mm.set_instance_color(i * 3 + b, leaf_col.lightened(0.08 * b))
+		var bark := Color(0.06, 0.07, 0.15).lerp(Color(0.12, 0.08, 0.2), _rng.randf())
+		if kind == 0:
+			var lean := Basis(Vector3(1, 0, 0), _rng.randf_range(-0.06, 0.06))
+			trunk_x.append(Transform3D(lean.scaled(Vector3(tw, th, tw)), p + Vector3(0, th * 0.5, 0)))
+			trunk_c.append(bark)
+			var pal := [Color(0.08, 0.12, 0.42), Color(0.05, 0.28, 0.34), Color(0.22, 0.1, 0.42),
+					Color(0.06, 0.16, 0.36), Color(0.08, 0.12, 0.42), Color(0.4, 0.12, 0.36)]
+			var leaf_col: Color = (pal[_rng.randi() % pal.size()] as Color).lerp(Color(0.1, 0.1, 0.3), _rng.randf() * 0.3)
+			var k := _rng.randf_range(0.85, 1.25)
+			var blobs := [[0.7, Vector3(2.6, 1.7, 2.6)], [0.92, Vector3(2.0, 1.5, 2.0)], [1.1, Vector3(1.25, 1.1, 1.25)]]
+			for b2 in 3:
+				var yy: float = blobs[b2][0]
+				var sc: Vector3 = blobs[b2][1]
+				var off := Vector3(_rng.randf_range(-0.4, 0.4), 0, _rng.randf_range(-0.4, 0.4))
+				blob_x.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(sc * k), p + Vector3(0, th * yy, 0) + off))
+				blob_c.append(leaf_col.lightened(0.08 * b2))
+		elif kind == 1:
+			th *= 1.25
+			trunk_x.append(Transform3D(Basis().scaled(Vector3(tw * 0.7, th, tw * 0.7)), p + Vector3(0, th * 0.5, 0)))
+			trunk_c.append(bark)
+			var cc := Color(0.04, 0.16, 0.24).lerp(Color(0.07, 0.1, 0.3), _rng.randf())
+			for k2 in 4:
+				var f := float(k2) / 4.0
+				var r := lerpf(2.4, 0.9, f)
+				var y := th * (0.46 + f * 0.15)
+				cone_x.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(r, r * 1.3, r)), p + Vector3(0, y, 0)))
+				cone_c.append(cc.lightened(0.06 * k2))
+			tip_x.append(Transform3D(Basis().scaled(Vector3.ONE * 0.28), p + Vector3(0, th * 0.38 + 0.75 * 0.17 * th + 1.6, 0)))
+		else:
+			th *= 0.85
+			var lean2 := Basis(Vector3(0, 0, 1), _rng.randf_range(-0.12, 0.12)) * Basis(Vector3(1, 0, 0), _rng.randf_range(-0.12, 0.12))
+			var stem_c := Color(0.5, 0.52, 0.7).lerp(Color(0.62, 0.5, 0.72), _rng.randf())
+			trunk_x.append(Transform3D(lean2.scaled(Vector3(tw * 1.3, th, tw * 1.3)), p + Vector3(0, th * 0.5, 0)))
+			trunk_c.append(stem_c * 0.55)
+			var top := p + lean2 * Vector3(0, th, 0)
+			var cr := _rng.randf_range(2.6, 3.6)
+			var hue := [Color(0.42, 0.14, 0.5), Color(0.12, 0.3, 0.55), Color(0.55, 0.2, 0.32)][_rng.randi() % 3] as Color
+			cap_x.append(Transform3D(lean2.scaled(Vector3(cr, cr * 0.75, cr)), top - Vector3(0, 0.2, 0)))
+			cap_c.append(hue)
+			gill_x.append(Transform3D(lean2.scaled(Vector3(cr * 0.92, 0.1, cr * 0.92)), top - Vector3(0, 0.22, 0)))
+			gill_c.append(hue.lightened(0.5))
 		var cs := CollisionShape3D.new()
-		var c := CylinderShape3D.new()
-		c.radius = tw * 0.9
-		c.height = th
-		cs.shape = c
+		var cyl := CylinderShape3D.new()
+		cyl.radius = tw * 0.9
+		cyl.height = th
+		cs.shape = cyl
 		cs.position = p + Vector3(0, th * 0.5, 0)
 		_static.add_child(cs)
 
-	for mm in [trunk_mm, leaf_mm]:
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		add_child(mmi)
+	var tmat := Mat.std(Color.WHITE, 0.85)
+	tmat.vertex_color_use_as_albedo = true
+	var lmat := Mat.glow(Color.WHITE, Color(0.35, 0.35, 0.6), 0.22, 0.8)
+	lmat.vertex_color_use_as_albedo = true
+	lmat.rim_enabled = true
+	lmat.rim = 0.6
+	var cone_mat := Mat.glow(Color.WHITE, Color(0.05, 0.35, 0.6), 0.35, 0.8)
+	cone_mat.vertex_color_use_as_albedo = true
+	var cap_mat := Mat.std(Color.WHITE, 0.6)
+	cap_mat.vertex_color_use_as_albedo = true
+	cap_mat.rim_enabled = true
+	cap_mat.rim = 0.8
+	var gill_mat := Mat.glow(Color.WHITE, Color(0.9, 0.5, 1.0), 0.8)
+	gill_mat.vertex_color_use_as_albedo = true
+	var capm := SphereMesh.new()
+	capm.radius = 1.0
+	capm.height = 1.0
+	capm.is_hemisphere = true
+	capm.radial_segments = 14
+	capm.rings = 5
+	var cone := Mat.cone_like(1.0, 1.0)
+	cone.radial_segments = 8
+	_mm(Mat.cyl(0.55, 1.0, 1.0, 7), tmat, trunk_x, trunk_c)
+	_mm(Mat.sphere(1.0, 10, 7), lmat, blob_x, blob_c)
+	_mm(cone, cone_mat, cone_x, cone_c)
+	_mm(Mat.sphere(1.0, 8, 5), Mat.glow(Color(0.4, 1.0, 0.9), Color(0.4, 1.0, 0.9), 3.0), tip_x, [])
+	_mm(capm, cap_mat, cap_x, cap_c)
+	_mm(Mat.cyl(1.0, 1.0, 1.0, 14), gill_mat, gill_x, gill_c)
+
+
+## One MultiMesh from a list of transforms (and optional colors).
+func _mm(mesh: Mesh, mat: Material, xs: Array, cs: Array, shadow: bool = true) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = cs.size() > 0
+	if mesh is ArrayMesh:
+		mesh.surface_set_material(0, mat)
+	else:
+		mesh.set("material", mat)
+	mm.mesh = mesh
+	mm.instance_count = xs.size()
+	for i in xs.size():
+		mm.set_instance_transform(i, xs[i])
+		if cs.size() > 0:
+			mm.set_instance_color(i, cs[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	if not shadow:
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+	return mmi
 
 
 func _mushrooms() -> void:
@@ -601,3 +683,234 @@ func _cabin_decor() -> void:
 	Prop.make(root, "can", Vector3(6.4, height_at(6.4, -0.2) + 1.4, -0.2), Color(0.3, 0.5, 0.55))
 	Prop.make(root, "ball", Vector3(3.5, height_at(3.5, -4.0) + 0.5, -4.0), Color(0.95, 0.5, 0.2))
 	Prop.make(root, "jar", Vector3(-3.0, height_at(-3.0, -2.2) + 0.5, -2.2), Color(0.4, 0.8, 1.0), true)
+
+
+# ---------------------------------------------------------------- Phase 2 dressing
+
+## Boulder clusters and lone stones, half buried so nothing floats.
+func _rocks() -> void:
+	var xs: Array[Transform3D] = []
+	var cs: Array[Color] = []
+	for i in 70:
+		var x := _rng.randf_range(-60, 60)
+		var z := _rng.randf_range(-60, 60)
+		if not _clear_of_clearings(x, z):
+			continue
+		var n := _rng.randi_range(1, 4)
+		for k in n:
+			var r := _rng.randf_range(0.5, 1.6) * (1.4 if k == 0 else 1.0)
+			var px := x + _rng.randf_range(-1.4, 1.4)
+			var pz := z + _rng.randf_range(-1.4, 1.4)
+			var b := Basis(Vector3(_rng.randf(), _rng.randf(), _rng.randf()).normalized(), _rng.randf() * TAU)
+			xs.append(Transform3D(b.scaled(Vector3(r * 1.3, r * 0.8, r)), Vector3(px, height_at(px, pz) - r * 0.25, pz)))
+			cs.append(Color(0.16, 0.16, 0.25).lerp(Color(0.22, 0.18, 0.3), _rng.randf()))
+			if k == 0 and r > 1.2:
+				_sphere_col(Vector3(px, height_at(px, pz), pz), r * 0.8)
+	var m := Mat.std(Color.WHITE, 0.9)
+	m.vertex_color_use_as_albedo = true
+	var rock := SphereMesh.new()
+	rock.radial_segments = 7
+	rock.rings = 4
+	rock.radius = 1.0
+	rock.height = 2.0
+	_mm(rock, m, xs, cs)
+
+
+## Small glowing plants: bulb stalks and curly ferns.
+func _plants() -> void:
+	var stem_x: Array[Transform3D] = []
+	var bulb_x: Array[Transform3D] = []
+	var bulb_c: Array[Color] = []
+	var cols := [Color(0.4, 1.0, 0.85), Color(1.0, 0.5, 0.85), Color(0.6, 0.6, 1.0), Color(1.0, 0.75, 0.3)]
+	for i in 340:
+		var x := _rng.randf_range(-58, 58)
+		var z := _rng.randf_range(-58, 58)
+		if Vector2(x, z).distance_to(CABIN_CLEARING) < 6.0:
+			continue
+		var y := height_at(x, z)
+		var h := _rng.randf_range(0.3, 0.9)
+		var c: Color = cols[_rng.randi() % cols.size()]
+		for k in _rng.randi_range(1, 3):
+			var o := Vector3(_rng.randf_range(-0.3, 0.3), 0, _rng.randf_range(-0.3, 0.3))
+			var hh := h * _rng.randf_range(0.7, 1.2)
+			var tilt := Basis(Vector3(o.z, 0, -o.x).normalized() if o.length() > 0.01 else Vector3.RIGHT, o.length() * 0.8)
+			stem_x.append(Transform3D(tilt.scaled(Vector3(0.025, hh, 0.025)), Vector3(x, y, z) + o + tilt * Vector3(0, hh * 0.5, 0)))
+			bulb_x.append(Transform3D(Basis().scaled(Vector3.ONE * _rng.randf_range(0.06, 0.11)), Vector3(x, y, z) + o + tilt * Vector3(0, hh, 0)))
+			bulb_c.append(c)
+	_mm(Mat.cyl(1.0, 1.0, 1.0, 5), Mat.std(Color(0.12, 0.24, 0.26), 0.9), stem_x, [], false)
+	var bm := Mat.glow(Color.WHITE, Color.WHITE, 2.4)
+	bm.vertex_color_use_as_albedo = true
+	bm.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	_mm(Mat.sphere(1.0, 8, 5), bm, bulb_x, bulb_c, false)
+
+
+## Swaying grass tufts. Count scales with the quality setting.
+func _grass() -> void:
+	var xs: Array[Transform3D] = []
+	var tries := 34000
+	for i in tries:
+		var a := _rng.randf() * TAU
+		var r := sqrt(_rng.randf()) * 58.0
+		var x := cos(a) * r
+		var z := sin(a) * r - 8.0
+		var y := height_at(x, z)
+		if y > 5.0:
+			continue
+		# Bare dirt right around the cabin door and along the main trail
+		if Vector2(x, z).distance_to(Vector2(1.5, -2.0)) < 4.5:
+			continue
+		if absf(x + z * 0.08) < 1.2 and z < -3.0 and z > -44.0:
+			continue
+		var s := _rng.randf_range(0.7, 1.5)
+		xs.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(0.8, 1.4), s)), Vector3(x, y - 0.02, z)))
+	# Shuffle so lowering visible_instance_count thins grass evenly
+	for i in range(xs.size() - 1, 0, -1):
+		var j := _rng.randi_range(0, i)
+		var t := xs[i]
+		xs[i] = xs[j]
+		xs[j] = t
+	# Chunks of 16 m so the camera only draws grass that's on screen and close
+	var buckets := {}
+	for t: Transform3D in xs:
+		var key := Vector2i(floori(t.origin.x / 16.0), floori(t.origin.z / 16.0))
+		if not buckets.has(key):
+			buckets[key] = []
+		buckets[key].append(t)
+	var tuft := Look.grass_tuft()
+	var gmat := Look.grass_mat(Color(0.04, 0.1, 0.16), Color(0.16, 0.55, 0.55), Color(0.45, 1.0, 0.9))
+	for key in buckets:
+		var mmi := _mm(tuft, gmat, buckets[key], [], false)
+		mmi.add_to_group("scaled_mm")
+		mmi.visibility_range_end = 48.0
+		mmi.visibility_range_end_margin = 6.0
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+
+
+## Big shapes you can see from far away and navigate by.
+func _landmarks() -> void:
+	# Giant glowing mushroom north-east of the cabin
+	var gm := Vector3(24.0, 0, -22.0)
+	gm.y = height_at(gm.x, gm.z)
+	var stem := Mat.std(Color(0.55, 0.52, 0.7), 0.7)
+	stem.rim_enabled = true
+	stem.rim = 0.6
+	Mat.mesh(self, Mat.cyl(1.3, 2.1, 16.0, 14), stem, gm + Vector3(0, 8.0, 0), Vector3(0, 0, 6))
+	var capm := SphereMesh.new()
+	capm.radius = 1.0
+	capm.height = 1.0
+	capm.is_hemisphere = true
+	capm.radial_segments = 24
+	capm.rings = 8
+	var cap_mat := Mat.glow(Color(0.35, 0.1, 0.45), Color(0.6, 0.2, 0.9), 0.5, 0.5)
+	cap_mat.rim_enabled = true
+	cap_mat.rim = 0.9
+	Mat.mesh(self, capm, cap_mat, gm + Vector3(-1.6, 15.6, 0), Vector3(0, 0, 6), Vector3(9, 5, 9))
+	Mat.mesh(self, Mat.cyl(8.4, 8.4, 0.3, 24), Mat.glow(Color(0.9, 0.5, 1.0), Color(0.9, 0.5, 1.0), 2.2), gm + Vector3(-1.6, 15.5, 0), Vector3(0, 0, 6))
+	for k in 9:
+		var a := TAU * float(k) / 9.0
+		Mat.mesh(self, Mat.sphere(0.55, 8, 5), Mat.glow(Color(1, 0.8, 1), Color(1.0, 0.8, 1.0), 2.5),
+				gm + Vector3(-1.6 + cos(a) * 5.5, 19.2 + sin(a * 2.0) * 0.4, sin(a) * 5.5))
+	var gl := OmniLight3D.new()
+	gl.light_color = Color(0.8, 0.45, 1.0)
+	gl.light_energy = 3.0
+	gl.omni_range = 22.0
+	gl.position = gm + Vector3(-1.6, 13.0, 0)
+	add_child(gl)
+	_sphere_col(gm + Vector3(0, 2.0, 0), 2.2)
+
+	# Rock arch over the trail before the Raider's clearing
+	var arch := Vector3(-2.0, 0, -34.0)
+	arch.y = height_at(arch.x, arch.z)
+	var am := Mat.std(Color(0.2, 0.19, 0.3), 0.9)
+	am.rim_enabled = true
+	am.rim = 0.4
+	for sx: float in [-4.2, 4.2]:
+		for k in 4:
+			var r := 1.5 - k * 0.18
+			Mat.mesh(self, Mat.sphere(1.0, 8, 5), am, arch + Vector3(sx + _rng.randf_range(-0.3, 0.3), 0.9 + k * 1.5, _rng.randf_range(-0.3, 0.3)), Vector3(_rng.randf() * 90, _rng.randf() * 90, 0), Vector3(r * 1.1, 1.0, r))
+		_box_col(arch + Vector3(sx, 3.0, 0), Vector3(2.2, 6.0, 2.2))
+	for k in 7:
+		var t := float(k) / 6.0
+		var px := lerpf(-4.0, 4.0, t)
+		Mat.mesh(self, Mat.sphere(1.0, 8, 5), am, arch + Vector3(px, 6.4 + sin(t * PI) * 1.4, 0), Vector3(0, _rng.randf() * 90, 0), Vector3(1.3, 1.0, 1.2))
+	for k in 5:
+		var c: Color = [Color(0.3, 0.9, 1.0), Color(0.8, 0.4, 1.0)][k % 2]
+		Mat.mesh(self, Mat.cyl(0.0, 0.18, 0.8, 5), Mat.glow(c * 0.5, c, 2.5), arch + Vector3(-3.0 + k * 1.5, 5.6 + sin(float(k) / 4.0 * PI) * 1.4, 0.6), Vector3(160, 0, _rng.randf_range(-20, 20)))
+
+	# Stone spires on the edges of the woods, for a skyline
+	for i in 10:
+		var a := TAU * float(i) / 10.0 + 0.2
+		var r := _rng.randf_range(64.0, 74.0)
+		var p := Vector3(cos(a) * r, 0, sin(a) * r - 8.0)
+		p.y = height_at(clampf(p.x, -79, 79), clampf(p.z, -79, 79)) - 2.0
+		var hgt := _rng.randf_range(18.0, 34.0)
+		Mat.mesh(self, Mat.cyl(_rng.randf_range(0.8, 1.6), _rng.randf_range(3.0, 5.0), hgt, 7), am, p + Vector3(0, hgt * 0.5, 0), Vector3(_rng.randf_range(-6, 6), _rng.randf() * 90, _rng.randf_range(-6, 6)))
+		Mat.mesh(self, Mat.cyl(0.0, 0.5, 2.5, 5), Mat.glow(Color(0.3, 0.9, 1.0), Color(0.3, 0.9, 1.0), 2.0), p + Vector3(0, hgt + 0.8, 0))
+
+
+## Soft beams falling from cracks in the cave ceiling.
+func _light_shafts() -> void:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
+uniform vec4 col : source_color = vec4(0.5, 0.7, 1.0, 1.0);
+uniform float power = 0.09;
+void fragment() {
+	float edge = pow(abs(dot(NORMAL, VIEW)), 1.6);
+	float fall = smoothstep(0.0, 0.35, UV.y) * smoothstep(1.0, 0.75, UV.y);
+	float flick = 0.85 + 0.15 * sin(TIME * 0.7 + UV.x * 6.28);
+	ALBEDO = col.rgb * edge * fall * power * flick;
+}
+"""
+	var spots := [[Vector2(-2.0, -12.0), Color(0.55, 0.7, 1.0)], [Vector2(-6.0, -46.0), Color(0.6, 0.65, 1.0)],
+			[Vector2(14.0, 6.0), Color(0.75, 0.55, 1.0)], [Vector2(-18.0, -24.0), Color(0.5, 0.85, 1.0)],
+			[Vector2(9.0, -30.0), Color(1.0, 0.75, 0.5)]]
+	for s in spots:
+		var p := ground_point(s[0].x, s[0].y)
+		var m := ShaderMaterial.new()
+		m.shader = sh
+		m.set_shader_parameter("col", s[1])
+		var c := Mat.mesh(self, Mat.cyl(1.6, 3.4, 26.0, 16), m, p + Vector3(0, 13.0, 0), Vector3(0, 0, 8))
+		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# A soft pool of light where each beam lands
+		Mat.mesh(self, Mat.cyl(3.2, 3.2, 0.02, 20), Mat.additive(Color(s[1].r, s[1].g, s[1].b, 0.06)), p + Vector3(0, 0.08, 0))
+
+
+## Floating spores that drift around wherever the player is.
+func attach_spores(target: Node3D) -> void:
+	var p := CPUParticles3D.new()
+	p.local_coords = false
+	p.amount = 90
+	p.lifetime = 7.0
+	p.preprocess = 7.0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(12, 3, 12)
+	p.position = Vector3(0, 1.5, 0)
+	p.gravity = Vector3(0, 0.08, 0)
+	p.direction = Vector3(0.3, 1, 0)
+	p.spread = 70.0
+	p.initial_velocity_min = 0.05
+	p.initial_velocity_max = 0.25
+	p.scale_amount_min = 0.4
+	p.scale_amount_max = 1.2
+	var curve := Curve.new()
+	curve.add_point(Vector2(0, 0))
+	curve.add_point(Vector2(0.2, 1))
+	curve.add_point(Vector2(0.8, 1))
+	curve.add_point(Vector2(1, 0))
+	p.scale_amount_curve = curve
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.5, 1.0, 0.9))
+	grad.set_color(1, Color(0.85, 0.55, 1.0))
+	p.color_initial_ramp = grad
+	var m := Mat.sphere(0.035, 5, 3)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.material = mat
+	p.mesh = m
+	p.add_to_group("scaled_particles")
+	target.add_child(p)

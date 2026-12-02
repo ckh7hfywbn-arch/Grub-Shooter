@@ -74,6 +74,7 @@ func _ready() -> void:
 	cam.far = 400.0
 	head.add_child(cam)
 	cam.current = true
+	Look.add_outline(cam)
 	# A soft lamp so the blaster and the ground at your feet read in the dark
 	var lamp := OmniLight3D.new()
 	lamp.light_color = Color(0.7, 0.8, 1.0)

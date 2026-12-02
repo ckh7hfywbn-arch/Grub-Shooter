@@ -15,9 +15,8 @@ var _rng := RandomNumberGenerator.new()
 
 func build() -> void:
 	_rng.seed = 11
-	var dirt := Mat.std(Color(0.12, 0.1, 0.14), 0.95)
-	var moss := Mat.std(Color(0.06, 0.16, 0.14), 0.95)
-	var rock := Mat.std(Color(0.055, 0.055, 0.1), 0.95)
+	var dirt := Mat.std(Color(0.16, 0.12, 0.16), 0.95)
+	var moss := Mat.std(Color(0.06, 0.14, 0.18), 0.95)
 
 	# Ground with a worn path
 	var ground := StaticBody3D.new()
@@ -25,12 +24,55 @@ func build() -> void:
 	Mat.mesh(self, Mat.box(Vector3(60, 0.4, 60)), moss, Vector3(0, -0.2, 0))
 	Mat.mesh(self, Mat.box(Vector3(3.2, 0.42, 40)), dirt, Vector3(0, -0.19, 0))
 
-	# Rock wall with the tunnel mouth behind the parents
-	for k in 9:
-		var x := -16.0 + k * 4.0
-		var h := _rng.randf_range(7.0, 11.0)
-		Mat.mesh(self, Mat.box(Vector3(4.6, h, 5.0)), rock, Vector3(x, h * 0.5, -16.0 + _rng.randf_range(-1, 1)),
-				Vector3(0, _rng.randf_range(-8, 8), _rng.randf_range(-3, 3)))
+	# Rock wall with the tunnel mouth behind the parents: piled boulders
+	var rock_m := Mat.std(Color(0.12, 0.12, 0.22), 0.9)
+	rock_m.rim_enabled = true
+	rock_m.rim = 0.5
+	for k in 26:
+		var x := -18.0 + k * 1.45
+		if absf(x) < 3.0:
+			continue
+		var r := _rng.randf_range(1.6, 3.0)
+		for layer in 3:
+			Mat.mesh(self, Mat.sphere(1.0, 8, 5), rock_m,
+					Vector3(x + _rng.randf_range(-0.5, 0.5), r * 0.6 + layer * r * 1.1, -15.0 - layer * 0.8 + _rng.randf_range(-0.6, 0.6)),
+					Vector3(_rng.randf() * 90, _rng.randf() * 90, 0), Vector3(r * 1.2, r, r))
+	for x: float in [-2.8, 2.8]:
+		for layer in 3:
+			Mat.mesh(self, Mat.sphere(1.0, 8, 5), rock_m, Vector3(x * (1.0 + layer * 0.1), 1.2 + layer * 2.1, -14.2), Vector3(0, _rng.randf() * 90, 0), Vector3(1.6, 1.3, 1.6))
+	Mat.mesh(self, Mat.sphere(1.0, 10, 6), rock_m, Vector3(0, 7.2, -14.4), Vector3.ZERO, Vector3(4.5, 1.6, 2.0))
+	# Tree silhouettes behind the wall and off to the sides
+	var leaf := Mat.glow(Color(0.08, 0.1, 0.36), Color(0.2, 0.2, 0.5), 0.2)
+	leaf.rim_enabled = true
+	leaf.rim = 0.6
+	var bark := Mat.std(Color(0.07, 0.07, 0.15), 0.9)
+	for i in 14:
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var p := Vector3(side * _rng.randf_range(7.0, 20.0), 0, _rng.randf_range(-14.0, 6.0))
+		var th := _rng.randf_range(7.0, 10.0)
+		Mat.mesh(self, Mat.cyl(0.25, 0.42, th, 7), bark, p + Vector3(0, th * 0.5, 0))
+		for b in 3:
+			Mat.mesh(self, Mat.sphere(1.0, 10, 7), leaf, p + Vector3(_rng.randf_range(-0.3, 0.3), th * (0.72 + b * 0.18), 0), Vector3(0, _rng.randf() * 90, 0), Vector3(2.4, 1.6, 2.4) * (1.0 - b * 0.25))
+	# Grass along the path
+	var xs: Array[Transform3D] = []
+	for i in 2200:
+		var p := Vector3(_rng.randf_range(-16, 16), 0, _rng.randf_range(-12, 10))
+		if absf(p.x) < 1.8:
+			continue
+		var sc := _rng.randf_range(0.8, 1.5)
+		xs.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * sc), p))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var tuft := Look.grass_tuft()
+	tuft.surface_set_material(0, Look.grass_mat(Color(0.04, 0.1, 0.16), Color(0.16, 0.55, 0.55), Color(0.45, 1.0, 0.9)))
+	mm.mesh = tuft
+	mm.instance_count = xs.size()
+	for i in xs.size():
+		mm.set_instance_transform(i, xs[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
 	var hole := StandardMaterial3D.new()
 	hole.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	hole.albedo_color = Color(0, 0, 0.01)

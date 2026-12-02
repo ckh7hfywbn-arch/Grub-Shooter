@@ -21,7 +21,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var testing := false
 	for a in args:
-		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest="):
+		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest="):
 			testing = true
 	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
 	pc_mode = (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) and not ("--touch" in args)
@@ -49,6 +49,7 @@ func _ready() -> void:
 	player.sens_mult = GameSettings.sens
 	player.touch = null if pc_mode else touch
 	add_child(player)
+	world.attach_spores(player)
 	hud.main = self
 	hud.player = player
 	touch.player = player
@@ -100,6 +101,8 @@ func _ready() -> void:
 			_run_uitest()
 		elif a.begins_with("--pctest="):
 			_run_pctest(a.trim_prefix("--pctest="))
+		elif a.begins_with("--looktest="):
+			_run_looktest(a.trim_prefix("--looktest="))
 		elif a.begins_with("--storytest="):
 			_run_storytest(a.trim_prefix("--storytest="))
 
@@ -623,3 +626,28 @@ func _until_obj(sub: String) -> void:
 			print("TEST FAIL waiting for objective: ", sub)
 			get_tree().quit(1)
 			return
+
+
+## Still shots of the woods for checking the look. Run with --nostory.
+func _run_looktest(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	raider.set_physics_process(false)
+	player.set_physics_process(false)
+	hud.visible = false
+	var shots := [
+		["w1_spawn", Vector3(0, 0, -7), 175.0, -2.0],
+		["w2_yard", Vector3(2, 0, -8.5), 175.0, -4.0],
+		["w3_trail", Vector3(-1, 0, -18), 0.0, 2.0],
+		["w4_mushroom", Vector3(8, 0, -12), 230.0, 12.0],
+		["w5_arch", Vector3(-2, 0, -24), 0.0, 6.0],
+		["w6_forest", Vector3(-20, 0, -10), 90.0, 4.0],
+		["w7_clearing", Vector3(-4, 0, -40), 180.0, 0.0],
+		["w8_skyline", Vector3(-12, 0, 4), 120.0, 8.0],
+	]
+	await _wait(1.5)
+	for s in shots:
+		var p: Vector3 = s[1]
+		_place(world.ground_point(p.x, p.z) + Vector3(0, 0.1, 0), s[2], s[3])
+		await _wait(0.6)
+		await _snap(dir, s[0])
+	get_tree().quit()
