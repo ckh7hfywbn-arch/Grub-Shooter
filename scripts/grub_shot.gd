@@ -19,6 +19,7 @@ var _t := 0.0
 var _hatched := false
 var _model: Node3D
 var _mask := 1
+var _streak: MeshInstance3D
 
 
 func setup(pos: Vector3, dir: Vector3, speed: float, is_player: bool, dmg: float,
@@ -58,14 +59,23 @@ func _hatch() -> void:
 	_model.queue_free()
 	_model = GrubModel.build(self, body_col, trim_col, true, 4.0)
 	if power:
-		_model.scale *= 2.2
+		# Grows into full Obsidian form as it flies away from you
+		var full := _model.scale * 2.2
+		create_tween().tween_property(_model, "scale", full, 0.25).set_ease(Tween.EASE_IN)
 	# Hatch flash
-	var flash := Mat.mesh(self, Mat.sphere(0.18 if not power else 0.5, 12, 6), Mat.additive(trim_col))
+	var flash := Mat.mesh(self, Mat.sphere(0.14 if not power else 0.24, 12, 6), Mat.additive(trim_col))
 	var tw := create_tween().set_parallel(true)
 	tw.tween_property(flash, "scale", Vector3.ONE * 2.2, 0.1)
-	tw.tween_property(flash, "transparency", 1.0, 0.1)
+	tw.tween_property(flash, "material_override:albedo_color:a", 0.0, 0.1)
 	tw.chain().tween_callback(flash.queue_free)
 	_add_trail()
+	# Speed streak behind him (he flies facing -Z)
+	var cap := CapsuleMesh.new()
+	cap.radius = 0.05 if not power else 0.11
+	cap.height = 1.2 if not power else 2.0
+	_streak = Mat.mesh(self, cap, Mat.additive(Color(trim_col, 0.28)), Vector3(0, 0, cap.height * 0.5 + 0.2), Vector3(90, 0, 0))
+	_streak.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_streak.visible = false
 
 
 func _add_trail() -> void:
@@ -130,6 +140,9 @@ func _physics_process(dt: float) -> void:
 		_impact(hit_pos, hit_col)
 		return
 	global_position += step
+	# Streak only once he's clear of the camera, so it never smears the screen
+	if _streak and not _streak.visible and _t > 0.12:
+		_streak.visible = true
 	velocity.y -= 3.0 * dt
 	_face()
 	if _model and _hatched:
@@ -158,9 +171,30 @@ func _impact(pos: Vector3, collider: Object) -> void:
 	else:
 		FX.burst(scene_root, pos, body_col, trim_col, 40 if power else 24, size)
 	if power:
-		FX.ring(scene_root, pos, trim_col, 1.2)
-		FX.burst(scene_root, pos + Vector3(1.5, 0.5, 0), body_col, trim_col, 20, 1.3)
-		FX.burst(scene_root, pos + Vector3(-1.5, 0.5, 0.5), body_col, trim_col, 20, 1.3)
+		var gy := pos.y - 1.0
+		var dq := PhysicsRayQueryParameters3D.create(pos + Vector3(0, 0.5, 0), pos - Vector3(0, 8, 0), 1)
+		var dr := get_world_3d().direct_space_state.intersect_ray(dq)
+		if not dr.is_empty():
+			gy = dr.position.y
+		FX.obsidian_burst(scene_root, pos, gy)
+		if s:
+			s.play_at("obsidian", pos, 4.0)
+		# Shockwave: everything nearby gets hit and pushed out
+		var direct: Object = collider.get_meta("target") if collider and collider.has_meta("target") else collider
+		for e in get_tree().get_nodes_in_group("enemy"):
+			if e == direct or not e.has_method("blast"):
+				continue
+			var d := (e as Node3D).global_position.distance_to(pos)
+			if d < 5.5:
+				e.blast(pos, lerpf(26.0, 8.0, d / 5.5))
+		for pr in get_tree().get_nodes_in_group("prop"):
+			var rb := pr as RigidBody3D
+			var dd := rb.global_position - pos
+			if dd.length() < 6.0 and not rb.freeze:
+				rb.apply_central_impulse(dd.normalized() * (7.0 - dd.length()) * 1.6 + Vector3(0, 3, 0))
+		var pl: Node = scene_root.get("player")
+		if pl and (pl as Node3D).global_position.distance_to(pos) < 14.0:
+			pl.shake(0.9 - (pl as Node3D).global_position.distance_to(pos) / 20.0)
 	if collider is RigidBody3D:
 		(collider as RigidBody3D).apply_central_impulse(velocity.normalized() * (9.0 if power else 4.0) + Vector3(0, 2.0, 0))
 	var target: Object = collider

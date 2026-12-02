@@ -33,6 +33,21 @@ var shoulder_guppy: Node3D
 var drawn := true     # blaster out (H toggles)
 var carried: Prop
 var _throw_cd := 0.0
+# Obsidian Burst wind-up
+const CHARGE_TIME := 0.55
+var _charge_t := -1.0
+var _shards: Node3D
+var _gather: CPUParticles3D
+var _charge_light: OmniLight3D
+var _holder: Node3D
+# Viewmodel feel
+var _sway := Vector2.ZERO
+var _sway_in := Vector2.ZERO
+var _lean := 0.0
+var _fidget := ""
+var _fidget_t := 0.0
+var _next_fidget := 6.0
+var _last_shot_power := false
 
 var _cooldown := 0.0
 var _guppy_ready := true
@@ -121,6 +136,46 @@ func _build_viewmodel() -> void:
 	chamber_guppy = GrubModel.build(holder, GrubModel.OBSIDIAN, GrubModel.GUPPY_PURPLE, false, 1.6)
 	chamber_guppy.scale = Vector3.ONE * 0.45
 	chamber_guppy.position = Vector3(0, 0.035, -0.02)
+
+	_holder = holder
+	# Obsidian shards that grow out of Guppy as the Burst charges
+	_shards = Node3D.new()
+	_shards.position = chamber_guppy.position + Vector3(0, 0.01, 0)
+	holder.add_child(_shards)
+	var sh_mat := Mat.glow(GrubModel.OBSIDIAN, GrubModel.GUPPY_PURPLE, 2.2, 0.05)
+	sh_mat.metallic = 0.5
+	for i in 8:
+		var a := TAU * float(i) / 8.0
+		var piv := Node3D.new()
+		piv.rotation = Vector3(0, 0, a)
+		_shards.add_child(piv)
+		Mat.mesh(piv, Mat.cyl(0.0, 0.016, 0.09, 4), sh_mat, Vector3(0, 0.07, 0.02 * float(i % 3)), Vector3(0, 0, 0))
+	_shards.scale = Vector3.ZERO
+	_shards.visible = false
+	# Energy pulled into the chamber while charging
+	_gather = CPUParticles3D.new()
+	_gather.emitting = false
+	_gather.amount = 40
+	_gather.lifetime = 0.35
+	_gather.local_coords = true
+	_gather.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE_SURFACE
+	_gather.emission_sphere_radius = 0.32
+	_gather.gravity = Vector3.ZERO
+	_gather.radial_accel_min = -9.0
+	_gather.radial_accel_max = -6.0
+	_gather.initial_velocity_min = 0.0
+	_gather.initial_velocity_max = 0.1
+	var gm := Mat.sphere(0.008, 4, 3)
+	gm.material = Mat.glow(GrubModel.GUPPY_PURPLE, Color(0.9, 0.5, 1.0), 4.0)
+	_gather.mesh = gm
+	_gather.position = chamber_guppy.position
+	holder.add_child(_gather)
+	_charge_light = OmniLight3D.new()
+	_charge_light.light_color = Color(0.75, 0.35, 1.0)
+	_charge_light.light_energy = 0.0
+	_charge_light.omni_range = 1.6
+	_charge_light.position = Vector3(0, 0.08, 0)
+	holder.add_child(_charge_light)
 
 	# When the blaster is put away, Guppy rides on your shoulder
 	shoulder_guppy = GrubModel.build(cam, GrubModel.OBSIDIAN, GrubModel.GUPPY_PURPLE, false, 1.6)
@@ -222,6 +277,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion:
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			_mouse += (e as InputEventMouseMotion).relative
+			_sway_in += (e as InputEventMouseMotion).relative * sens_mult
 	elif e is InputEventMouseButton:
 		var mb := e as InputEventMouseButton
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -283,16 +339,57 @@ func _process(dt: float) -> void:
 	_bob += dt * hs * 1.7
 	var amt := minf(hs / SPEED, 1.0)
 	_recoil = maxf(_recoil - dt * 5.0, 0.0)
+	# Sway: the blaster lags behind your look and leans into strafes
+	if touch:
+		_sway_in += touch._look * 0.5
+	_sway = _sway.lerp(_sway_in.limit_length(60.0), minf(dt * 10.0, 1.0))
+	_sway_in = _sway_in.lerp(Vector2.ZERO, minf(dt * 12.0, 1.0))
+	var side := velocity.dot(global_basis.x) / SPEED
+	_lean = lerpf(_lean, -side * 0.06, minf(dt * 8.0, 1.0))
+	var charge := clampf(_charge_t / CHARGE_TIME, 0.0, 1.0) if _charge_t >= 0.0 else 0.0
 	viewmodel.position = _vm_base + Vector3(sin(_bob) * 0.012, absf(cos(_bob)) * 0.012, 0) * amt \
-			+ Vector3(0, 0, 0.07) * _recoil
-	viewmodel.rotation.x = 0.25 * _recoil
+			+ Vector3(0, 0, 0.07) * _recoil \
+			+ Vector3(-_sway.x, _sway.y, 0) * 0.0006 \
+			+ Vector3(0, -0.015, 0.04) * charge
+	viewmodel.rotation.x = 0.25 * _recoil + _sway.y * 0.0015 + charge * 0.06
+	viewmodel.rotation.y = -_sway.x * 0.0012
+	viewmodel.rotation.z = _lean + _sway.x * 0.0008
 	_kick = lerpf(_kick, 0.0, minf(dt * 9.0, 1.0))
+
+	# Obsidian Burst wind-up
+	if _charge_t >= 0.0:
+		if not alive or frozen or not drawn or carried:
+			_cancel_charge()
+		else:
+			_charge_t += dt
+			main.hud.power_charge = charge
+			_charge_light.light_energy = charge * 4.0
+			_shake = maxf(_shake, charge * 0.18)
+			if _charge_t >= CHARGE_TIME:
+				_launch_burst()
+	# Shards: grow while charging, sit half-out and pulse while the Burst is ready
+	var shard_target := 0.0
+	if _charge_t >= 0.0:
+		shard_target = 0.6 + charge * 1.0
+	elif power >= 100.0 and _guppy_ready and drawn:
+		shard_target = 0.55 + 0.08 * sin(_t * 6.0)
+	_shards.visible = shard_target > 0.01 or _shards.scale.x > 0.02
+	var sc := move_toward(_shards.scale.x, shard_target, dt * 4.0)
+	_shards.scale = Vector3.ONE * sc
+	_shards.rotation.z += dt * (1.0 + charge * 10.0)
+	_shards.visible = _shards.visible and chamber_guppy.visible
+
 	if chamber_guppy:
 		_gup_react_t += dt
 		var ry := sin(_t * 2.0) * 0.25
 		var rz := sin(_t * 3.1) * 0.08
 		var py := 0.035
+		var px := 0.0
+		var gs := 0.45
 		var rt := _gup_react_t
+		# Moving: he leans against the run and grips on
+		rz += _lean * 2.0
+		ry -= _sway.x * 0.004
 		match _gup_react:
 			"happy", "cheer":
 				# little hops and a spin
@@ -305,9 +402,44 @@ func _process(dt: float) -> void:
 				if rt < 0.5:
 					rz += sin(rt * 70.0) * 0.18 * (1.0 - rt / 0.5)
 					py -= 0.012 * (1.0 - rt / 0.5)
+		# Idle fidgets so he feels alive between fights
+		if _guppy_ready and _gup_react_t > 1.0 and _charge_t < 0.0:
+			_next_fidget -= dt
+			if _next_fidget <= 0.0 and _fidget == "":
+				_fidget = ["look", "stretch", "hop", "shake"][randi() % 4]
+				_fidget_t = 0.0
+				_next_fidget = randf_range(5.0, 9.0)
+		if _fidget != "":
+			_fidget_t += dt
+			var f := _fidget_t
+			match _fidget:
+				"look":
+					ry += sin(clampf(f / 1.6, 0.0, 1.0) * TAU) * 0.9
+					if f > 1.6: _fidget = ""
+				"stretch":
+					var k := sin(clampf(f / 0.9, 0.0, 1.0) * PI)
+					chamber_guppy.scale = Vector3(0.45 * (1.0 - 0.12 * k), 0.45 * (1.0 + 0.25 * k), 0.45 * (1.0 + 0.2 * k))
+					if f > 0.9:
+						_fidget = ""
+						chamber_guppy.scale = Vector3.ONE * 0.45
+				"hop":
+					py += absf(sin(clampf(f / 0.5, 0.0, 1.0) * PI)) * 0.03
+					if f > 0.5: _fidget = ""
+				"shake":
+					rz += sin(f * 50.0) * 0.12 * maxf(1.0 - f / 0.6, 0.0)
+					if f > 0.6: _fidget = ""
+		# Charging: he crouches, trembles and swells
+		if _charge_t >= 0.0:
+			px = sin(_t * 90.0) * 0.004 * charge
+			py -= 0.01 * charge
+			gs = 0.45 * (1.0 + 0.35 * charge)
+			chamber_guppy.scale = Vector3(gs * 1.1, gs * 0.85, gs * 1.05)
+		elif _fidget != "stretch" and chamber_guppy.scale.y > 0.05 and absf(chamber_guppy.scale.x - 0.45) > 0.001 and _gup_react != "lockin":
+			chamber_guppy.scale = chamber_guppy.scale.lerp(Vector3.ONE * 0.45, minf(dt * 10.0, 1.0))
 		chamber_guppy.rotation.y = ry
 		chamber_guppy.rotation.z = rz
 		chamber_guppy.position.y = py
+		chamber_guppy.position.x = px
 	_shake = maxf(_shake - dt * 2.5, 0.0)
 	cam.position = Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.06
 
@@ -370,7 +502,12 @@ func try_fire() -> void:
 	_return_total = GUPPY_RETURN
 	chamber_guppy.visible = false
 	_landed = false
-	main.spawn_shot(muzzle.global_position, _aim_dir(), 44.0, true, 12.0, false, self)
+	var fdir := _aim_dir()
+	main.spawn_shot(muzzle.global_position, fdir, 44.0, true, 12.0, false, self)
+	FX.muzzle(main, muzzle.global_position, fdir, Color(0.4, 0.95, 1.0))
+	main.sfx.play("muzzle", -9.0)
+	_last_shot_power = false
+	_fidget = ""
 	_recoil = 1.0
 	_kick = 0.03
 	_shake = maxf(_shake, 0.2)
@@ -379,18 +516,54 @@ func try_fire() -> void:
 func try_power() -> void:
 	if power < 100.0 or not _guppy_ready or not alive or not armed or frozen or not drawn or carried:
 		return
+	if _charge_t >= 0.0:
+		return
+	# Wind-up: Guppy hunkers down, shards grow, energy gathers
+	_charge_t = 0.0
+	_gather.emitting = true
+	_shards.visible = true
+	main.sfx.play("charge", -2.0, 0.0)
+	main.sfx.guppy("power", true, 0.0)
+	main.hud.power_charge = 0.001
+	var tw := create_tween()
+	tw.tween_property(cam, "fov", 70.0, CHARGE_TIME).set_trans(Tween.TRANS_SINE)
+
+
+func charging() -> bool:
+	return _charge_t >= 0.0
+
+
+func _cancel_charge() -> void:
+	_charge_t = -1.0
+	_gather.emitting = false
+	_charge_light.light_energy = 0.0
+	chamber_guppy.scale = Vector3.ONE * 0.45
+	chamber_guppy.position.x = 0.0
+	main.hud.power_charge = 0.0
+	create_tween().tween_property(cam, "fov", 78.0, 0.2)
+
+
+func _launch_burst() -> void:
+	_charge_t = -1.0
+	_gather.emitting = false
+	_charge_light.light_energy = 0.0
+	main.hud.power_charge = 0.0
+	_last_shot_power = true
 	power = 0.0
 	_guppy_ready = false
 	_cooldown = 1.1
 	_return_total = 1.1
 	chamber_guppy.visible = false
 	_landed = false
-	main.spawn_shot(muzzle.global_position, _aim_dir(), 38.0, true, 45.0, true, self)
+	var bdir := _aim_dir()
+	main.spawn_shot(muzzle.global_position, bdir, 38.0, true, 45.0, true, self)
+	FX.muzzle(main, muzzle.global_position, bdir, GrubModel.GUPPY_PURPLE, true)
+	_shards.visible = false
 	_recoil = 1.6
 	_kick = 0.09
 	_shake = 1.0
 	var tw := create_tween()
-	tw.tween_property(cam, "fov", 90.0, 0.08).set_ease(Tween.EASE_OUT)
+	tw.tween_property(cam, "fov", 92.0, 0.08).set_ease(Tween.EASE_OUT)
 	tw.tween_property(cam, "fov", 78.0, 0.45).set_trans(Tween.TRANS_SINE)
 	main.hud.power = 0.0
 	main.hud.power_burst()
@@ -403,6 +576,10 @@ func _guppy_return() -> void:
 	create_tween().tween_property(chamber_guppy, "scale", Vector3.ONE * 0.45, 0.18) \
 			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	main.sfx.play("lockin", -8.0)
+	if _last_shot_power:
+		# Back from Obsidian form: a puff of dark glass as he settles
+		FX.burst(main, muzzle.global_position + cam.global_basis.y * 0.05, GrubModel.OBSIDIAN, GrubModel.GUPPY_PURPLE, 12, 0.3, false)
+		_last_shot_power = false
 	if _landed:
 		# He's proud of himself
 		guppy_react("happy")
@@ -415,6 +592,10 @@ func _guppy_return() -> void:
 func on_shot_landed(was_power: bool) -> void:
 	_landed = true
 	_landed_power = was_power
+
+
+func shake(amount: float) -> void:
+	_shake = maxf(_shake, amount)
 
 
 func guppy_react(kind: String) -> void:

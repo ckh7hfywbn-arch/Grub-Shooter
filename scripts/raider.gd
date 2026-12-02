@@ -31,6 +31,7 @@ var _stagger := 0.0
 
 
 func _ready() -> void:
+	add_to_group("enemy")
 	collision_layer = 4
 	collision_mask = 1
 	var cs := CollisionShape3D.new()
@@ -262,6 +263,22 @@ func take_damage(d: float) -> void:
 	main.hud.enemy = health / max_health
 	if health <= 0.0:
 		_die()
+
+
+## Caught in an Obsidian Burst: damage, then thrown away from the blast
+## and dazed for a moment.
+func blast(from: Vector3, dmg: float) -> void:
+	if not alive:
+		return
+	take_damage(dmg)
+	if main and main.has_method("on_blast_hit"):
+		main.on_blast_hit(self, dmg)
+	var away := global_position - from
+	away.y = 0
+	_knock = away.normalized() * 13.0
+	velocity.y = 5.0
+	_stagger = 1.1
+	_model.rotation.x = 0.5
 
 
 func _die() -> void:

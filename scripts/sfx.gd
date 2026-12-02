@@ -9,7 +9,7 @@ extends Node
 const NAMES := [
 	"launch", "hatch", "shatter", "shatter_big", "burst", "lockin",
 	"raider_hit", "raider_down", "rock_launch", "rock_impact", "player_hurt",
-	"power_ready", "alert", "victory", "ui_tick",
+	"power_ready", "alert", "victory", "ui_tick", "charge", "muzzle", "obsidian",
 	"guppy_launch_0", "guppy_launch_1", "guppy_launch_2", "guppy_happy_0", "guppy_happy_1",
 	"guppy_hurt", "guppy_lockin", "guppy_power", "guppy_cheer",
 ]

@@ -15,6 +15,7 @@ var player: Player
 # --- values set by gameplay (0..1)
 var health := 1.0
 var power := 0.0
+var power_charge := 0.0   # Obsidian Burst wind-up, 0..1
 var enemy := -1.0
 var enemy_name := "GRUB GRABBER RAIDER"
 
@@ -293,6 +294,8 @@ func _draw_vignettes() -> void:
 	if health < 0.3 and health > 0.0:
 		var beat := pow(maxf(sin(_t * 5.5), 0.0), 3.0)
 		_edge(K.DANGER, 0.12 + beat * 0.22, 0.28)
+	if power_charge > 0.0:
+		_edge(K.VIOLET, power_charge * 0.45, 0.18 + power_charge * 0.12)
 	if _burst > 0.0:
 		_edge(K.VIOLET, _burst * 0.6, 0.35)
 		draw_rect(Rect2(Vector2.ZERO, size), Color(K.VIOLET_HOT, pow(_burst, 3.0) * 0.22))
@@ -451,7 +454,10 @@ func _draw_rig(r: Rect2) -> void:
 	var status := "GUPPY READY"
 	var scol := K.TEAL
 	var g_ready := player == null or player.guppy_ready
-	if player and player.carried:
+	if power_charge > 0.0:
+		status = "OBSIDIAN FORM..."
+		scol = K.VIOLET_HOT.lerp(K.WHITE, 0.5 + 0.5 * sin(_t * 30.0))
+	elif player and player.carried:
 		status = "CARRYING  /  CLICK THROWS"
 		scol = K.AMBER
 	elif player and not player.drawn:

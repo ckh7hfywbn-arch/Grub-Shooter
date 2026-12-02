@@ -28,7 +28,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var testing := false
 	for a in args:
-		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest="):
+		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest="):
 			testing = true
 	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
 	pc_mode = (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) and not ("--touch" in args)
@@ -138,6 +138,8 @@ func _ready() -> void:
 			_run_uitest()
 		elif a.begins_with("--pctest="):
 			_run_pctest(a.trim_prefix("--pctest="))
+		elif a.begins_with("--guppytest="):
+			_run_guppytest(a.trim_prefix("--guppytest="))
 		elif a.begins_with("--looktest="):
 			_run_looktest(a.trim_prefix("--looktest="))
 		elif a.begins_with("--storytest="):
@@ -209,6 +211,12 @@ func spawn_shot(pos: Vector3, dir: Vector3, speed: float, is_player: bool, dmg: 
 				Sfx.buzz(35 if not is_power else 140))
 	else:
 		sfx.play_at("rock_launch", pos, -3.0)
+
+
+## An enemy caught in the Obsidian Burst shockwave.
+func on_blast_hit(target: Node3D, dmg: float) -> void:
+	hud.hitmark(true)
+	hud.damage_number(target.global_position + Vector3(0, 2.1, 0), dmg, true)
 
 
 ## Freeze the action for a split second so hits land with weight.
@@ -563,6 +571,7 @@ func _run_pctest(dir: String) -> void:
 	rb.pressed = true
 	Input.parse_input_event(rb)
 	await _wait(0.25)
+	await _wait(0.75)   # the Burst winds up first
 	_check("right click fires Obsidian Burst", player.power == 0.0 and not player.guppy_ready)
 	rb.pressed = false
 	Input.parse_input_event(rb)
@@ -785,4 +794,60 @@ func _run_titletest(dir: String) -> void:
 	await _wait(0.6)
 	await _snap(dir, "u12_pause")
 	print("TITLETEST DONE")
+	get_tree().quit()
+
+
+## Guppy and the Obsidian Burst, frame by frame. Run with --nostory.
+func _run_guppytest(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	raider.set_physics_process(false)
+	raider.reset_to(world.ground_point(-4, -30) + Vector3(0, 0.2, 0))
+	_place(world.ground_point(-4, -20) + Vector3(0, 0.1, 0), 0, -4)
+	hud.set_hint("")
+	await _wait(1.5)
+	if "--fxonly" in OS.get_cmdline_user_args():
+		var gp := world.ground_point(2, -30)
+		FX.obsidian_burst(self, gp + Vector3(0, 1.0, 0), gp.y)
+		for t in [0.1, 0.3, 0.6, 1.0, 1.6]:
+			await _wait(0.1 if t == 0.1 else 0.3 if t < 0.7 else 0.4 if t == 1.0 else 0.6)
+			await _snap(dir, "fx_%.1f" % t)
+		get_tree().quit()
+		return
+	await _snap(dir, "g01_idle")
+	player.power = 100.0
+	player.add_power(0)
+	await _wait(0.6)
+	await _snap(dir, "g02_burst_ready")
+	player.try_power()
+	await _wait(0.2)
+	await _snap(dir, "g03_charging")
+	await _wait(0.25)
+	await _snap(dir, "g04_charged")
+	await _wait(0.12)
+	await _snap(dir, "g05_launch")
+	var hp0 := raider.health
+	await _wait(0.2)
+	await _snap(dir, "g06_impact")
+	await _wait(0.25)
+	await _snap(dir, "g07_spikes")
+	await _wait(0.8)
+	await _snap(dir, "g08_after")
+	print("burst dmg ", hp0 - raider.health)
+	# near miss: still catches him in the shockwave
+	raider.reset_to(world.ground_point(-4, -30) + Vector3(0, 0.2, 0))
+	await _wait(1.5)
+	player.power = 100.0
+	player.yaw = deg_to_rad(14)
+	player.rotation.y = player.yaw
+	player.try_power()
+	await _wait(1.2)
+	print("near miss dmg ", raider.max_health - raider.health)
+	await _wait(1.0)
+	player.yaw = 0
+	player.rotation.y = 0
+	player.try_fire()
+	await _wait(0.03)
+	await _snap(dir, "g09_muzzle")
+	await _wait(0.08)
+	await _snap(dir, "g10_flight")
 	get_tree().quit()
