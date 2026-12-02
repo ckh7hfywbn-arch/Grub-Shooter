@@ -15,7 +15,16 @@ const BASE := {
 	"glow": Color(0.62, 0.3, 1.0),
 }
 
-const PALETTES := {"default": {}}
+const PALETTES := {
+	"default": {},
+	"forest": {"hoodie": Color(0.13, 0.3, 0.2), "hoodie_dark": Color(0.08, 0.2, 0.13), "accent": Color(0.3, 0.9, 0.5), "glow": Color(0.3, 0.9, 0.5)},
+	"ember": {"hoodie": Color(0.58, 0.22, 0.09), "hoodie_dark": Color(0.4, 0.14, 0.06), "accent": Color(1.0, 0.55, 0.15), "glow": Color(1.0, 0.55, 0.15)},
+	"frost": {"hoodie": Color(0.62, 0.7, 0.8), "hoodie_dark": Color(0.45, 0.52, 0.62), "pants": Color(0.12, 0.16, 0.3), "pants_dark": Color(0.08, 0.1, 0.2), "accent": Color(0.4, 0.85, 1.0), "glow": Color(0.4, 0.85, 1.0)},
+	"violet": {"hoodie": Color(0.33, 0.14, 0.52), "hoodie_dark": Color(0.22, 0.09, 0.36), "accent": Color(0.3, 0.95, 0.85), "glow": Color(0.3, 0.95, 0.85)},
+	"sand": {"hoodie": Color(0.56, 0.45, 0.3), "hoodie_dark": Color(0.4, 0.31, 0.2), "pants": Color(0.25, 0.17, 0.12), "pants_dark": Color(0.17, 0.11, 0.08)},
+}
+const OUTFIT_NAMES := {"default": "STONEWASH", "forest": "MOSSBACK", "ember": "EMBER", "frost": "FROSTBITE", "violet": "NIGHT BLOOM", "sand": "DUSTY TRAIL"}
+const OUTFIT_ORDER := ["default", "forest", "ember", "frost", "violet", "sand"]
 
 
 static func build(parent: Node3D, palette: String = "default") -> Node3D:

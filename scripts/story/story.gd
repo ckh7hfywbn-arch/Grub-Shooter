@@ -1,0 +1,498 @@
+class_name Story
+extends Node
+## Runs the opening: tunnel backstory -> your room in Ryder's cabin ->
+## tutorial -> first Raider fight -> bring the loot home.
+## After that the cabin is a hub you can come back to any time.
+
+signal interacted(id: String)
+
+const HOME_OFF := Vector3(2000, 0, 0)
+const INTRO_OFF := Vector3(1000, 0, 0)
+const SAVE_PATH := "user://story.json"
+const LOOT := [
+	{"id": "scrap", "name": "Scrap Bundle", "color": Color(1.0, 0.6, 0.2)},
+	{"id": "shard", "name": "Glow Shard", "color": Color(0.7, 0.35, 1.0)},
+	{"id": "lock", "name": "Cage Lock", "color": Color(0.5, 0.9, 1.0)},
+]
+
+var main: Node
+var ui: StoryUI
+var home: Home
+var intro: IntroSet
+var wardrobe: Wardrobe
+var cut_cam: Camera3D
+var outfit := "default"
+var done := false
+var carried: Dictionary = {}
+var stash: Dictionary = {}
+var inside := false
+var auto_test := false
+var door_open := true
+
+var _look := Vector3.ZERO
+var _cutscene := false
+var _busy := false
+var _prompt_id := ""
+var _loot_nodes: Dictionary = {}
+var _t := 0.0
+
+
+func setup(m: Node) -> void:
+	main = m
+	load_save()
+	ui = StoryUI.new()
+	add_child(ui)
+	ui.set_fade(1.0)
+	wardrobe = Wardrobe.new()
+	add_child(wardrobe)
+	cut_cam = Camera3D.new()
+	cut_cam.fov = 62.0
+	cut_cam.far = 200.0
+	add_child(cut_cam)
+	home = Home.new()
+	home.position = HOME_OFF
+	main.add_child(home)
+	home.build()
+
+
+# ------------------------------------------------------------------ save
+
+func load_save() -> void:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return
+	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	var d: Variant = JSON.parse_string(f.get_as_text())
+	if d is Dictionary:
+		done = bool(d.get("done", false))
+		outfit = str(d.get("outfit", "default"))
+		var st: Variant = d.get("stash", {})
+		if st is Dictionary:
+			stash = st
+
+
+func save() -> void:
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"done": done, "outfit": outfit, "stash": stash}))
+
+
+# ------------------------------------------------------------------ flow
+
+func run(skip_to_hub: bool = false) -> void:
+	var p: Player = main.player
+	p.armed = false
+	p.frozen = true
+	p.viewmodel.visible = done or skip_to_hub
+	main.hud.visible = false
+	if done or skip_to_hub:
+		await _enter_home_free()
+		return
+	await _run_intro()
+	await _wake_and_tutorial()
+
+
+func _enter_home_free() -> void:
+	main.hud.visible = true
+	main.player.armed = true
+	_to_home(home.bed_pos + Vector3(1.9, 0, 0), PI * 0.5)
+	main.player.cam.make_current()
+	ui.set_objective("")
+	await ui.fade_to(0.0, 0.6)
+	main.player.frozen = false
+	await _hub_loop("")
+
+
+func _run_intro() -> void:
+	intro = IntroSet.new()
+	intro.position = INTRO_OFF
+	main.add_child(intro)
+	intro.build()
+	var o := INTRO_OFF
+	cut_cam.position = o + Vector3(0.2, 0.95, 3.4)
+	_look = o + Vector3(0, 1.45, 0)
+	cut_cam.look_at(_look)
+	cut_cam.make_current()
+	_cutscene = true
+	ui.fade_to(1.0, 0.0)
+	ui.letterbox(true)
+	ui.set_skippable(true)
+
+	var steps: Array[Callable] = [_i_parents, _i_leave, _i_wait, _i_ryder]
+	for s in steps:
+		if ui.skipping:
+			break
+		await s.call()
+
+	await ui.fade_to(1.0, 0.9)
+	ui.letterbox(false)
+	ui.set_skippable(false)
+	ui.skipping = false
+	intro.queue_free()
+	intro = null
+	await ui.title_card("YEARS LATER", 2.2)
+
+
+func _i_parents() -> void:
+	await ui.title_card("Years ago, at the edge of the glow woods", 2.6)
+	await ui.fade_to(0.0, 1.8)
+	await _wait(0.8)
+	await ui.say_lines([
+		["MOM", "Look at me, sweetheart. You're going to wait right here."],
+		["DAD", "Stay by the lantern. Whatever you hear tonight, you stay put."],
+		["YOU", "Are you coming back?"],
+		["MOM", "We'll come back for you. I promise."],
+		["DAD", "They're getting close. They can't find you. Not you."],
+		["MOM", "We love you. Don't ever forget that."],
+	])
+
+
+func _i_leave() -> void:
+	var o := INTRO_OFF
+	var tw := create_tween().set_parallel(true)
+	for who: Node3D in [intro.mom, intro.dad]:
+		who.rotation.y = -PI * 0.5
+		tw.tween_property(who, "position", Vector3(-15.0, 0, who.position.z - 0.4), 7.0).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(self, "_look", o + Vector3(-6.0, 1.2, 0), 5.5).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(intro.lantern_light, "light_energy", 2.0, 7.0)
+	await _tw(tw)
+	await _wait(1.0)
+	var tw2 := create_tween()
+	tw2.tween_property(self, "_look", o + Vector3(0.55, 0.3, 2.2), 2.6).set_trans(Tween.TRANS_SINE)
+	await _tw(tw2)
+	await _wait(1.2)
+	await ui.fade_to(1.0, 1.4)
+	await ui.title_card("Hours passed. The glow-caps dimmed.", 2.6)
+
+
+func _i_wait() -> void:
+	intro.mom.visible = false
+	intro.dad.visible = false
+	var o := INTRO_OFF
+	_look = o + Vector3(8.0, 1.2, 1.0)
+	intro.ryder.visible = true
+	intro.ryder_light.visible = true
+	await ui.fade_to(0.0, 1.4)
+	var r := intro.ryder
+	r.rotation.y = PI * 0.5
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(r, "position", o + Vector3(1.6, 0, 1.2), 7.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "_look", o + Vector3(1.6, 1.3, 1.2), 6.5).set_trans(Tween.TRANS_SINE)
+	await _tw(tw)
+
+
+func _i_ryder() -> void:
+	var r := intro.ryder
+	var tw := create_tween()
+	tw.tween_property(r, "rotation:y", PI * 0.85, 0.7)
+	await _tw(tw)
+	await ui.say_lines([
+		["RYDER", "Well now. A little one, out here at this hour."],
+		["YOU", "My parents said to wait."],
+		["RYDER", "...Yeah. I bet they did."],
+		["RYDER", "Name's Ryder. Raiders sweep this path after dark, and I'm not leaving you for them."],
+		["RYDER", "My cabin's warm and the stew's hot. Come on, kid."],
+		["YOU", "...Okay."],
+	])
+
+
+func _wake_and_tutorial() -> void:
+	var p: Player = main.player
+	_cutscene = false
+	_to_home(home.bed_pos + Vector3(1.9, 0, 0.2), PI * 0.5)
+	p.cam.make_current()
+	await ui.fade_to(0.0, 1.5)
+	await ui.say("RYDER", "Hey! Glow-caps are up, and so should you. Get dressed and come find me.")
+	p.frozen = false
+	ui.set_objective("Look around. WASD to move, mouse to look.")
+	door_open = false
+	var start := p.global_position
+	while p.global_position.distance_to(start) < 3.5:
+		await get_tree().process_frame
+	ui.set_objective("Change your fit at the wardrobe")
+	await _hub_loop("wardrobe")
+	ui.set_objective("Go talk to Ryder")
+	await _hub_loop("ryder")
+
+	# Ryder hands over the blaster
+	p.frozen = true
+	await ui.say_lines([
+		["RYDER", "Morning. Nice fit. Now listen, because this part matters."],
+		["RYDER", "Grub Grabbers work these woods. They cage Grubs and sell them off like scrap."],
+		["RYDER", "That's why you've got this. A Grub Shooter. Hold it right and your Grub does the rest."],
+		["RYDER", "Meet Guppy. Obsidian Grit Grub. Small, stubborn, and he already likes you."],
+	])
+	p.armed = true
+	p.viewmodel.visible = true
+	main.hud.visible = true
+	main.hud.banner("GUPPY JOINS YOU", "Click to launch him. Right click to power up.", "power", 3.2)
+	main.sfx.guppy("happy", true, 0.0)
+	p.guppy_react("happy")
+	await _wait(1.6)
+	await ui.say_lines([
+		["RYDER", "Click to launch him. He'll come back on his own. Land hits to fill your power meter, then right click for a big one."],
+		["RYDER", "There's a Raider poking around the woods north of here. Go chase him off, then bring back whatever he drops."],
+	])
+	p.frozen = false
+	door_open = true
+	ui.set_objective("Head outside through the door")
+	await _hub_loop("door")
+
+	# Outside
+	await _go_outside()
+	main.hud.banner("RYDER'S WOODS", "Something's moving up north", "zone", 3.0)
+	main.hud.set_hint("Follow the trail north and find the Raider")
+	ui.set_objective("Find and defeat the Raider")
+	var r: Raider = main.raider
+	if r.alive:
+		await r.defeated
+	await _wait(2.6)
+	_spawn_loot(r.global_position)
+	ui.set_objective("Pick up the loot  (0/%d)" % LOOT.size())
+	await _woods_loop()
+
+	# Back home with loot
+	ui.set_objective("Put the loot in the chest")
+	await ui.say_lines([
+		["RYDER", "You're in one piece. Good. What did he drop?"],
+		["RYDER", "Dump it in the chest by the Grub station. Anything we pull off Grabbers goes in there."],
+	])
+	main.player.frozen = false
+	await _hub_loop("chest")
+	main.player.frozen = true
+	await ui.say_lines([
+		["RYDER", "Not bad for a first run. Guppy looks proud of himself."],
+		["RYDER", "This is home. Change your look, rest up, and stash what you find. Grabbers don't quit, so we don't either."],
+	])
+	done = true
+	save()
+	main.hud.banner("TUTORIAL COMPLETE", "Home is yours. The woods are waiting.", "victory", 3.6)
+	main.player.frozen = false
+	ui.set_objective("")
+	main.hud.set_hint("Explore, stash loot, change your fit. Head out when you're ready.")
+	await _hub_loop("")
+
+
+# ------------------------------------------------------------------ hub loop
+
+## Runs the interaction loop until the player uses `target`. An empty
+## target means "forever".
+func _hub_loop(target: String) -> void:
+	while true:
+		var id: String = await interacted
+		if target != "" and id == target:
+			# Ryder and the door are handled by the tutorial itself
+			if id != "ryder" and id != "door":
+				await _act(id)
+			return
+		await _act(id)
+
+
+## What happens when you press E on something.
+func _act(id: String) -> void:
+	var p: Player = main.player
+	_busy = true
+	p.frozen = true
+	match id:
+		"wardrobe":
+			wardrobe.open(outfit)
+			var o: String = await wardrobe.closed
+			outfit = o
+			save()
+			if main.pc_mode:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		"bed":
+			await ui.fade_to(1.0, 0.6)
+			p.health = 100.0
+			main.hud.health = 1.0
+			await _wait(0.5)
+			await ui.fade_to(0.0, 0.8)
+		"station":
+			await ui.say_lines([
+				["YOU", "Guppy's tank. He's already asleep on the warm rock."],
+				["RYDER", "More Grubs will bunk there as you collect them. Give it time."],
+			])
+		"ryder":
+			if inside and carried.size() > 0:
+				await ui.say("RYDER", "Dump the loot in the chest, kid. Over by the Grub station.")
+			else:
+				var chats := [
+					"Stay sharp out there. Raiders get bolder every week.",
+					"If a Grub trusts you, it'll fight for you. Don't waste that.",
+					"Stew's on. Don't let it go cold.",
+				]
+				await ui.say("RYDER", chats[randi() % chats.size()])
+		"chest":
+			if carried.size() == 0:
+				var n := 0
+				for k in stash:
+					n += int(stash[k])
+				await ui.say("YOU", "Stash holds %d item%s." % [n, "" if n == 1 else "s"])
+			else:
+				for k in carried:
+					stash[k] = int(stash.get(k, 0)) + int(carried[k])
+				carried.clear()
+				home.show_loot_glow(true)
+				save()
+				main.hud.banner("LOOT STASHED", "", "zone", 2.0)
+				await _wait(1.0)
+		"door":
+			if inside:
+				if door_open:
+					await _go_outside()
+				else:
+					await ui.say("YOU", "Not yet. Ryder wants a word first.")
+		"cabin_door":
+			await _go_inside()
+	p.frozen = false
+	_busy = false
+
+
+func _go_outside() -> void:
+	await ui.fade_to(1.0, 0.4)
+	_to_woods()
+	await ui.fade_to(0.0, 0.5)
+
+
+func _go_inside() -> void:
+	await ui.fade_to(1.0, 0.4)
+	_to_home(home.door_pos + Vector3(0, 0, 1.4), PI)
+	await ui.fade_to(0.0, 0.5)
+
+
+func _woods_loop() -> void:
+	# Pick up loot until the player is ready, then go inside via the cabin door.
+	while true:
+		var id: String = await interacted
+		if id.begins_with("loot_"):
+			_pickup(id.trim_prefix("loot_"))
+			var n := 0
+			for k in carried:
+				n += int(carried[k])
+			ui.set_objective("Pick up the loot  (%d/%d)" % [n, LOOT.size()] if n < LOOT.size() else "Take the loot home")
+		elif id == "cabin_door":
+			await _act(id)
+			return
+
+
+func _spawn_loot(at: Vector3) -> void:
+	for i in LOOT.size():
+		var d: Dictionary = LOOT[i]
+		var c: Color = d.color
+		var node := Node3D.new()
+		var a := TAU * float(i) / LOOT.size() + 0.6
+		node.position = at + Vector3(cos(a) * 1.6, 0.0, sin(a) * 1.6)
+		node.position.y = main.world.height_at(node.position.x, node.position.z) + 0.7
+		Mat.mesh(node, Mat.sphere(0.2, 10, 6), Mat.glow(c * 0.6, c, 3.0))
+		var l := OmniLight3D.new()
+		l.light_color = c
+		l.light_energy = 1.6
+		l.omni_range = 5.0
+		node.add_child(l)
+		main.add_child(node)
+		_loot_nodes[d.id] = node
+	main.sfx.play("victory", -8.0, 0.0)
+
+
+func _pickup(item_id: String) -> void:
+	if not _loot_nodes.has(item_id):
+		return
+	(_loot_nodes[item_id] as Node3D).queue_free()
+	_loot_nodes.erase(item_id)
+	carried[item_id] = 1
+	var nm := item_id
+	for d: Dictionary in LOOT:
+		if d.id == item_id:
+			nm = d.name
+	main.hud.banner(nm.to_upper(), "Picked up", "zone", 1.6)
+
+
+# ------------------------------------------------------------------ places
+
+func _to_home(local: Vector3, yaw: float) -> void:
+	var p: Player = main.player
+	inside = true
+	p.global_position = HOME_OFF + local + Vector3(0, 0.1, 0)
+	p.velocity = Vector3.ZERO
+	p.yaw = yaw
+	p.pitch = 0.0
+	p.rotation.y = yaw
+	p.head.rotation.x = 0.0
+
+
+func _to_woods() -> void:
+	var p: Player = main.player
+	inside = false
+	p.global_position = main.world.ground_point(1.0, -2.2) + Vector3(0, 0.1, 0)
+	p.velocity = Vector3.ZERO
+	p.yaw = 0.0
+	p.pitch = 0.0
+	p.rotation.y = 0.0
+	p.head.rotation.x = 0.0
+
+
+# ------------------------------------------------------------------ interaction
+
+func _interactables() -> Array:
+	var list: Array = []
+	if inside:
+		var h := HOME_OFF
+		list.append({"id": "wardrobe", "pos": h + home.wardrobe_pos, "r": 1.9, "label": "E   Change outfit"})
+		list.append({"id": "bed", "pos": h + home.bed_pos, "r": 2.2, "label": "E   Rest"})
+		list.append({"id": "chest", "pos": h + home.chest_pos, "r": 1.9,
+				"label": "E   Stash loot" if carried.size() > 0 else "E   Open stash"})
+		list.append({"id": "station", "pos": h + home.station_pos, "r": 1.9, "label": "E   Visit Guppy"})
+		list.append({"id": "ryder", "pos": h + home.ryder_pos, "r": 1.9, "label": "E   Talk to Ryder"})
+		list.append({"id": "door", "pos": h + home.door_pos, "r": 1.7, "label": "E   Go outside"})
+	else:
+		list.append({"id": "cabin_door", "pos": main.world.ground_point(1.0, -0.9), "r": 2.2, "label": "E   Go inside"})
+		for k in _loot_nodes:
+			list.append({"id": "loot_" + k, "pos": (_loot_nodes[k] as Node3D).global_position, "r": 2.6, "label": "E   Pick up"})
+	return list
+
+
+func _process(dt: float) -> void:
+	_t += dt
+	if _cutscene:
+		cut_cam.look_at(_look)
+		cut_cam.position.y += sin(_t * 0.8) * 0.0006
+	var p: Player = main.player
+	if _busy or _cutscene or ui.dialogue_open() or wardrobe.visible or not p.alive:
+		ui.show_prompt("")
+		_prompt_id = ""
+		return
+	var best := ""
+	var best_d := 1e9
+	var label := ""
+	for it: Dictionary in _interactables():
+		var d: float = p.global_position.distance_to(it.pos)
+		if d < float(it.r) and d < best_d:
+			best_d = d
+			best = it.id
+			label = it.label
+	_prompt_id = best
+	ui.show_prompt(label)
+
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode == KEY_TAB and ui.skippable:
+			ui.skipping = true
+		elif e.keycode == KEY_E and _prompt_id != "" and not _busy:
+			var id := _prompt_id
+			_prompt_id = ""
+			interacted.emit(id)
+
+
+# ------------------------------------------------------------------ helpers
+
+func _wait(t: float) -> void:
+	if ui.skipping:
+		return
+	await get_tree().create_timer(t).timeout
+
+
+func _tw(tw: Tween) -> void:
+	while tw.is_running() and not ui.skipping:
+		await get_tree().process_frame
+	if ui.skipping:
+		tw.kill()

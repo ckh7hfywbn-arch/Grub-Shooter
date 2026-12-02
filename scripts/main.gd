@@ -11,6 +11,7 @@ var hud: Hud
 var touch: TouchControls
 var sfx: Sfx
 var pause_menu: PauseMenu
+var story: Story
 var pc_mode := false
 var _won := false
 var _slow_until := 0
@@ -20,7 +21,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var testing := false
 	for a in args:
-		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest="):
+		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest="):
 			testing = true
 	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
 	pc_mode = OS.has_feature("pc") and not ("--touch" in args)
@@ -69,14 +70,28 @@ func _ready() -> void:
 	if pc_mode and not testing:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
-	hud.banner("RYDER'S WOODS", "Home turf", "zone", 3.0)
-	if pc_mode:
-		hud.set_hint("WASD moves  /  mouse looks  /  click launches Guppy  /  Esc for menu")
+	var story_on := not testing or "--story" in args
+	for a in args:
+		if a.begins_with("--storytest="):
+			story_on = true
+	if "--nostory" in args:
+		story_on = false
+	if story_on:
+		story = Story.new()
+		add_child(story)
+		story.setup(self)
+		if "--freshstory" in args:
+			story.done = false
+		story.run("--hub" in args)
 	else:
-		hud.set_hint("Left side moves  /  right side looks  /  FIRE launches Guppy")
-	get_tree().create_timer(6.0).timeout.connect(func():
-		if raider.state == "idle":
-			hud.set_hint("Something's moving out in the woods. Go see."))
+		hud.banner("RYDER'S WOODS", "Home turf", "zone", 3.0)
+		if pc_mode:
+			hud.set_hint("WASD moves  /  mouse looks  /  click launches Guppy  /  Esc for menu")
+		else:
+			hud.set_hint("Left side moves  /  right side looks  /  FIRE launches Guppy")
+		get_tree().create_timer(6.0).timeout.connect(func():
+			if raider.state == "idle":
+				hud.set_hint("Something's moving out in the woods. Go see."))
 
 	for a in args:
 		if a.begins_with("--shots="):
@@ -85,6 +100,8 @@ func _ready() -> void:
 			_run_uitest()
 		elif a.begins_with("--pctest="):
 			_run_pctest(a.trim_prefix("--pctest="))
+		elif a.begins_with("--storytest="):
+			_run_storytest(a.trim_prefix("--storytest="))
 
 
 func respawn_player() -> void:
@@ -504,3 +521,79 @@ func _any_sun_shadow() -> bool:
 		if (n as DirectionalLight3D).shadow_enabled:
 			return true
 	return false
+
+
+## Drives the whole story with auto-advanced dialogue and saves screenshots.
+func _run_storytest(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	story.done = false
+	story.ui.auto_advance = true
+	var n := 0
+	# Frames during the opening, one every 2.2s
+	while story.ui._obj_text.text == "":
+		await _wait(2.2)
+		await _snap(dir, "a%02d_intro" % n)
+		n += 1
+		if n > 40:
+			print("TEST FAIL intro never ended")
+			get_tree().quit(1)
+			return
+	print("intro done after ", n, " frames")
+	await _until_obj("Look around")
+	await _snap(dir, "b01_wake")
+	player.global_position += Vector3(4, 0, 0)
+	await _until_obj("wardrobe")
+	await _snap(dir, "b02_home")
+	story.interacted.emit("wardrobe")
+	await _wait(0.8)
+	await _snap(dir, "b03_wardrobe")
+	story.wardrobe._step(1)
+	await _wait(0.4)
+	await _snap(dir, "b04_wardrobe2")
+	story.wardrobe.close()
+	await _until_obj("talk to Ryder")
+	_place(Story.HOME_OFF + Vector3(3.6, 0.1, 3.2), -20, 0)
+	await _wait(0.4)
+	await _snap(dir, "b05_ryder")
+	story.interacted.emit("ryder")
+	await _until_obj("outside")
+	await _snap(dir, "b06_armed")
+	_place(Story.HOME_OFF + Vector3(0.3, 0.1, 0.0), 90, 0)
+	await _wait(0.3)
+	await _snap(dir, "b07_main_room")
+	_place(Story.HOME_OFF + Vector3(5.0, 0.1, 2.0), 90, 0)
+	await _wait(0.3)
+	await _snap(dir, "b08_station")
+	story.interacted.emit("door")
+	await _until_obj("Raider")
+	await _wait(0.8)
+	await _snap(dir, "c01_woods")
+	raider.take_damage(500)
+	await _until_obj("Pick up the loot")
+	await _snap(dir, "c02_loot")
+	for k in ["scrap", "shard", "lock"]:
+		story.interacted.emit("loot_" + k)
+		await _wait(0.2)
+	await _wait(0.5)
+	story.interacted.emit("cabin_door")
+	await _until_obj("Put the loot")
+	await _wait(0.6)
+	await _snap(dir, "d01_back_home")
+	story.interacted.emit("chest")
+	while not story.done:
+		await _wait(0.3)
+	await _wait(0.8)
+	await _snap(dir, "d02_done")
+	print("STORY OK stash=", story.stash, " outfit=", story.outfit)
+	get_tree().quit()
+
+
+func _until_obj(sub: String) -> void:
+	var t := 0.0
+	while not story.ui._obj_text.text.contains(sub):
+		await _wait(0.2)
+		t += 0.2
+		if t > 60.0:
+			print("TEST FAIL waiting for objective: ", sub)
+			get_tree().quit(1)
+			return

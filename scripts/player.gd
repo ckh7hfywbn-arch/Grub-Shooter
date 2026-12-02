@@ -20,6 +20,8 @@ var alive := true
 var yaw := 0.0
 var pitch := 0.0
 var pc_mode := false
+var frozen := false   # cutscenes, menus and dialogue
+var armed := true     # false until Ryder hands over the blaster
 var sens_mult := 1.0
 
 var head: Node3D
@@ -119,6 +121,16 @@ func _build_viewmodel() -> void:
 func _physics_process(dt: float) -> void:
 	_t += dt
 	if not alive:
+		return
+	if frozen:
+		_mouse = Vector2.ZERO
+		_mouse_fire = false
+		_mouse_power = false
+		velocity.x = 0.0
+		velocity.z = 0.0
+		if not is_on_floor():
+			velocity.y -= GRAVITY * dt
+		move_and_slide()
 		return
 	var look := Vector2.ZERO
 	if touch:
@@ -283,7 +295,7 @@ func _assist_info() -> Dictionary:
 
 
 func try_fire() -> void:
-	if not _guppy_ready or not alive:
+	if not _guppy_ready or not alive or not armed or frozen:
 		return
 	_guppy_ready = false
 	_cooldown = GUPPY_RETURN
@@ -297,7 +309,7 @@ func try_fire() -> void:
 
 
 func try_power() -> void:
-	if power < 100.0 or not _guppy_ready or not alive:
+	if power < 100.0 or not _guppy_ready or not alive or not armed or frozen:
 		return
 	power = 0.0
 	_guppy_ready = false
