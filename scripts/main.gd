@@ -844,6 +844,14 @@ func _run_tptest(dir: String) -> void:
 	key.call(KEY_SHIFT, false)
 	key.call(KEY_W, false)
 	await _wait(0.6)
+	player.pitch = 0.55
+	await _wait(0.4)
+	await _snap(dir, "t03b_tp_aim_up")
+	player.pitch = -0.5
+	await _wait(0.4)
+	await _snap(dir, "t03c_tp_aim_down")
+	player.pitch = -0.1
+	await _wait(0.3)
 	player.try_fire()
 	await _wait(0.05)
 	await _snap(dir, "t04_tp_shoot")

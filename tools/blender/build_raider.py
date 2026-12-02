@@ -15,8 +15,8 @@ from kit import box, ball, cyl, torus, tube, limb, joint, stripes
 OUT = sys.argv[1] if len(sys.argv) > 1 else "/tmp/raider.glb"
 
 # Palette (sRGB). 4th value = gloss.
-SUIT = (0.4, 0.44, 0.56)
-SUIT_DK = (0.27, 0.3, 0.4)
+SUIT = (0.44, 0.45, 0.49)
+SUIT_DK = (0.3, 0.3, 0.35)
 VEST = (0.96, 0.56, 0.12)
 HAZ = (0.1, 0.09, 0.12)
 RUST = (0.74, 0.4, 0.17, 0.4)
@@ -180,7 +180,32 @@ torus(0.055, 0.014, (0.1, 0.38, 1.76), METAL, P)
 cyl(0.008, 0.3, (-0.14, 0.32, 1.78), METAL, P)
 ball(0.02, (-0.14, 0.32, 1.93), GLOW, P, glow=True)
 
-rig = kit.skeleton("RaiderRig")
+# ---------------------------------------------------------------- proportions
+# Shorter legs: squash everything between the ankles and the hips, slide the
+# upper body down with it. Feet stay planted; the game rescales him to height.
+LEG_K = 0.85
+ANKLE, HIP = 0.1, 0.92
+
+
+def _squash_z(z):
+    if z <= ANKLE:
+        return z
+    if z <= HIP:
+        return ANKLE + (z - ANKLE) * LEG_K
+    return z - (HIP - ANKLE) * (1 - LEG_K)
+
+
+from mathutils import Vector as _V
+for _o in kit._parts:
+    _mw = _o.matrix_world.copy()
+    _inv = _mw.inverted()
+    for _v in _o.data.vertices:
+        _w = _mw @ _v.co
+        _w.z = _squash_z(_w.z)
+        _v.co = _inv @ _w
+_BONES = {n: (tuple(_V(h)[:2]) + (_squash_z(h[2]),), tuple(_V(t)[:2]) + (_squash_z(t[2]),), par)
+          for n, (h, t, par) in kit.HUMAN_BONES.items()}
+rig = kit.skeleton("RaiderRig", bones=_BONES)
 kit.bind(rig, "Body")
 
 # ---------------------------------------------------------------- animations

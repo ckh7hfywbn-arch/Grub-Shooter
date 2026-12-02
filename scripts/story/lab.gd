@@ -119,10 +119,7 @@ func build() -> void:
 		var r: Array = roster[i]
 		var g: Node3D
 		if i == 0:
-			# Guppy plays in the pen with the others
-			var gr := GuppyRig.make(self, 0.7, "idle", "ground")
-			gr.add_shadow()
-			g = gr
+			continue   # Guppy rides with you; the pen holds the other Grubs
 		else:
 			g = GrubModel.build(self, r[0], r[1], false, 1.6)
 			g.scale = Vector3.ONE * 0.9

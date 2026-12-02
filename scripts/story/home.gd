@@ -165,11 +165,7 @@ func build() -> void:
 	var glass := Mat.additive(Color(0.5, 0.35, 1.0, 0.14))
 	Mat.mesh(self, Mat.box(Vector3(1.4, 0.75, 1.0)), glass, station_pos + Vector3(0, 1.18, 0))
 	Mat.mesh(self, Mat.sphere(0.3, 8, 5), Mat.std(Color(0.12, 0.22, 0.2), 0.95), station_pos + Vector3(0.3, 0.9, 0.15), Vector3.ZERO, Vector3(1.3, 0.6, 1))
-	var guppy := GuppyRig.make(self, 0.9, "idle", "ground")
-	guppy.position = station_pos + Vector3(-0.15, 0.82, 0.0)
-	guppy.rotation.y = PI * 0.6
-	guppy.personality = true
-	guppy.add_shadow()
+	# (Guppy rides with you now, so his station stands empty while you're home)
 	var sl := OmniLight3D.new()
 	sl.light_color = Color(0.7, 0.35, 1.0)
 	sl.light_energy = 1.4

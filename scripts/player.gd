@@ -53,6 +53,9 @@ var _tp_chamber: GuppyRig
 var _tp_shoulder: GuppyRig
 var _tp_cam_off := Vector3.ZERO
 var _tp_fill: OmniLight3D
+var _body_sk: Skeleton3D
+var _aim_bones: Array[int] = []
+var _aim_bend := 0.0
 var _look := PlayerLook.defaults()
 const TP_OFFSET := Vector3(0.5, 0.12, 2.15)   # camera over the right shoulder
 const EYE_STAND := 1.62
@@ -793,6 +796,14 @@ func _build_body() -> void:
 	if body == null:
 		return
 	_body_ap = PlayerModel.anim_player(body)
+	# we step his animation ourselves, so the aim bend can go on top of it
+	if _body_ap:
+		_body_ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	var sks := body.find_children("*", "Skeleton3D", true, false)
+	if sks.size() > 0:
+		_body_sk = sks[0]
+		for bn in ["spine", "chest", "head"]:
+			_aim_bones.append(_body_sk.find_bone(bn))
 	_tp_shoulder = PlayerModel.shoulder_guppy(body)
 	if _tp_shoulder:
 		_tp_shoulder.personality = false
@@ -920,6 +931,8 @@ func _update_body(dt: float) -> void:
 			_tp_shoulder.want("alert" if _enemy_near() else "ride")
 	if _body_ap == null:
 		return
+	_body_ap.advance(dt)
+	_bend_to_aim(dt, weapon_up)
 	var hs := Vector2(velocity.x, velocity.z).length()
 	var grounded := is_on_floor()
 	if not grounded:
@@ -960,3 +973,20 @@ func _update_body(dt: float) -> void:
 		_body_ap.play(anim, 0.18)
 		_body_anim = anim
 	_body_ap.speed_scale = clampf(spd, -2.0, 2.0) if absf(spd) > 0.05 else 1.0
+
+
+
+## His spine, chest and head bend toward where you look, so the blaster
+## follows your aim up and down in third person.
+func _bend_to_aim(dt: float, weapon_up: bool) -> void:
+	if _body_sk == null or _aim_bones.size() < 3:
+		return
+	var want := pitch * (1.0 if weapon_up else 0.45)
+	_aim_bend = lerpf(_aim_bend, want, minf(dt * 14.0, 1.0))
+	var shares := [0.3, 0.45, 0.25]
+	for k in 3:
+		var bi: int = _aim_bones[k]
+		if bi < 0:
+			continue
+		var q := _body_sk.get_bone_pose_rotation(bi) * Quaternion(Vector3.RIGHT, -_aim_bend * shares[k])
+		_body_sk.set_bone_pose_rotation(bi, q)
