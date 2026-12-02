@@ -296,7 +296,8 @@ func letterbox(on: bool) -> void:
 
 
 func set_objective(text: String) -> void:
-	if text != "" and text != _obj_text.text:
+	# Only flash when the goal itself changes, not when a timer or distance ticks
+	if text != "" and text.split("  ·")[0] != _obj_text.text.split("  ·")[0]:
 		_obj_flash = 1.0
 		MenuScreen.tick()
 	_obj_box.visible = text != ""

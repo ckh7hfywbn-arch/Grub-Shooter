@@ -13,9 +13,7 @@ var bench_pos := Vector3(-2.6, 0, -4.4)
 var train_pos := Vector3(0.6, 0, 2.6)
 var ryder_pos := Vector3(-3.4, 0, 0.6)
 var ryder: Node3D
-var discs: Array[TrainTarget] = []
-var boulder: TrainTarget
-var coach_pos := Vector3(1.6, 0, 5.4)
+var computer_pos := Vector3(-5.6, 0, -6.1)
 var _static: StaticBody3D
 var _grubs: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
@@ -186,23 +184,27 @@ func build() -> void:
 		ol.position = lp - Vector3(0, 0.4, 0)
 		add_child(ol)
 
-	# Practice targets for Guppy's training: they rise out of the floor
-	var spots := [Vector3(6.2, 0, 1.2), Vector3(7.8, 0, 2.6), Vector3(6.6, 0, 4.2), Vector3(8.4, 0, 5.4), Vector3(5.4, 0, 6.0), Vector3(8.6, 0, 0.6)]
-	for sp: Vector3 in spots:
-		var t := TrainTarget.make(self, "disc", sp)
-		t.rotation.y = PI * 0.5
-		discs.append(t)
-	boulder = TrainTarget.make(self, "boulder", Vector3(7.4, 0, 3.4))
-	boulder.visible = false
-	var bl2 := OmniLight3D.new()
-	bl2.light_color = Color(0.8, 0.6, 1.0)
-	bl2.light_energy = 1.4
-	bl2.omni_range = 4.5
-	bl2.position = Vector3(6.0, 2.4, 3.4)
-	add_child(bl2)
-	# A painted lane on the floor from the ring to the targets
-	for i in 6:
-		Mat.mesh(self, Mat.box(Vector3(0.6, 0.02, 0.12)), Mat.glow(Color(0.4, 0.25, 0.08), Color(1.0, 0.6, 0.15), 0.8), train_pos + Vector3(2.6 + i * 0.9, 0.02, 0.4))
+	# Ryder's computer: a scrap-built terminal against the north wall
+	var c := computer_pos
+	var desk := Mat.wood_free(Color(0.26, 0.18, 0.14))
+	Mat.mesh(self, Mat.box(Vector3(2.0, 0.08, 0.9)), desk, c + Vector3(0, 0.9, 0))
+	for lx: float in [-0.9, 0.9]:
+		Mat.mesh(self, Mat.box(Vector3(0.08, 0.9, 0.8)), desk, c + Vector3(lx, 0.45, 0))
+	_col(c + Vector3(0, 0.5, 0), Vector3(2.0, 1.0, 0.9))
+	var case_m := Mat.std(Color(0.2, 0.22, 0.27), 0.4, 0.8)
+	Mat.mesh(self, Mat.box(Vector3(1.2, 0.8, 0.16)), case_m, c + Vector3(0, 1.45, -0.28), Vector3(-8, 0, 0))
+	Mat.mesh(self, Mat.box(Vector3(1.04, 0.64, 0.02)), Mat.glow(Color(0.05, 0.3, 0.3), Color(0.25, 1.0, 0.9), 1.4), c + Vector3(0, 1.45, -0.19), Vector3(-8, 0, 0))
+	for sx: float in [-0.95, 0.95]:
+		Mat.mesh(self, Mat.box(Vector3(0.4, 0.5, 0.12)), case_m, c + Vector3(sx, 1.3, -0.3), Vector3(-5, -sx * 20.0, 0))
+		Mat.mesh(self, Mat.box(Vector3(0.32, 0.4, 0.02)), Mat.glow(Color(0.3, 0.2, 0.05), Color(1.0, 0.65, 0.2), 1.0), c + Vector3(sx, 1.3, -0.23), Vector3(-5, -sx * 20.0, 0))
+	Mat.mesh(self, Mat.box(Vector3(0.8, 0.04, 0.28)), Mat.std(Color(0.12, 0.12, 0.15), 0.6), c + Vector3(0, 0.96, 0.15))
+	Mat.mesh(self, Mat.cyl(0.03, 0.03, 1.2, 6), case_m, c + Vector3(0.75, 1.9, -0.32), Vector3(0, 0, 20))
+	var cl := OmniLight3D.new()
+	cl.light_color = Color(0.3, 1.0, 0.9)
+	cl.light_energy = 1.6
+	cl.omni_range = 4.0
+	cl.position = c + Vector3(0, 1.6, 0.6)
+	add_child(cl)
 
 	# Ryder (for the tour)
 	ryder = RyderArt.build(self)

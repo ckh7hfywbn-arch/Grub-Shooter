@@ -289,6 +289,21 @@ func _die() -> void:
 	defeated.emit()
 
 
+## Out of play: hidden far away until a mission needs him.
+func park() -> void:
+	reset_to(Vector3(0, -400, 0))
+	alive = false
+	visible = false
+	set_physics_process(false)
+
+
+## Back in play at a mission spot.
+func activate(pos: Vector3) -> void:
+	visible = true
+	set_physics_process(true)
+	reset_to(pos)
+
+
 func reset_to(pos: Vector3) -> void:
 	global_position = pos
 	health = max_health

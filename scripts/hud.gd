@@ -16,6 +16,7 @@ var player: Player
 var health := 1.0
 var power := 0.0
 var power_charge := 0.0   # Obsidian Burst wind-up, 0..1
+var _unlock := 0.0
 var enemy := -1.0
 var enemy_name := "GRUB GRABBER RAIDER"
 
@@ -118,6 +119,13 @@ func power_ready() -> void:
 	_ready_callout = 2.4
 
 
+## The power move just unlocked: the reactor lights up with a starburst.
+func unlock_flash() -> void:
+	_unlock = 2.6
+	if main and main.touch:
+		main.touch.flash_power()
+
+
 func power_burst() -> void:
 	_burst = 1.0
 	_ready_callout = 0.0
@@ -137,6 +145,7 @@ func _process(dt: float) -> void:
 	_t += dt
 	_hurt = maxf(_hurt - dt * 1.6, 0.0)
 	_burst = maxf(_burst - dt * 1.4, 0.0)
+	_unlock = maxf(_unlock - dt, 0.0)
 	_ready_callout = maxf(_ready_callout - dt, 0.0)
 	_enemy_hit = maxf(_enemy_hit - dt * 3.0, 0.0)
 	_hitmark = maxf(_hitmark - dt * 4.0, 0.0)
@@ -542,6 +551,16 @@ func _draw_rig(r: Rect2) -> void:
 			draw_colored_polygon(cp, Color(1, 1, 1, 0.45))
 	K.bolt(self, Vector2(plate_r.end.x - 8, plate_r.end.y - 8), 2.4)
 
+	if _unlock > 0.0:
+		var ua := clampf(_unlock / 0.6, 0.0, 1.0)
+		var uc := plate_r.get_center()
+		for i in 16:
+			var ang := TAU * i / 16.0 + _t * 0.8
+			var d1 := Vector2.from_angle(ang)
+			var d2 := Vector2.from_angle(ang + 0.1)
+			draw_colored_polygon(PackedVector2Array([uc, uc + d1 * 260.0, uc + d2 * 260.0]), Color(K.VIOLET_HOT, 0.12 * ua))
+		draw_colored_polygon(K.grow(pp, 14.0 * ua), Color(K.VIOLET_HOT, 0.35 * ua))
+		K.text(self, K.display(), Vector2(uc.x, plate_r.position.y - 72), "POWER MOVE UNLOCKED", 30, K.WHITE, HORIZONTAL_ALIGNMENT_CENTER, -1, ua)
 	_draw_chamber(_chamber_center())
 	_draw_capsules(Vector2(r.position.x - 30, r.position.y + 30))
 

@@ -5,6 +5,7 @@ extends Node
 ## After that the cabin is a hub you can come back to any time.
 
 signal interacted(id: String)
+signal acted(id: String)
 
 const HOME_OFF := Vector3(2000, 0, 0)
 const INTRO_OFF := Vector3(1000, 0, 0)
@@ -27,8 +28,12 @@ var wardrobe: Wardrobe
 var cut_cam: Camera3D
 var outfit := "default"
 var done := false
-var burst_unlocked := false
-var _train_start := 0
+var grubs: Dictionary = GrubData.fresh()
+var arsenal_unlocked := false
+var missions: Missions
+var computer: LabComputer
+var mission_list_saved: Array = []
+signal mission_wrapped(result: Dictionary)
 var carried: Dictionary = {}
 var stash: Dictionary = {}
 var inside := false
@@ -40,6 +45,8 @@ var _cutscene := false
 var _busy := false
 var _prompt_id := ""
 var _loot_nodes: Dictionary = {}
+var _loot_seq := 0
+var _raw_target := ""
 var _t := 0.0
 
 
@@ -65,6 +72,22 @@ func setup(m: Node) -> void:
 	lab.position = LAB_OFF
 	main.add_child(lab)
 	lab.build()
+	missions = Missions.new()
+	add_child(missions)
+	missions.setup(self)
+	if mission_list_saved.size() == 3:
+		missions.list = mission_list_saved
+	else:
+		missions.generate(true)
+	missions.finished.connect(_on_mission_finished)
+	computer = LabComputer.new()
+	computer.story = self
+	add_child(computer)
+	main.raider.park()
+	interacted.connect(_dispatch)
+	main.raider.defeated.connect(func():
+		var at: Vector3 = main.raider.global_position
+		get_tree().create_timer(2.0).timeout.connect(func(): _spawn_loot(at)))
 
 
 # ------------------------------------------------------------------ save
@@ -76,7 +99,17 @@ func load_save() -> void:
 	var d: Variant = JSON.parse_string(f.get_as_text())
 	if d is Dictionary:
 		done = bool(d.get("done", false))
-		burst_unlocked = bool(d.get("burst", false))
+		arsenal_unlocked = bool(d.get("arsenal", false))
+		var gs: Variant = d.get("grubs", null)
+		if gs is Dictionary and (gs as Dictionary).has("guppy"):
+			var base := GrubData.fresh()
+			for k in base.guppy:
+				if not (gs.guppy as Dictionary).has(k):
+					gs.guppy[k] = base.guppy[k]
+			grubs = gs
+		var ml: Variant = d.get("missions", [])
+		if ml is Array:
+			mission_list_saved = ml
 		outfit = str(d.get("outfit", "default"))
 		var st: Variant = d.get("stash", {})
 		if st is Dictionary:
@@ -86,7 +119,8 @@ func load_save() -> void:
 func save() -> void:
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"done": done, "burst": burst_unlocked, "outfit": outfit, "stash": stash}))
+		f.store_string(JSON.stringify({"done": done, "arsenal": arsenal_unlocked, "grubs": grubs,
+				"missions": missions.list if missions else [], "outfit": outfit, "stash": stash}))
 
 
 # ------------------------------------------------------------------ flow
@@ -96,7 +130,7 @@ func run(skip_to_hub: bool = false) -> void:
 	var p: Player = main.player
 	p.armed = false
 	p.frozen = true
-	p.burst_unlocked = burst_unlocked
+	p.apply_grub(grubs.guppy)
 	p.power = 0.0
 	main.hud.power = 0.0
 	p.viewmodel.visible = done or skip_to_hub
@@ -115,8 +149,9 @@ func _enter_home_free() -> void:
 	_to_home(home.bed_pos + Vector3(1.9, 0, 0), PI * 0.5)
 	main.player.cam.make_current()
 	ui.set_objective("")
-	if not burst_unlocked:
-		_coach_ready()
+	if not GrubData.burst_unlocked(grubs.guppy):
+		ui.set_objective("Check the lab computer for training missions")
+	arsenal_unlocked = true
 	await ui.fade_to(0.0, 0.6)
 	main.player.frozen = false
 	await _hub_loop("")
@@ -254,171 +289,177 @@ func _wake_and_tutorial() -> void:
 		["RYDER", "Now come downstairs. There's something else you need to see."],
 	])
 	await _lab_tour()
+
+	# The lab computer: Ryder's training jobs
+	await ui.say_lines([
+		["RYDER", "One more thing down here. That computer is how you and Guppy train."],
+		["RYDER", "I post jobs on it. Every one you two finish grows your Grub Bond. The stronger the bond, the more he'll show you."],
+		["RYDER", "First job's already up. A Raider poking around the north woods. Go take it."],
+	])
 	p.frozen = false
 	door_open = true
+	ui.set_objective("Use the lab computer")
+	missions.generate(true)
+	computer.tutorial_lock = true
+	while true:
+		await _hub_loop("computer")
+		if missions.is_active():
+			break
+	computer.tutorial_lock = false
 	ui.set_objective("Go upstairs, then head outside")
-	await _hub_loop("door")
 
-	# Outside
-	await _go_outside()
-	main.hud.banner("RYDER'S WOODS", "Something's moving up north", "zone", 3.0)
-	main.hud.set_hint("Follow the trail north and find the Raider")
-	ui.set_objective("Find and defeat the Raider")
-	var r: Raider = main.raider
-	if r.alive:
-		await r.defeated
-	await _wait(2.6)
-	_spawn_loot(r.global_position)
-	ui.set_objective("Pick up the loot  (0/%d)" % LOOT.size())
-	await _woods_loop()
-
-	# Back home with loot
-	ui.set_objective("Put the loot in the chest")
-	await ui.say_lines([
-		["RYDER", "You're in one piece. Good. What did he drop?"],
-		["RYDER", "Dump it in the chest by the Grub station. Anything we pull off Grabbers goes in there."],
-	])
-	main.player.frozen = false
-	await _hub_loop("chest")
+	# Out to the mission. It ends with the results card (and Guppy's unlock).
+	var res: Dictionary = await mission_wrapped
+	ui.set_objective("Grab the loot and bring it home")
+	while true:
+		await _hub_loop("chest")
+		if carried.is_empty() and not stash.is_empty():
+			break
 	main.player.frozen = true
 	await ui.say_lines([
-		["RYDER", "Not bad for a first run. Guppy looks proud of himself."],
-		["RYDER", "He's been holding something back, though. Every Obsidian Grit Grub has a second form."],
-		["RYDER", "Meet me at the training ring downstairs. Time he showed you."],
+		["RYDER", "You're in one piece, and so's Guppy. Good."],
+		["RYDER", "I saw that flash from here. He's never trusted anyone like he trusts you."],
+		["RYDER", "The computer's got a new tab now. Grub Arsenal. Go take a look at your partner."],
 	])
+	arsenal_unlocked = true
+	save()
+	main.player.frozen = false
+	ui.set_objective("Open the Grub Arsenal on the lab computer")
+	await _hub_loop("computer")
 	done = true
 	save()
-	_coach_ready()
-	main.player.frozen = false
-	await _hub_loop("train")
-
-	var secs := (Time.get_ticks_msec() - start_ms) / 1000
-	var acc := "--" if main.shots_fired == 0 else "%d%%" % roundi(100.0 * main.shots_hit / main.shots_fired)
+	main.hud.banner("TUTORIAL COMPLETE", "Home is yours. The woods are waiting.", "victory", 3.4)
 	ui.set_objective("")
-	await main.show_results("TUTORIAL COMPLETE", "Home is yours. The woods are waiting.", [
-		["TIME", "%d:%02d" % [secs / 60, secs % 60]],
-		["RAIDER", "DEFEATED"],
-		["LOOT STASHED", "%d / %d" % [LOOT.size(), LOOT.size()]],
-		["GUPPY ACCURACY", acc],
-		["OBSIDIAN BURST", "UNLOCKED"],
-	])
-	main.player.frozen = false
-	ui.set_objective("")
-	main.hud.set_hint("Explore, stash loot, change your fit. Head out when you're ready.")
+	main.hud.set_hint("Take missions from the lab computer. Stash loot, change your fit, explore.")
 	await _hub_loop("")
 
 
-# ------------------------------------------------------------------ Guppy's training
+# ------------------------------------------------------------------ missions
 
-## Ryder waits at the training ring until Guppy has learned the Burst.
-func _coach_ready() -> void:
-	ui.set_objective("Meet Ryder at the training ring (downstairs)")
-	lab.ryder.visible = true
-	lab.ryder.position = lab.coach_pos
-	lab.ryder.rotation.y = PI * 0.75
-
-
-func _training() -> void:
+func _on_mission_finished(r: Dictionary) -> void:
 	var p: Player = main.player
-	_train_start = Time.get_ticks_msec()
-	await ui.fade_to(1.0, 0.4)
-	_to_lab(lab.train_pos + Vector3(0, 0, 0.6), -PI * 0.5)
-	p.set_drawn(true)
-	p.power = 0.0
-	main.hud.power = 0.0
-	_cutscene = true
-	ui.letterbox(true)
-	var L := LAB_OFF
-	_shot(L + Vector3(-1.4, 1.9, 6.2), L + Vector3(4.5, 1.0, 2.6))
-	cut_cam.make_current()
-	await ui.fade_to(0.0, 0.5)
-	await ui.say_lines([
-		["RYDER", "Every solid hit Guppy lands charges him up. Fill him all the way and he can turn into living glass."],
-		["RYDER", "Obsidian form. Only lasts a second, but it hits like a rockslide."],
-		["RYDER", "First, the charge. Targets are coming up. Knock every one of them down."],
-	])
-	ui.letterbox(false)
-	_cutscene = false
-	p.cam.make_current()
-	# Step 1: land hits to fill the meter for the first time
-	p.burst_unlocked = true
-	p.burst_hold = true
-	var down := 0
-	var total := lab.discs.size()
-	ui.set_objective("Knock down the targets  (0/%d)" % total)
-	main.hud.set_hint("Click to launch Guppy at the targets")
-	p.frozen = false
-	_busy = true
-	for i in total:
-		get_tree().create_timer(0.15 * i).timeout.connect(lab.discs[i].pop_up)
-	while down < total:
-		await _any_disc_hit()
-		down += 1
-		ui.set_objective("Knock down the targets  (%d/%d)" % [down, total])
-		main.sfx.play("ui_tick", -4.0)
-	main.hud.set_hint("")
-	# Make sure he's full even if a shot or two missed
-	await _wait(0.6)
-	if p.power < 100.0:
-		p.power = 99.0
-		p.add_power(5.0)
-	p.frozen = true
-	await ui.say_lines([
-		["GUPPY", "Rrrrk!"],
-		["RYDER", "Feel him buzzing? That's a full charge."],
-		["RYDER", "Right click and keep steady. Let him change. Then send him into that rock."],
-	])
-	# Step 2: the Burst
-	lab.boulder.visible = true
-	lab.boulder.pop_up()
-	p.burst_hold = false
-	p.frozen = false
-	ui.set_objective("Break the boulder with an Obsidian Burst")
-	main.hud.set_hint("Right click to use the Obsidian Burst" if main.pc_mode else "Tap POWER to use the Obsidian Burst")
-	var broke_flag: Array = []   # lambdas capture by value, so use an array
-	lab.boulder.broken.connect(func(_t): broke_flag.append(true), CONNECT_ONE_SHOT)
-	var regive := 0.0
-	while broke_flag.is_empty():
-		await get_tree().process_frame
-		# Missed? Ryder tops him back up so you can try again
-		if p.power <= 0.0 and not p.charging() and p.guppy_ready:
-			regive += get_process_delta_time()
-			if regive > 1.2:
-				regive = 0.0
-				await ui.say("RYDER", "Missed it. Here, he's still got some fire. Again.")
-				p.power = 99.0
-				p.add_power(5.0)
-	main.hud.set_hint("")
-	await _wait(1.2)
-	p.frozen = true
-	burst_unlocked = true
+	var g: Dictionary = grubs.guppy
+	var b0 := float(g.bond)
+	var b1 := minf(b0 + float(r.bond), 100.0)
+	g.bond = b1
+	g.bp = int(g.bp) + int(r.bp)
+	g.missions = int(g.missions) + 1
+	g.stars = int(g.stars) + int(r.stars)
+	if missions.all_done():
+		missions.generate(false)
 	save()
-	main.hud.banner("OBSIDIAN BURST UNLOCKED", "Fill the meter in a fight, then let him loose", "power", 3.4)
-	main.sfx.guppy("cheer", true, 0.0)
-	p.guppy_react("cheer")
-	await _wait(1.6)
-	await ui.say_lines([
-		["RYDER", "Ha! That's my boy. That's YOUR boy, I mean."],
-		["RYDER", "Use it when it counts. A Raider won't stand up to that twice."],
-	])
-	_busy = false
-	p.frozen = false
+	var secs := int(r.time)
+	var stats := []
+	for i in 3:
+		stats.append([r.lines[i], "★" if (i == 0 or r.checks[i]) else "--"])
+	stats.append(["TIME", "%d:%02d" % [secs / 60, secs % 60]])
+	await _wait(0.6)
+	await main.show_results("MISSION COMPLETE", r.title, stats, {"stars": r.stars, "bond_from": b0, "bond_to": b1, "bp": r.bp})
+	if b0 < GrubData.BURST_BOND and b1 >= GrubData.BURST_BOND:
+		await _burst_unlock_scene()
+	p.apply_grub(g)
 	ui.set_objective("")
+	if done:
+		main.hud.set_hint("New missions are on the lab computer" if missions.list.all(func(m): return not m.done) else "")
+	mission_wrapped.emit(r)
 
 
-func _any_disc_hit() -> TrainTarget:
-	var got: Array = []
-	var cbs: Array[Callable] = []
-	for d in lab.discs:
-		var cb := func(t: TrainTarget): got.append(t)
-		d.hit_once.connect(cb, CONNECT_ONE_SHOT)
-		cbs.append(cb)
-	while got.is_empty():
-		await get_tree().process_frame
-	for i in lab.discs.size():
-		if lab.discs[i].hit_once.is_connected(cbs[i]):
-			lab.discs[i].hit_once.disconnect(cbs[i])
-	return got[0]
+## Guppy hits 50% Grub Bond: he leaps off the blaster, cracks into his
+## obsidian form mid-air, lets out a roar, and settles back in.
+## The power button lights up for the first time.
+func _burst_unlock_scene() -> void:
+	var p: Player = main.player
+	p.frozen = true
+	p.set_drawn(true)
+	ui.letterbox(true)
+	main.hud.set_hint("")
+	var cam := p.cam
+	var fwd := -cam.global_basis.z
+	fwd.y = 0
+	fwd = fwd.normalized()
+	var spot := p.global_position + fwd * 3.0
+	spot.y = p.global_position.y + 0.9
+	var gup := GuppyArt.build(main, false)
+	gup.scale = Vector3.ONE * 1.3
+	gup.global_position = p.muzzle.global_position
+	gup.look_at(cam.global_position, Vector3.UP)
+	gup.rotate_object_local(Vector3.UP, PI)
+	p.chamber_guppy.visible = false
+	# Hop out
+	var tw := create_tween()
+	tw.tween_property(gup, "global_position", spot + Vector3(0, 0.6, 0), 0.35).set_ease(Tween.EASE_OUT)
+	tw.tween_property(gup, "global_position", spot, 0.25).set_ease(Tween.EASE_IN)
+	await tw.finished
+	gup.look_at(Vector3(cam.global_position.x, gup.global_position.y, cam.global_position.z), Vector3.UP)
+	gup.rotate_object_local(Vector3.UP, PI)
+	main.sfx.guppy("happy", true, 0.0)
+	await _wait(0.4)
+	# Energy gathers
+	main.sfx.play("charge", 0.0, 0.0)
+	var aura := Mat.mesh(main, Mat.sphere(0.6, 16, 10), Mat.additive(Color(0.7, 0.3, 1.0, 0.0)))
+	aura.global_position = spot + Vector3(0, 0.25, 0)
+	var glow := OmniLight3D.new()
+	glow.light_color = Color(0.75, 0.35, 1.0)
+	glow.light_energy = 0.0
+	glow.omni_range = 6.0
+	main.add_child(glow)
+	glow.global_position = spot + Vector3(0, 0.6, 0)
+	var g2 := create_tween().set_parallel(true)
+	g2.tween_property(aura, "material_override:albedo_color:a", 0.35, 0.9)
+	g2.tween_property(aura, "scale", Vector3.ONE * 1.6, 0.9)
+	g2.tween_property(glow, "light_energy", 5.0, 0.9)
+	g2.tween_method(func(v: float): gup.position.x = spot.x + sin(v * 80.0) * 0.02 * v, 0.0, 1.0, 0.9)
+	p.shake(0.25)
+	await g2.finished
+	# Crack into obsidian form, in slow motion
+	main.slowmo(1.1, 0.35)
+	var form := GuppyArt.build(main, true)
+	form.global_transform = gup.global_transform
+	form.scale = Vector3.ONE * 0.4
+	gup.queue_free()
+	FX.obsidian_burst(main, spot + Vector3(0, 0.4, 0), p.global_position.y)
+	main.sfx.play("obsidian", 2.0, 0.0)
+	p.shake(0.8)
+	var f := create_tween().set_parallel(true)
+	f.tween_property(form, "scale", Vector3.ONE * 1.5, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	f.tween_property(aura, "material_override:albedo_color:a", 0.0, 0.5)
+	f.tween_property(aura, "scale", Vector3.ONE * 4.0, 0.5)
+	await _wait(0.5)
+	main.sfx.guppy("power", true, 2.0)
+	main.hud.banner("OBSIDIAN BURST UNLOCKED", "50% Grub Bond", "power", 3.6)
+	# The roar: rear up and bounce
+	var roar := create_tween()
+	roar.tween_property(form, "rotation:x", -0.45, 0.18)
+	roar.tween_property(form, "scale", Vector3.ONE * 1.7, 0.12)
+	roar.tween_property(form, "rotation:x", 0.0, 0.25)
+	roar.tween_property(form, "scale", Vector3.ONE * 1.5, 0.2)
+	await _wait(1.8)
+	# Back to normal and back on the blaster
+	var back := GuppyArt.build(main, false)
+	back.global_transform = form.global_transform
+	back.scale = Vector3.ONE * 1.3
+	FX.burst(main, form.global_position, GrubModel.OBSIDIAN, GrubModel.GUPPY_PURPLE, 18, 0.6, false)
+	form.queue_free()
+	await _wait(0.5)
+	var home_tw := create_tween()
+	home_tw.tween_property(back, "global_position", p.muzzle.global_position + Vector3(0, 0.3, 0), 0.35).set_ease(Tween.EASE_IN_OUT)
+	home_tw.parallel().tween_property(back, "scale", Vector3.ONE * 0.3, 0.35)
+	await home_tw.finished
+	back.queue_free()
+	aura.queue_free()
+	glow.queue_free()
+	p.chamber_guppy.visible = true
+	p.guppy_react("cheer")
+	main.sfx.play("lockin", 0.0)
+	# The power button lights up
+	p.apply_grub(grubs.guppy)
+	p.power = 100.0
+	main.hud.power = 1.0
+	main.hud.unlock_flash()
+	main.sfx.play("power_ready", 0.0, 0.0)
+	ui.letterbox(false)
+	main.hud.set_hint("Right click to use the Obsidian Burst" if main.pc_mode else "Tap POWER to use the Obsidian Burst")
+	p.frozen = false
 
 
 # ------------------------------------------------------------------ set pieces
@@ -486,8 +527,8 @@ func _lab_tour() -> void:
 	])
 	_shot(L + Vector3(0.0, 2.0, -1.0), L + Vector3(-2.6, 1.0, -5.9))
 	await ui.say_lines([
-		["RYDER", "Upgrade bench and training ring. That's where a good Grub turns into a great one. We'll use it soon."],
-		["RYDER", "Take a few capsules. Then head up and outside. You've got a Raider to deal with."],
+		["RYDER", "Upgrade bench and training ring. That's where a good Grub turns into a great one."],
+		["RYDER", "Take a few capsules. You'll want them once you start finding wild Grubs."],
 	])
 	capsules = 3
 	main.hud.banner("3 CAPSULES", "Added to your bag", "zone", 2.2)
@@ -496,27 +537,43 @@ func _lab_tour() -> void:
 	p.cam.make_current()
 	home.ryder.visible = true
 	home.ryder.position = home.ryder_pos
-	ui.set_objective("Go upstairs, then head outside")
+	lab.ryder.visible = false
 
 
 # ------------------------------------------------------------------ hub loop
 
 ## Runs the interaction loop until the player uses `target`. An empty
 ## target means "forever".
+## Every interaction goes through here, all the time, so the world keeps
+## working while the story waits on something else (like a mission).
+func _dispatch(id: String) -> void:
+	if id == _raw_target:
+		acted.emit(id)
+		return
+	await _act(id)
+	acted.emit(id)
+
+
+## Waits until the player has used `target`. Empty target waits forever.
 func _hub_loop(target: String) -> void:
+	if target == "":
+		await get_tree().create_timer(1.0e9).timeout
+		return
+	# Talking to Ryder is scripted by the tutorial, so skip his idle chatter
+	_raw_target = "ryder" if target == "ryder" else ""
 	while true:
-		var id: String = await interacted
-		if target != "" and id == target:
-			# Ryder and the door are handled by the tutorial itself
-			if id != "ryder" and id != "door":
-				await _act(id)
+		var id: String = await acted
+		if id == target:
+			_raw_target = ""
 			return
-		await _act(id)
 
 
 ## What happens when you press E on something.
 func _act(id: String) -> void:
 	var p: Player = main.player
+	if id.begins_with("loot_"):
+		_pickup(id.trim_prefix("loot_"))
+		return
 	_busy = true
 	p.frozen = true
 	match id:
@@ -591,10 +648,22 @@ func _act(id: String) -> void:
 				["RYDER", "Right now it's still waiting on parts."],
 			])
 		"train":
-			if not burst_unlocked:
-				await _training()
-			else:
-				await ui.say("RYDER", "Ring's always open. Keep him sharp.")
+			await ui.say("RYDER", "The ring's for drills. Real training comes from the jobs on the computer.")
+		"computer":
+			computer.open("arsenal" if (arsenal_unlocked and not done and missions.is_active() == false and ui._obj_text.text.contains("Arsenal")) else "training")
+			var pick: Array = []
+			var cb := func(i: int): pick.append(i)
+			computer.mission_chosen.connect(cb, CONNECT_ONE_SHOT)
+			await computer.closed
+			if computer.mission_chosen.is_connected(cb):
+				computer.mission_chosen.disconnect(cb)
+			if main.pc_mode:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			if not pick.is_empty():
+				missions.start(pick[0])
+				door_open = true
+		"cage":
+			missions.free_grub()
 		"door":
 			if inside:
 				if door_open:
@@ -619,21 +688,6 @@ func _go_inside() -> void:
 	await ui.fade_to(0.0, 0.5)
 
 
-func _woods_loop() -> void:
-	# Pick up loot until the player is ready, then go inside via the cabin door.
-	while true:
-		var id: String = await interacted
-		if id.begins_with("loot_"):
-			_pickup(id.trim_prefix("loot_"))
-			var n := 0
-			for k in carried:
-				n += int(carried[k])
-			ui.set_objective("Pick up the loot  (%d/%d)" % [n, LOOT.size()] if n < LOOT.size() else "Take the loot home")
-		elif id == "cabin_door":
-			await _act(id)
-			return
-
-
 func _spawn_loot(at: Vector3) -> void:
 	for i in LOOT.size():
 		var d: Dictionary = LOOT[i]
@@ -649,7 +703,8 @@ func _spawn_loot(at: Vector3) -> void:
 		l.omni_range = 5.0
 		node.add_child(l)
 		main.add_child(node)
-		_loot_nodes[d.id] = node
+		_loot_seq += 1
+		_loot_nodes["%s#%d" % [d.id, _loot_seq]] = node
 	main.sfx.play("victory", -8.0, 0.0)
 
 
@@ -658,10 +713,11 @@ func _pickup(item_id: String) -> void:
 		return
 	(_loot_nodes[item_id] as Node3D).queue_free()
 	_loot_nodes.erase(item_id)
-	carried[item_id] = 1
-	var nm := item_id
+	var base := item_id.split("#")[0]
+	carried[base] = int(carried.get(base, 0)) + 1
+	var nm := base
 	for d: Dictionary in LOOT:
-		if d.id == item_id:
+		if d.id == base:
 			nm = d.name
 	main.hud.banner(nm.to_upper(), "Picked up", "zone", 1.6)
 
@@ -714,8 +770,8 @@ func _interactables() -> Array:
 		list.append({"id": "pen", "pos": l + lab.pen_pos, "r": 2.6, "label": "E   Visit the play pen"})
 		list.append({"id": "capsules", "pos": l + lab.capsule_pos, "r": 2.0, "label": "E   Grab capsules"})
 		list.append({"id": "bench", "pos": l + lab.bench_pos, "r": 1.9, "label": "E   Upgrade bench"})
-		list.append({"id": "train", "pos": l + lab.train_pos, "r": 2.2,
-				"label": "E   Train with Ryder" if not burst_unlocked else "E   Training ring"})
+		list.append({"id": "train", "pos": l + lab.train_pos, "r": 2.2, "label": "E   Training ring"})
+		list.append({"id": "computer", "pos": l + lab.computer_pos, "r": 2.0, "label": "E   Use computer"})
 	elif inside:
 		var h := HOME_OFF
 		list.append({"id": "wardrobe", "pos": h + home.wardrobe_pos, "r": 1.9, "label": "E   Change outfit"})
@@ -728,6 +784,8 @@ func _interactables() -> Array:
 		list.append({"id": "door", "pos": h + home.door_pos, "r": 1.7, "label": "E   Go outside"})
 	else:
 		list.append({"id": "cabin_door", "pos": main.world.ground_point(1.0, -0.9), "r": 2.2, "label": "E   Go inside"})
+		if missions.cage_ready:
+			list.append({"id": "cage", "pos": missions.cage_pos(), "r": 2.4, "label": "E   Open the cage"})
 		for k in _loot_nodes:
 			list.append({"id": "loot_" + k, "pos": (_loot_nodes[k] as Node3D).global_position, "r": 2.6, "label": "E   Pick up"})
 	return list

@@ -36,6 +36,7 @@ var _drop := false
 var _press_holster := 0.0
 var _press_drop := 0.0
 const SMALL_R := 32.0
+var _power_flash := 0.0
 var _was_loaded := true
 
 
@@ -70,6 +71,10 @@ func consume_jump() -> bool:
 	var j := _jump
 	_jump = false
 	return j
+
+
+func flash_power() -> void:
+	_power_flash = 2.4
 
 
 func consume_holster() -> bool:
@@ -157,6 +162,7 @@ func _process(dt: float) -> void:
 	_press_jump = maxf(_press_jump - dt * 5.0, 0.0)
 	_press_power = maxf(_press_power - dt * 4.0, 0.0)
 	_press_holster = maxf(_press_holster - dt * 5.0, 0.0)
+	_power_flash = maxf(_power_flash - dt, 0.0)
 	_press_drop = maxf(_press_drop - dt * 5.0, 0.0)
 	if _was_loaded and not guppy_loaded:
 		_fire_flash = 1.0
@@ -176,6 +182,11 @@ func _draw() -> void:
 	_draw_joystick()
 	_draw_jump(jump_pos())
 	if player == null or player.burst_unlocked:
+		if _power_flash > 0.0:
+			var pc := power_pos()
+			var f := 1.0 - fmod(_power_flash, 0.8) / 0.8
+			draw_arc(pc, POWER_R * (1.0 + f * 1.4), 0, TAU, 40, Color(K.VIOLET_HOT, (1.0 - f) * 0.9), 6.0, true)
+			draw_circle(pc, POWER_R + 22, Color(K.VIOLET, 0.25 * clampf(_power_flash, 0.0, 1.0)))
 		_draw_power(power_pos())
 	_draw_fire(fire_pos())
 	if player and player.armed:

@@ -22,7 +22,9 @@ var pitch := 0.0
 var pc_mode := false
 var frozen := false   # cutscenes, menus and dialogue
 var armed := true     # false until Ryder hands over the blaster
-var burst_unlocked := true   # the story locks it until Guppy's training
+var burst_unlocked := true   # unlocked at 50% Grub Bond
+var grub: Dictionary = GrubData.fresh()["guppy"]   # the loaded Grub's saved data
+var trim_color := GrubModel.GUPPY_PURPLE
 var burst_hold := false      # meter can fill but the Burst can't fire yet
 var sens_mult := 1.0
 
@@ -325,6 +327,27 @@ func _drop_carried(throw: bool) -> void:
 	carried = null
 
 
+## Use a Grub's saved data: stats, unlocks and its color variant.
+func apply_grub(g: Dictionary) -> void:
+	grub = g
+	burst_unlocked = GrubData.burst_unlocked(g)
+	var col := GrubData.variant_color(g)
+	if col == trim_color:
+		return
+	trim_color = col
+	for which in ["chamber", "shoulder"]:
+		var old: Node3D = chamber_guppy if which == "chamber" else shoulder_guppy
+		var parent := old.get_parent()
+		var fresh := GrubModel.build(parent, GrubModel.OBSIDIAN, col, false, 1.6)
+		fresh.transform = old.transform
+		fresh.visible = old.visible
+		old.queue_free()
+		if which == "chamber":
+			chamber_guppy = fresh
+		else:
+			shoulder_guppy = fresh
+
+
 ## Clears held mouse buttons, used when a menu opens.
 func release_inputs() -> void:
 	_mouse_fire = false
@@ -500,13 +523,13 @@ func try_fire() -> void:
 	if not _guppy_ready or not alive or not armed or frozen or not drawn:
 		return
 	_guppy_ready = false
-	_cooldown = GUPPY_RETURN
-	_return_total = GUPPY_RETURN
+	_cooldown = GrubData.return_time(grub)
+	_return_total = _cooldown
 	chamber_guppy.visible = false
 	_landed = false
 	var fdir := _aim_dir()
-	main.spawn_shot(muzzle.global_position, fdir, 44.0, true, 12.0, false, self)
-	FX.muzzle(main, muzzle.global_position, fdir, Color(0.4, 0.95, 1.0))
+	main.spawn_shot(muzzle.global_position, fdir, GrubData.speed(grub), true, GrubData.damage(grub), false, self)
+	FX.muzzle(main, muzzle.global_position, fdir, trim_color.lerp(Color(0.4, 0.95, 1.0), 0.4))
 	main.sfx.play("muzzle", -9.0)
 	_last_shot_power = false
 	_fidget = ""
@@ -560,7 +583,7 @@ func _launch_burst() -> void:
 	chamber_guppy.visible = false
 	_landed = false
 	var bdir := _aim_dir()
-	main.spawn_shot(muzzle.global_position, bdir, 38.0, true, 45.0, true, self)
+	main.spawn_shot(muzzle.global_position, bdir, GrubData.speed(grub) * 0.86, true, GrubData.burst_damage(grub), true, self)
 	FX.muzzle(main, muzzle.global_position, bdir, GrubModel.GUPPY_PURPLE, true)
 	_shards.visible = false
 	_recoil = 1.6
@@ -617,7 +640,7 @@ func add_power(dmg: float) -> void:
 	if not burst_unlocked:
 		return
 	var was := power
-	power = minf(100.0, power + dmg * 1.9)
+	power = minf(100.0, power + dmg / GrubData.damage(grub) * 12.0 * GrubData.charge_rate(grub))
 	if was < 100.0 and power >= 100.0:
 		main.sfx.play("power_ready", -3.0, 0.0)
 		Sfx.buzz(60)

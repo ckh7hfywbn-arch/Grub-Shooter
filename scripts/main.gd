@@ -168,9 +168,9 @@ func _show_title() -> void:
 
 
 ## Results card at the end of a mission. Waits until the player closes it.
-func show_results(title_text: String, sub: String, stats: Array) -> void:
+func show_results(title_text: String, sub: String, stats: Array, extra: Dictionary = {}) -> void:
 	player.frozen = true
-	moments.results(title_text, sub, stats)
+	moments.results(title_text, sub, stats, extra)
 	await moments.results_closed
 	player.frozen = false
 	if pc_mode:
@@ -191,6 +191,8 @@ func spawn_shot(pos: Vector3, dir: Vector3, speed: float, is_player: bool, dmg: 
 		is_power: bool, who: CollisionObject3D) -> void:
 	var s := GrubShot.new()
 	s.setup(pos, dir, speed, is_player, dmg, is_power, who)
+	if is_player:
+		s.trim_col = player.trim_color
 	add_child(s)
 	if is_player:
 		shots_fired += 1
@@ -262,7 +264,7 @@ func _on_raider_defeated() -> void:
 	_won = true
 	hud.enemy_defeated()
 	hud.set_hint("")
-	hud.banner("RAIDER DOWN", "Guppy's first win", "victory", 3.2)
+	hud.banner("RAIDER DOWN", "Grub Grabber defeated", "victory", 3.2)
 	sfx.play_at("raider_down", raider.global_position, 0.0)
 	get_tree().create_timer(0.35).timeout.connect(func():
 		sfx.play("victory", -3.0, 0.0)
@@ -276,8 +278,11 @@ func _on_player_died() -> void:
 	Engine.time_scale = 1.0
 	get_tree().create_timer(2.6).timeout.connect(func():
 		respawn_player()
-		raider.reset_to(world.ground_point(RAIDER_SPAWN.x, RAIDER_SPAWN.y) + Vector3(0, 0.2, 0))
 		hud.enemy_reset()
+		if story:
+			story.missions.on_player_respawn()
+		else:
+			raider.reset_to(world.ground_point(RAIDER_SPAWN.x, RAIDER_SPAWN.y) + Vector3(0, 0.2, 0))
 		if story == null:
 			hud.set_hint("Something's moving out in the woods. Go see."))
 
@@ -619,6 +624,8 @@ func _any_sun_shadow() -> bool:
 func _run_storytest(dir: String) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	story.done = false
+	story.grubs = GrubData.fresh()
+	story.arsenal_unlocked = false
 	story.ui.auto_advance = true
 	var n := 0
 	# Frames during the opening, one every 2.2s
@@ -650,76 +657,114 @@ func _run_storytest(dir: String) -> void:
 	story.interacted.emit("ryder")
 	await _wait(5.0)
 	await _snap(dir, "b05b_handoff")
-	await _until_obj("upstairs")
+	await _until_obj("lab computer")
 	await _snap(dir, "b06_after_tour")
-	for i in 3:
-		await _wait(0.1)
-	story.interacted.emit("pen")
-	_place(Story.LAB_OFF + Vector3(0.0, 0.1, 0.6), 90, -5)
-	await _wait(0.5)
-	await _snap(dir, "b06b_lab_view1")
-	_place(Story.LAB_OFF + Vector3(1.0, 0.1, 1.0), 0, -3)
-	await _wait(0.3)
-	await _snap(dir, "b06c_lab_view2")
-	_place(Story.LAB_OFF + Vector3(-5.0, 0.1, -2.4), 270, -4)
-	await _wait(0.3)
-	await _snap(dir, "b06d_lab_view3")
-	story.interacted.emit("up")
-	await _wait(1.8)
-	_place(Story.HOME_OFF + Vector3(0.3, 0.1, 0.0), 90, 0)
-	await _wait(0.3)
-	await _snap(dir, "b07_main_room")
-	_place(Story.HOME_OFF + Vector3(1.5, 0.1, 3.0), 30, -8)
-	await _wait(0.3)
-	await _snap(dir, "b07b_main_room2")
-	_place(Story.HOME_OFF + Vector3(-4.5, 0.1, 3.0), 200, -4)
-	await _wait(0.3)
-	await _snap(dir, "b08_bedroom")
-	story.interacted.emit("door")
-	await _until_obj("Raider")
-	await _wait(0.8)
-	await _snap(dir, "c01_woods")
-	_place(world.ground_point(2.0, -7.5) + Vector3(0, 0.1, 0), 175, -6)
+	_place(Story.LAB_OFF + Vector3(-5.6, 0.1, -4.2), 0, -12)
 	await _wait(0.4)
-	await _snap(dir, "c01b_yard")
-	_place(world.ground_point(-6.5, -5.0) + Vector3(0, 0.1, 0), 140, -8)
-	await _wait(0.3)
-	await _snap(dir, "c01c_yard2")
+	await _snap(dir, "b06b_computer_prop")
+	story.interacted.emit("computer")
+	await _wait(1.0)
+	await _snap(dir, "b06c_training_tab")
+	story.computer.mission_chosen.emit(0)
+	story.computer.close_ui()
+	await _until_obj("head outside")
+	_check("raider mission active", story.missions.is_active())
+	story.interacted.emit("up")
+	await _wait(1.5)
+	story.interacted.emit("door")
+	await _wait(1.5)
+	await _snap(dir, "c01_woods")
+	_place(world.ground_point(-4, -30) + Vector3(0, 0.1, 0), 0, 0)
+	await _wait(1.0)
+	await _snap(dir, "c01b_mission")
 	raider.take_damage(500)
-	await _until_obj("Pick up the loot")
-	await _snap(dir, "c02_loot")
-	for k in ["scrap", "shard", "lock"]:
+	while not moments.is_showing_results():
+		await _wait(0.2)
+	await _wait(2.8)
+	await _snap(dir, "c02_results")
+	moments._close_results()
+	await _wait(2.3)
+	await _snap(dir, "c03_unlock_charge")
+	await _wait(0.6)
+	await _snap(dir, "c04_unlock_form")
+	await _wait(1.8)
+	await _snap(dir, "c05_unlock_roar")
+	while player.frozen:
+		await _wait(0.2)
+	await _wait(0.4)
+	await _snap(dir, "c06_power_lit")
+	_check("burst unlocked at 50%+", player.burst_unlocked and story.grubs.guppy.bond >= 50.0)
+	await _wait(1.0)
+	for k in story._loot_nodes.keys():
 		story.interacted.emit("loot_" + k)
 		await _wait(0.2)
-	await _wait(0.5)
 	story.interacted.emit("cabin_door")
-	await _until_obj("Put the loot")
-	await _wait(0.6)
-	await _snap(dir, "d01_back_home")
+	await _wait(1.5)
 	story.interacted.emit("chest")
-	await _until_obj("training ring")
-	await _snap(dir, "d02_meet_ryder")
-	story.interacted.emit("train")
-	await _until_obj("Knock down")
-	await _wait(1.6)
-	await _snap(dir, "e01_targets")
-	var lb: Node3D = story.lab
-	for d in lb.discs:
-		d.take_damage(12.0)
-		player.add_power(12.0)
-		await _wait(0.25)
-	await _until_obj("boulder")
+	await _until_obj("Grub Arsenal")
+	await _snap(dir, "d01_back_home")
+	story.interacted.emit("computer")
+	await _wait(1.0)
+	await _snap(dir, "d02_arsenal")
+	var pc: LabComputer = story.computer
+	story.grubs.guppy.bp = 75
+	pc._grub_id = "guppy"
+	for sub in ["stats", "skills", "moves", "custom"]:
+		pc._sub = sub
+		pc._rebuild()
+		await _wait(0.7)
+		await _snap(dir, "d03_grub_" + sub)
+	pc._switch("training")
 	await _wait(0.6)
-	await _snap(dir, "e02_boulder")
-	_check("burst locked before training ends", not player.burst_hold)
-	lb.boulder.take_damage(45.0)
-	while not moments.is_showing_results():
+	await _snap(dir, "d04_training_after")
+	pc.close_ui()
+	while not story.done:
 		await _wait(0.3)
-	await _wait(1.4)
-	await _snap(dir, "e03_results")
-	_check("burst unlocked and saved", story.burst_unlocked and player.burst_unlocked)
-	moments._close_results()
 	await _wait(0.5)
+	# Play a target course from the hub
+	var ti := -1
+	for i in story.missions.list.size():
+		if story.missions.list[i].type == "targets":
+			ti = i
+	if ti >= 0:
+		story.missions.start(ti)
+		story._to_woods()
+		await _wait(0.5)
+		var sp: Vector3 = story.missions._spot
+		_place(sp + Vector3(0, 0.1, 10), 0, -6)
+		await _wait(1.2)
+		await _snap(dir, "e01_targets")
+		for d in story.missions._discs.duplicate():
+			d.take_damage(12.0)
+			await _wait(0.15)
+		while not moments.is_showing_results():
+			await _wait(0.2)
+		await _wait(2.8)
+		await _snap(dir, "e02_target_results")
+		moments._close_results()
+		await _wait(0.5)
+	# And a rescue
+	var ri := -1
+	for i in story.missions.list.size():
+		if story.missions.list[i].type == "rescue" and not story.missions.list[i].done:
+			ri = i
+	if ri >= 0:
+		story.missions.start(ri)
+		var sp2: Vector3 = story.missions._spot
+		_place(sp2 + Vector3(0, 0.1, 6), 0, -10)
+		await _wait(1.2)
+		await _snap(dir, "e03_rescue")
+		raider.take_damage(500)
+		await _wait(1.0)
+		_check("cage ready after raider", story.missions.cage_ready)
+		story.interacted.emit("cage")
+		await _wait(1.0)
+		await _snap(dir, "e04_freed")
+		while not moments.is_showing_results():
+			await _wait(0.2)
+		moments._close_results()
+		await _wait(0.5)
+	print("bond=", story.grubs.guppy.bond, " bp=", story.grubs.guppy.bp, " missions left=", story.missions.list)
 	print("STORY OK stash=", story.stash, " outfit=", story.outfit)
 	get_tree().quit()
 
