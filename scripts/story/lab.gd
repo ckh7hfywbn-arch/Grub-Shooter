@@ -1,0 +1,234 @@
+class_name Lab
+extends Node3D
+## The underground lab beneath Ryder's shack. Play pen for Grubs you aren't
+## using, a capsule wall, an upgrade bench and a training ring.
+
+const CEIL := 3.8
+
+var stairs_pos := Vector3(-6.4, 0, 3.0)
+var arrive_pos := Vector3(-5.2, 0, 2.2)
+var pen_pos := Vector3(4.6, 0, 0.2)
+var capsule_pos := Vector3(-7.3, 0, -2.4)
+var bench_pos := Vector3(-2.6, 0, -4.4)
+var train_pos := Vector3(0.6, 0, 2.6)
+var ryder_pos := Vector3(-3.4, 0, 0.6)
+var ryder: Node3D
+var _static: StaticBody3D
+var _grubs: Array[Dictionary] = []
+var _rng := RandomNumberGenerator.new()
+const PEN_MIN := Vector2(2.1, -4.3)
+const PEN_MAX := Vector2(7.1, -0.4)
+
+
+func build() -> void:
+	_rng.seed = 5
+	_static = StaticBody3D.new()
+	_static.collision_layer = 1
+	add_child(_static)
+	var stone := Mat.wood_free(Color(0.13, 0.14, 0.2), 0.9)
+	var stone_hi := Mat.wood_free(Color(0.2, 0.21, 0.29), 0.85)
+	var metal := Mat.std(Color(0.3, 0.33, 0.4), 0.4, 0.8)
+	var brass := Mat.std(Color(0.8, 0.55, 0.22), 0.3, 0.9)
+	var warm := Mat.glow(Color(1.0, 0.75, 0.45), Color(1.0, 0.65, 0.3), 3.0)
+
+	# Shell
+	Mat.mesh(self, Mat.box(Vector3(19, 0.3, 14)), Mat.wood_free(Color(0.1, 0.1, 0.14), 0.7), Vector3(0, -0.15, 0))
+	_col(Vector3(0, -0.5, 0), Vector3(19, 1.0, 14))
+	Mat.mesh(self, Mat.box(Vector3(19, 0.3, 14)), stone, Vector3(0, CEIL + 0.15, 0))
+	_col(Vector3(0, CEIL + 0.5, 0), Vector3(19, 1.0, 14))
+	_wall(Vector3(0, CEIL * 0.5, 7), Vector3(19, CEIL, 0.4), stone)
+	_wall(Vector3(0, CEIL * 0.5, -7), Vector3(19, CEIL, 0.4), stone)
+	_wall(Vector3(-9.5, CEIL * 0.5, 0), Vector3(0.4, CEIL, 14), stone)
+	_wall(Vector3(9.5, CEIL * 0.5, 0), Vector3(0.4, CEIL, 14), stone)
+	# Ribs and pipes
+	for i in 6:
+		var x := -7.5 + i * 3.0
+		Mat.mesh(self, Mat.box(Vector3(0.35, 0.35, 14)), metal, Vector3(x, CEIL - 0.1, 0))
+	for z: float in [-6.6, 6.6]:
+		Mat.mesh(self, Mat.cyl(0.15, 0.15, 18.6, 10), metal, Vector3(0, CEIL - 0.5, z), Vector3(0, 0, 90))
+		Mat.mesh(self, Mat.cyl(0.19, 0.19, 0.2, 10), brass, Vector3(-3.0, CEIL - 0.5, z), Vector3(0, 0, 90))
+		Mat.mesh(self, Mat.cyl(0.19, 0.19, 0.2, 10), brass, Vector3(4.0, CEIL - 0.5, z), Vector3(0, 0, 90))
+	# Wall crystals
+	var ccols := [Color(0.5, 0.3, 1.0), Color(0.2, 0.8, 1.0), Color(1.0, 0.45, 0.2)]
+	for i in 14:
+		var side := 1.0 if i % 2 == 0 else -1.0
+		var c: Color = ccols[i % 3]
+		var pos := Vector3(side * 9.2, _rng.randf_range(0.5, 3.0), _rng.randf_range(-6.0, 6.0))
+		Mat.mesh(self, Mat.cyl(0.0, 0.16, 0.7, 5), Mat.glow(c * 0.5, c, 2.0), pos, Vector3(0, 0, -side * 70.0 + _rng.randf_range(-15, 15)))
+
+	# Stairs up to the cabin hatch
+	for i in 8:
+		Mat.mesh(self, Mat.box(Vector3(1.3, 0.45, 0.4)), stone_hi, Vector3(-8.6, 0.225 + i * 0.45, 6.4 - i * 0.4))
+	_col(Vector3(-8.6, 1.9, 5.1), Vector3(1.4, 3.8, 3.2))
+	Mat.mesh(self, Mat.box(Vector3(1.4, 0.2, 1.4)), brass, Vector3(-8.6, CEIL - 0.1, 3.2))
+	Mat.mesh(self, Mat.sphere(0.14, 8, 5), warm, Vector3(-7.7, 3.0, 4.6))
+
+	# Play pen
+	var fence := Mat.wood_free(Color(0.3, 0.2, 0.15), 0.85)
+	var moss := Mat.std(Color(0.08, 0.2, 0.17), 0.95)
+	var cx := (PEN_MIN.x + PEN_MAX.x) * 0.5
+	var cz := (PEN_MIN.y + PEN_MAX.y) * 0.5
+	var pw := PEN_MAX.x - PEN_MIN.x
+	var pd := PEN_MAX.y - PEN_MIN.y
+	Mat.mesh(self, Mat.box(Vector3(pw, 0.08, pd)), moss, Vector3(cx, 0.04, cz))
+	for side: float in [-1.0, 1.0]:
+		Mat.mesh(self, Mat.box(Vector3(pw + 0.2, 0.08, 0.1)), fence, Vector3(cx, 0.55, cz + side * pd * 0.5))
+		Mat.mesh(self, Mat.box(Vector3(pw + 0.2, 0.08, 0.1)), fence, Vector3(cx, 0.3, cz + side * pd * 0.5))
+		Mat.mesh(self, Mat.box(Vector3(0.1, 0.08, pd + 0.2)), fence, Vector3(cx + side * pw * 0.5, 0.55, cz))
+		Mat.mesh(self, Mat.box(Vector3(0.1, 0.08, pd + 0.2)), fence, Vector3(cx + side * pw * 0.5, 0.3, cz))
+	for i in 7:
+		var fx := PEN_MIN.x + i * pw / 6.0
+		for fz: float in [PEN_MIN.y, PEN_MAX.y]:
+			Mat.mesh(self, Mat.box(Vector3(0.1, 0.8, 0.1)), fence, Vector3(fx, 0.4, fz))
+	for i in 5:
+		var fz := PEN_MIN.y + i * pd / 4.0
+		for fx: float in [PEN_MIN.x, PEN_MAX.x]:
+			Mat.mesh(self, Mat.box(Vector3(0.1, 0.8, 0.1)), fence, Vector3(fx, 0.4, fz))
+	_col(Vector3(cx, 0.4, PEN_MAX.y), Vector3(pw, 0.8, 0.15))
+	_col(Vector3(cx, 0.4, PEN_MIN.y), Vector3(pw, 0.8, 0.15))
+	_col(Vector3(PEN_MIN.x, 0.4, cz), Vector3(0.15, 0.8, pd))
+	_col(Vector3(PEN_MAX.x, 0.4, cz), Vector3(0.15, 0.8, pd))
+	# Pen decor: mushrooms, rocks, pond
+	for i in 6:
+		var mc := Color(0.3, 0.6, 1.0) if i % 2 else Color(0.8, 0.35, 1.0)
+		var mp := Vector3(_rng.randf_range(PEN_MIN.x + 0.4, PEN_MAX.x - 0.4), 0, _rng.randf_range(PEN_MIN.y + 0.4, PEN_MAX.y - 0.4))
+		Mat.mesh(self, Mat.cyl(0.04, 0.05, 0.25, 6), Mat.std(Color(0.8, 0.8, 0.85)), mp + Vector3(0, 0.2, 0))
+		Mat.mesh(self, Mat.sphere(0.16, 8, 4), Mat.glow(mc * 0.5, mc, 2.2), mp + Vector3(0, 0.36, 0), Vector3.ZERO, Vector3(1, 0.6, 1))
+	var pond := Mat.glow(Color(0.1, 0.3, 0.5), Color(0.2, 0.6, 1.0), 1.2)
+	Mat.mesh(self, Mat.cyl(0.8, 0.8, 0.03, 20), pond, Vector3(cx + 1.4, 0.1, cz - 0.7))
+	for i in 4:
+		Mat.mesh(self, Mat.sphere(0.3, 7, 4), Mat.std(Color(0.2, 0.22, 0.28), 0.9), Vector3(cx - 1.8 + i * 0.5, 0.15, cz + 1.1), Vector3.ZERO, Vector3(1.3, 0.7, 1))
+	var pl := OmniLight3D.new()
+	pl.light_color = Color(0.6, 0.55, 1.0)
+	pl.light_energy = 1.7
+	pl.omni_range = 7.0
+	pl.position = Vector3(cx, 2.3, cz)
+	add_child(pl)
+
+	# Grubs wandering in the pen
+	var roster := [
+		[Color(0.05, 0.04, 0.08), Color(0.72, 0.25, 1.0)],
+		[Color(0.42, 0.28, 0.22), Color(1.0, 0.4, 0.55)],
+		[Color(0.4, 0.33, 0.18), Color(1.0, 0.72, 0.25)],
+		[Color(0.25, 0.5, 0.62), Color(0.5, 1.0, 1.0)],
+		[Color(0.28, 0.32, 0.5), Color(0.6, 0.8, 1.0)],
+		[Color(0.62, 0.4, 0.18), Color(1.0, 0.82, 0.4)],
+	]
+	for r in roster:
+		var g := GrubModel.build(self, r[0], r[1], false, 1.6)
+		g.scale = Vector3.ONE * 0.9
+		var p := Vector3(_rng.randf_range(PEN_MIN.x + 0.5, PEN_MAX.x - 0.5), 0.08, _rng.randf_range(PEN_MIN.y + 0.5, PEN_MAX.y - 0.5))
+		g.position = p
+		_grubs.append({"node": g, "target": p, "wait": _rng.randf_range(0.0, 2.0), "speed": _rng.randf_range(0.35, 0.6)})
+
+	# Capsule wall on the west side
+	var shelf := Mat.wood_free(Color(0.22, 0.15, 0.12), 0.85)
+	for row in 3:
+		Mat.mesh(self, Mat.box(Vector3(0.5, 0.06, 3.6)), shelf, Vector3(-9.2, 0.9 + row * 0.7, -2.4))
+		for i in 8:
+			var c: Color = ccols[(i + row) % 3]
+			var gz := -3.9 + i * 0.43
+			Mat.mesh(self, Mat.cyl(0.1, 0.1, 0.4, 10), Mat.additive(Color(c.r, c.g, c.b, 0.35)), Vector3(-9.15, 1.13 + row * 0.7, gz - 0.0))
+			Mat.mesh(self, Mat.cyl(0.04, 0.04, 0.16, 8), Mat.glow(c * 0.5, c, 1.6) if i % 2 == 0 else Mat.std(Color(0.3, 0.3, 0.35)), Vector3(-9.15, 1.07 + row * 0.7, gz))
+	for z: float in [-4.25, -0.55]:
+		Mat.mesh(self, Mat.box(Vector3(0.1, 2.6, 0.1)), shelf, Vector3(-9.2, 1.3, z))
+	var table := Mat.wood_free(Color(0.26, 0.18, 0.14), 0.85)
+	Mat.mesh(self, Mat.box(Vector3(0.9, 0.08, 2.0)), table, Vector3(-7.6, 0.9, -2.4))
+	for z: float in [-3.3, -1.5]:
+		Mat.mesh(self, Mat.box(Vector3(0.7, 0.9, 0.08)), table, Vector3(-7.6, 0.45, z))
+	_col(Vector3(-7.6, 0.5, -2.4), Vector3(0.9, 1.0, 2.0))
+	_col(Vector3(-9.1, 1.3, -2.4), Vector3(0.7, 2.6, 3.8))
+	var sc := OmniLight3D.new()
+	sc.light_color = Color(0.8, 0.6, 1.0)
+	sc.light_energy = 1.3
+	sc.omni_range = 5.5
+	sc.position = Vector3(-7.2, 2.2, -2.4)
+	add_child(sc)
+
+	# Upgrade bench: anvil and a glowing core
+	Mat.mesh(self, Mat.box(Vector3(2.6, 0.12, 1.0)), metal, Vector3(bench_pos.x, 0.95, -5.9))
+	for lx: float in [-1.15, 1.15]:
+		Mat.mesh(self, Mat.box(Vector3(0.14, 0.95, 0.9)), metal, Vector3(bench_pos.x + lx, 0.47, -5.9))
+	_col(Vector3(bench_pos.x, 0.5, -5.9), Vector3(2.6, 1.0, 1.0))
+	Mat.mesh(self, Mat.box(Vector3(0.7, 0.3, 0.35)), Mat.std(Color(0.2, 0.22, 0.27), 0.4, 0.9), Vector3(bench_pos.x - 0.6, 1.2, -5.9))
+	var core := Mat.glow(Color(0.5, 0.3, 1.0), Color(0.7, 0.4, 1.0), 3.0)
+	Mat.mesh(self, Mat.sphere(0.2, 12, 8), core, Vector3(bench_pos.x + 0.5, 1.28, -5.9))
+	Mat.mesh(self, Mat.torus(0.28, 0.34, 16), brass, Vector3(bench_pos.x + 0.5, 1.28, -5.9), Vector3(90, 0, 0))
+	Mat.mesh(self, Mat.box(Vector3(2.4, 1.2, 0.08)), Mat.glow(Color(0.05, 0.15, 0.2), Color(0.1, 0.6, 0.8), 0.9), Vector3(bench_pos.x, 2.2, -6.75))
+	var bl := OmniLight3D.new()
+	bl.light_color = Color(0.7, 0.4, 1.0)
+	bl.light_energy = 1.5
+	bl.omni_range = 5.0
+	bl.position = Vector3(bench_pos.x + 0.5, 1.9, -5.0)
+	add_child(bl)
+
+	# Training ring
+	Mat.mesh(self, Mat.cyl(2.4, 2.4, 0.04, 28), Mat.std(Color(0.12, 0.12, 0.17), 0.6), train_pos + Vector3(0, 0.02, 0))
+	Mat.mesh(self, Mat.torus(2.2, 2.4, 28), Mat.glow(Color(0.35, 0.2, 0.06), Color(1.0, 0.6, 0.15), 0.7), train_pos + Vector3(0, 0.06, 0))
+	for i in 3:
+		var a := PI * (0.2 + i * 0.3)
+		var dp := train_pos + Vector3(cos(a) * 1.7, 0, -sin(a) * 1.7 - 0.2)
+		Mat.mesh(self, Mat.cyl(0.07, 0.09, 1.3, 8), Mat.wood_free(Color(0.3, 0.2, 0.14), 0.9), dp + Vector3(0, 0.65, 0))
+		Mat.mesh(self, Mat.cyl(0.4, 0.4, 0.05, 20), Mat.std(Color(0.85, 0.85, 0.8), 0.8), dp + Vector3(0, 1.25, 0.06), Vector3(90, 0, 0))
+		Mat.mesh(self, Mat.cyl(0.25, 0.25, 0.06, 20), Mat.std(Color(0.9, 0.2, 0.15), 0.8), dp + Vector3(0, 1.25, 0.065), Vector3(90, 0, 0))
+		Mat.mesh(self, Mat.cyl(0.1, 0.1, 0.07, 20), Mat.std(Color(0.95, 0.9, 0.8), 0.8), dp + Vector3(0, 1.25, 0.07), Vector3(90, 0, 0))
+	var tl := OmniLight3D.new()
+	tl.light_color = Color(1.0, 0.7, 0.4)
+	tl.light_energy = 1.8
+	tl.omni_range = 7.5
+	tl.position = train_pos + Vector3(0, 3.0, 0)
+	add_child(tl)
+
+	# Ceiling lamps
+	for lp: Vector3 in [Vector3(-3.5, 3.4, 0.0), Vector3(1.5, 3.4, -5.0)]:
+		Mat.mesh(self, Mat.cyl(0.02, 0.02, 0.4, 6), metal, lp + Vector3(0, 0.2, 0))
+		Mat.mesh(self, Mat.sphere(0.18, 10, 6), warm, lp)
+		var ol := OmniLight3D.new()
+		ol.light_color = Color(1.0, 0.72, 0.45)
+		ol.light_energy = 2.0
+		ol.omni_range = 8.0
+		ol.position = lp - Vector3(0, 0.4, 0)
+		add_child(ol)
+
+	# Ryder (for the tour)
+	ryder = RyderArt.build(self)
+	ryder.position = ryder_pos
+	ryder.rotation.y = PI * 0.5
+	ryder.visible = false
+
+	# Capsules to grab
+	Prop.make(self, "can", Vector3(-7.6, 1.1, -2.9), Color(0.5, 0.9, 1.0), true)
+	Prop.make(self, "can", Vector3(-7.6, 1.1, -2.4), Color(0.7, 0.4, 1.0), true)
+	Prop.make(self, "can", Vector3(-7.6, 1.1, -1.9), Color(1.0, 0.6, 0.25), true)
+
+
+func _process(dt: float) -> void:
+	for g: Dictionary in _grubs:
+		var n: Node3D = g.node
+		g.wait = float(g.wait) - dt
+		var to: Vector3 = (g.target as Vector3) - n.position
+		to.y = 0.0
+		if to.length() < 0.08 or float(g.wait) > 0.0:
+			if to.length() < 0.08 and float(g.wait) <= 0.0:
+				g.wait = _rng.randf_range(1.0, 3.5)
+				g.target = Vector3(_rng.randf_range(PEN_MIN.x + 0.5, PEN_MAX.x - 0.5), 0.08,
+						_rng.randf_range(PEN_MIN.y + 0.5, PEN_MAX.y - 0.5))
+			continue
+		var d := to.normalized()
+		n.position += d * float(g.speed) * dt
+		n.position.y = 0.08 + absf(sin(Time.get_ticks_msec() * 0.008 + n.get_instance_id())) * 0.025
+		n.rotation.y = lerp_angle(n.rotation.y, atan2(-d.x, -d.z), minf(dt * 6.0, 1.0))
+
+
+func _wall(c: Vector3, s: Vector3, m: Material) -> void:
+	Mat.mesh(self, Mat.box(s), m, c)
+	_col(c, s)
+
+
+func _col(c: Vector3, s: Vector3) -> void:
+	var cs := CollisionShape3D.new()
+	var b := BoxShape3D.new()
+	b.size = s
+	cs.shape = b
+	cs.position = c
+	_static.add_child(cs)

@@ -29,6 +29,7 @@ func build() -> void:
 	_crystals()
 	_fireflies()
 	_cabin()
+	_cabin_decor()
 
 
 func height_at(x: float, z: float) -> float:
@@ -93,8 +94,6 @@ func _ground() -> void:
 	var half := SIZE / 2
 	var heights := PackedFloat32Array()
 	heights.resize(n * n)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var verts: Array[Vector3] = []
 	var cols: Array[Color] = []
 	for zi in n:
@@ -111,22 +110,39 @@ func _ground() -> void:
 			var rock := clampf((h - 3.0) / 10.0, 0.0, 1.0)
 			c = c.lerp(Color(0.13, 0.13, 0.2), rock)
 			cols.append(c)
-	for zi in n - 1:
-		for xi in n - 1:
-			var a := zi * n + xi
-			var b := a + 1
-			var c2 := a + n
-			var d := c2 + 1
-			for idx in [a, b, c2, b, d, c2]:
-				st.set_color(cols[idx])
-				st.add_vertex(verts[idx])
-	st.generate_normals()
+	# Normals from the height grid so neighbouring chunks shade the same at the seams
+	var norms: Array[Vector3] = []
+	norms.resize(n * n)
+	for zi in n:
+		for xi in n:
+			var hl := heights[zi * n + maxi(xi - 1, 0)]
+			var hr := heights[zi * n + mini(xi + 1, n - 1)]
+			var hd := heights[maxi(zi - 1, 0) * n + xi]
+			var hu := heights[mini(zi + 1, n - 1) * n + xi]
+			norms[zi * n + xi] = Vector3(hl - hr, 2.0, hd - hu).normalized()
 	var mat := Mat.std(Color.WHITE, 0.95)
 	mat.vertex_color_use_as_albedo = true
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.material_override = mat
-	add_child(mi)
+	# Split into 8 x 8 chunks. Each chunk only gets lit by the lights near it,
+	# so lamps and crystals don't pop in and out on one giant mesh.
+	var chunk := 20
+	for cz in range(0, n - 1, chunk):
+		for cx in range(0, n - 1, chunk):
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			for zi in range(cz, mini(cz + chunk, n - 1)):
+				for xi in range(cx, mini(cx + chunk, n - 1)):
+					var a := zi * n + xi
+					var b := a + 1
+					var c2 := a + n
+					var d := c2 + 1
+					for idx in [a, b, c2, b, d, c2]:
+						st.set_color(cols[idx])
+						st.set_normal(norms[idx])
+						st.add_vertex(verts[idx])
+			var mi := MeshInstance3D.new()
+			mi.mesh = st.commit()
+			mi.material_override = mat
+			add_child(mi)
 
 	var shape := HeightMapShape3D.new()
 	shape.map_width = n
@@ -515,3 +531,73 @@ func _cabin() -> void:
 		for wz: float in [-0.55, 0.55]:
 			Mat.mesh(cart, Mat.cyl(0.22, 0.22, 0.12, 12), scraps[2], Vector3(wx, 0.3, wz), Vector3(0, 0, 90))
 	_box_col(Vector3(tx, 0.75, -1.6), Vector3(1.4, 1.5, 1.8))
+
+
+## Extra life around the cabin: firewood, fence, lantern posts, a laundry line
+## and things you can pick up.
+func _cabin_decor() -> void:
+	var wood := Mat.wood_free(Color(0.3, 0.2, 0.14), 0.9)
+	var wood_dark := Mat.wood_free(Color(0.16, 0.1, 0.09), 0.9)
+	var warm := Mat.glow(Color(1.0, 0.75, 0.45), Color(1.0, 0.65, 0.3), 3.0)
+	var root := Node3D.new()
+	add_child(root)
+	# Firewood stack against the cabin side
+	for row in 4:
+		for i in 6 - row:
+			Mat.mesh(root, Mat.cyl(0.11, 0.11, 1.2, 8), wood if (i + row) % 2 else wood_dark,
+					Vector3(-1.9 + 0.0, 0.12 + row * 0.2, 3.2 + i * 0.23 + row * 0.11), Vector3(0, 0, 90))
+	# Low fence along the front of the clearing
+	for i in 9:
+		var x := -4.0 + i * 1.1
+		if absf(x - 1.0) < 1.6:
+			continue
+		var y := height_at(x, -4.6)
+		Mat.mesh(root, Mat.box(Vector3(0.12, 0.9, 0.12)), wood, Vector3(x, y + 0.45, -4.6), Vector3(0, 0, _rng.randf_range(-4, 4)))
+		if i < 8 and absf(x + 0.55 - 1.0) >= 1.6:
+			Mat.mesh(root, Mat.box(Vector3(1.1, 0.07, 0.07)), wood_dark, Vector3(x + 0.55, y + 0.7, -4.6))
+			Mat.mesh(root, Mat.box(Vector3(1.1, 0.07, 0.07)), wood_dark, Vector3(x + 0.55, y + 0.4, -4.6))
+	# Lantern posts on the path
+	for lx: float in [-0.5, 2.7]:
+		var y := height_at(lx, -3.0)
+		Mat.mesh(root, Mat.cyl(0.05, 0.06, 1.8, 8), wood_dark, Vector3(lx, y + 0.9, -3.0))
+		Mat.mesh(root, Mat.sphere(0.14, 8, 5), warm, Vector3(lx, y + 1.85, -3.0))
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.68, 0.36)
+		l.light_energy = 1.8
+		l.omni_range = 7.0
+		l.position = Vector3(lx, y + 1.8, -3.0)
+		root.add_child(l)
+	# Laundry line with colorful cloth
+	var y2 := height_at(5.5, -3.0)
+	for lx: float in [4.2, 8.2]:
+		Mat.mesh(root, Mat.cyl(0.05, 0.06, 2.0, 8), wood_dark, Vector3(lx, y2 + 1.0, -3.2))
+	Mat.mesh(root, Mat.cyl(0.01, 0.01, 4.0, 4), wood_dark, Vector3(6.2, y2 + 1.95, -3.2), Vector3(0, 0, 90))
+	var cols := [Color(0.9, 0.3, 0.45), Color(0.3, 0.7, 0.9), Color(0.95, 0.75, 0.2), Color(0.6, 0.35, 0.9)]
+	for i in 4:
+		Mat.mesh(root, Mat.box(Vector3(0.5, 0.65, 0.03)), Mat.std(cols[i], 0.95), Vector3(4.8 + i * 0.85, y2 + 1.6, -3.2), Vector3(0, 0, _rng.randf_range(-6, 6)))
+	# Sign by the path
+	var y3 := height_at(-1.8, -2.4)
+	Mat.mesh(root, Mat.cyl(0.05, 0.06, 1.3, 8), wood_dark, Vector3(-1.8, y3 + 0.65, -2.4))
+	Mat.mesh(root, Mat.box(Vector3(0.9, 0.35, 0.05)), wood, Vector3(-1.8, y3 + 1.3, -2.4), Vector3(0, 12, 0))
+	Mat.mesh(root, Mat.box(Vector3(0.6, 0.08, 0.06)), Mat.glow(Color(0.2, 0.5, 0.6), Color(0.2, 0.9, 1.0), 1.5), Vector3(-1.8, y3 + 1.3, -2.42), Vector3(0, 12, 0))
+	# Tree stump seats and a campfire ring
+	var fy := height_at(-3.6, -1.6)
+	for i in 8:
+		var a := TAU * float(i) / 8.0
+		Mat.mesh(root, Mat.sphere(0.18, 6, 4), Mat.std(Color(0.2, 0.22, 0.3), 0.9), Vector3(-3.6 + cos(a) * 0.5, fy + 0.08, -1.6 + sin(a) * 0.5), Vector3.ZERO, Vector3(1.2, 0.7, 1.2))
+	Mat.mesh(root, Mat.cone_like(0.3, 0.5), Mat.glow(Color(1.0, 0.4, 0.1), Color(1.0, 0.5, 0.15), 3.0), Vector3(-3.6, fy + 0.3, -1.6))
+	var fl := OmniLight3D.new()
+	fl.light_color = Color(1.0, 0.55, 0.25)
+	fl.light_energy = 2.4
+	fl.omni_range = 8.0
+	fl.position = Vector3(-3.6, fy + 0.8, -1.6)
+	root.add_child(fl)
+	for sa: float in [0.4, 2.2, 4.0]:
+		var sp := Vector3(-3.6 + cos(sa) * 1.5, 0, -1.6 + sin(sa) * 1.5)
+		Mat.mesh(root, Mat.cyl(0.28, 0.32, 0.4, 10), wood, Vector3(sp.x, height_at(sp.x, sp.z) + 0.2, sp.z))
+	# Things to pick up around the yard
+	Prop.make(root, "box", Vector3(-2.0, height_at(-2.0, -1.3) + 1.0, -1.3), Color(0.35, 0.24, 0.16))
+	Prop.make(root, "box", Vector3(-1.5, height_at(-1.5, -1.0) + 0.5, -1.0), Color(0.4, 0.27, 0.18))
+	Prop.make(root, "can", Vector3(6.4, height_at(6.4, -0.2) + 1.4, -0.2), Color(0.3, 0.5, 0.55))
+	Prop.make(root, "ball", Vector3(3.5, height_at(3.5, -4.0) + 0.5, -4.0), Color(0.95, 0.5, 0.2))
+	Prop.make(root, "jar", Vector3(-3.0, height_at(-3.0, -2.2) + 0.5, -2.2), Color(0.4, 0.8, 1.0), true)

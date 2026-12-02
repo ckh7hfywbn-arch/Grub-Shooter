@@ -14,6 +14,9 @@ var station_pos := Vector3(6.1, 0, 2.6)
 var door_pos := Vector3(2.6, 0, -4.4)
 var ryder_pos := Vector3(2.4, 0, 1.2)
 var ryder: Node3D
+var rack_pos := Vector3(5.6, 1.55, -5.3)
+var rack_blaster: Node3D
+var hatch_pos := Vector3(0.6, 0, -2.2)
 var _static: StaticBody3D
 var _loot_glow: MeshInstance3D
 
@@ -23,10 +26,10 @@ func build() -> void:
 	_static.collision_layer = 1
 	add_child(_static)
 
-	var plank := Mat.std(Color(0.2, 0.13, 0.12), 0.85)
-	var plank_hi := Mat.std(Color(0.27, 0.18, 0.15), 0.85)
-	var floor_m := Mat.std(Color(0.16, 0.1, 0.1), 0.8)
-	var beam := Mat.std(Color(0.12, 0.08, 0.09), 0.9)
+	var plank := Mat.wood_free(Color(0.24, 0.15, 0.13), 0.85)
+	var plank_hi := Mat.wood_free(Color(0.32, 0.21, 0.17), 0.85)
+	var floor_m := Mat.wood_free(Color(0.2, 0.12, 0.11), 0.8)
+	var beam := Mat.wood_free(Color(0.14, 0.09, 0.1), 0.9)
 	var brass := Mat.std(Color(0.8, 0.55, 0.22), 0.3, 0.9)
 	var warm := Mat.glow(Color(1.0, 0.75, 0.45), Color(1.0, 0.65, 0.3), 3.0)
 
@@ -87,7 +90,7 @@ func build() -> void:
 	add_child(wl)
 	var bl := OmniLight3D.new()
 	bl.light_color = Color(1.0, 0.72, 0.5)
-	bl.light_energy = 1.6
+	bl.light_energy = 2.4
 	bl.omni_range = 7.0
 	bl.position = Vector3(-4.6, 2.7, 0.6)
 	add_child(bl)
@@ -190,6 +193,8 @@ func build() -> void:
 		ol.set_meta("authored_shadow", true)
 		add_child(ol)
 
+	_decor()
+
 	# Ryder stands by the workbench
 	ryder = RyderArt.build(self)
 	ryder.position = ryder_pos
@@ -213,3 +218,96 @@ func _col(c: Vector3, s: Vector3) -> void:
 	cs.shape = b
 	cs.position = c
 	_static.add_child(cs)
+
+
+func _decor() -> void:
+	var brass := Mat.std(Color(0.8, 0.55, 0.22), 0.3, 0.9)
+	var warm := Mat.glow(Color(1.0, 0.75, 0.45), Color(1.0, 0.65, 0.3), 3.0)
+	var wood := Mat.wood_free(Color(0.28, 0.19, 0.15), 0.85)
+	var dark := Mat.std(Color(0.07, 0.08, 0.11), 0.5, 0.5)
+	var metal := Mat.std(Color(0.22, 0.32, 0.35), 0.35, 0.75)
+
+	# Blaster rack by the door: a wooden board with the old Shooter on it
+	Mat.mesh(self, Mat.box(Vector3(1.5, 0.5, 0.08)), wood, rack_pos + Vector3(0, 0, 0.0))
+	for sx: float in [-0.5, 0.5]:
+		Mat.mesh(self, Mat.box(Vector3(0.06, 0.12, 0.12)), brass, rack_pos + Vector3(sx, -0.12, 0.08))
+	rack_blaster = Node3D.new()
+	rack_blaster.position = rack_pos + Vector3(0, 0.0, 0.14)
+	add_child(rack_blaster)
+	Mat.mesh(rack_blaster, Mat.box(Vector3(0.46, 0.15, 0.13)), metal, Vector3.ZERO)
+	Mat.mesh(rack_blaster, Mat.cyl(0.042, 0.048, 0.32, 12), dark, Vector3(-0.38, 0.01, 0), Vector3(0, 0, 90))
+	Mat.mesh(rack_blaster, Mat.box(Vector3(0.14, 0.065, 0.065)), Mat.std(Color(0.5, 0.24, 0.12), 0.7, 0.4), Vector3(0.14, 0.04, 0))
+	Mat.mesh(rack_blaster, Mat.box(Vector3(0.09, 0.18, 0.075)), dark, Vector3(0.14, -0.14, 0), Vector3(0, 0, 18))
+	Mat.mesh(rack_blaster, Mat.torus(0.04, 0.066, 16), Mat.glow(Color(0.1, 0.8, 0.9), Color(0.1, 0.9, 1.0), 3.0), Vector3(-0.54, 0.01, 0), Vector3(0, 0, 90))
+	var rl := OmniLight3D.new()
+	rl.light_color = Color(0.3, 0.9, 1.0)
+	rl.light_energy = 0.7
+	rl.omni_range = 2.5
+	rl.position = rack_pos + Vector3(-0.3, 0.1, 0.6)
+	add_child(rl)
+
+	# Floor hatch down to the lab
+	Mat.mesh(self, Mat.box(Vector3(1.3, 0.05, 1.3)), brass, hatch_pos + Vector3(0, 0.025, 0))
+	Mat.mesh(self, Mat.box(Vector3(1.1, 0.07, 1.1)), wood, hatch_pos + Vector3(0, 0.04, 0))
+	Mat.mesh(self, Mat.torus(0.12, 0.18, 12), brass, hatch_pos + Vector3(0, 0.09, 0), Vector3(0, 0, 0))
+	Mat.mesh(self, Mat.box(Vector3(1.0, 0.01, 0.04)), Mat.glow(Color(0.3, 0.1, 0.5), Color(0.7, 0.35, 1.0), 2.5), hatch_pos + Vector3(0, 0.08, 0.0))
+
+	# Shelves on the bedroom wall with jars, books and a plant
+	var jar_cols := [Color(1.0, 0.65, 0.2), Color(0.4, 0.8, 1.0), Color(0.7, 0.35, 1.0), Color(0.4, 1.0, 0.6)]
+	for row in 2:
+		Mat.mesh(self, Mat.box(Vector3(0.3, 0.06, 2.0)), wood, Vector3(-7.3, 1.5 + row * 0.75, 3.9))
+		for i in 4:
+			var c: Color = jar_cols[(i + row) % 4]
+			Mat.mesh(self, Mat.cyl(0.08, 0.08, 0.22, 10), Mat.glow(c * 0.4, c, 1.3), Vector3(-7.3, 1.64 + row * 0.75, 3.1 + i * 0.4))
+	for i in 5:
+		Mat.mesh(self, Mat.box(Vector3(0.05, 0.28, 0.2)), Mat.std(jar_cols[i % 4] * 0.5, 0.8), Vector3(-7.3, 2.38, 3.15 + i * 0.07))
+	_plant(Vector3(-6.8, 0.0, -4.7))
+	_plant(Vector3(6.6, 0.0, 4.6))
+	_plant(Vector3(-3.2, 0.0, 4.6))
+	# String lights across the main room
+	for k in 2:
+		var z := -2.0 + k * 4.0
+		for i in 13:
+			var t := float(i) / 12.0
+			var x := -1.5 + t * 8.2
+			var y := CEIL - 0.25 - sin(t * PI) * 0.35
+			var c: Color = jar_cols[(i + k) % 4]
+			Mat.mesh(self, Mat.sphere(0.06, 6, 4), Mat.glow(c * 0.5, c, 3.0), Vector3(x, y, z))
+		Mat.mesh(self, Mat.cyl(0.01, 0.01, 8.2, 4), dark, Vector3(2.6, CEIL - 0.42, z), Vector3(0, 0, 90))
+	# Curtain and window frame on the bedroom window
+	var cur := Mat.std(Color(0.5, 0.15, 0.4), 0.95)
+	for sz: float in [-0.65, 1.05]:
+		Mat.mesh(self, Mat.box(Vector3(0.06, 1.5, 0.45)), cur, Vector3(-7.32, 1.85, 0.2 + sz))
+	# Wall hangings in the main room: a big Grub map and trophy cages
+	Mat.mesh(self, Mat.box(Vector3(2.0, 1.2, 0.04)), Mat.std(Color(0.75, 0.65, 0.45), 0.9), Vector3(-1.2, 2.0, 5.3))
+	for i in 5:
+		var c: Color = jar_cols[i % 4]
+		Mat.mesh(self, Mat.sphere(0.07, 6, 4), Mat.glow(c * 0.6, c, 1.5), Vector3(-1.9 + i * 0.35, 1.85 + sin(float(i) * 2.0) * 0.25, 5.27))
+	# Hanging pots over the counter
+	for i in 3:
+		Mat.mesh(self, Mat.cyl(0.14, 0.12, 0.14, 10), Mat.std(Color(0.3, 0.32, 0.38), 0.4, 0.8), Vector3(7.0, 2.1, -1.1 + i * 0.6))
+		Mat.mesh(self, Mat.cyl(0.01, 0.01, 0.6, 4), dark, Vector3(7.0, 2.5, -1.1 + i * 0.6))
+	# Big round rug in the main room
+	Mat.mesh(self, Mat.cyl(2.0, 2.0, 0.03, 28), Mat.std(Color(0.15, 0.3, 0.38), 0.95), Vector3(0.4, 0.02, 1.0))
+	Mat.mesh(self, Mat.cyl(1.5, 1.5, 0.035, 28), Mat.std(Color(0.55, 0.22, 0.3), 0.95), Vector3(0.4, 0.025, 1.0))
+	Mat.mesh(self, Mat.cyl(0.9, 0.9, 0.04, 28), Mat.std(Color(0.9, 0.7, 0.3), 0.95), Vector3(0.4, 0.03, 1.0))
+
+	# Things you can pick up
+	Prop.make(self, "can", Vector3(7.0, 1.2, -1.2), Color(0.35, 0.5, 0.7))
+	Prop.make(self, "can", Vector3(7.0, 1.2, -0.4), Color(0.7, 0.35, 0.3))
+	Prop.make(self, "book", Vector3(-4.2, 0.95, -4.9), Color(0.6, 0.2, 0.3))
+	Prop.make(self, "book", Vector3(-3.9, 0.95, -4.8), Color(0.2, 0.4, 0.55))
+	Prop.make(self, "ball", Vector3(-4.0, 0.3, 1.4), Color(0.9, 0.5, 0.15))
+	Prop.make(self, "box", Vector3(-0.4, 1.2, -5.0), Color(0.45, 0.3, 0.18))
+	Prop.make(self, "jar", Vector3(0.3, 1.1, -5.0), Color(1.0, 0.65, 0.2), true)
+	Prop.make(self, "jar", Vector3(-1.3, 1.1, -4.9), Color(0.4, 0.8, 1.0), true)
+	Prop.make(self, "box", Vector3(5.0, 0.3, 4.3), Color(0.4, 0.28, 0.2))
+	Prop.make(self, "box", Vector3(5.5, 0.3, 4.6), Color(0.5, 0.33, 0.2))
+
+
+func _plant(p: Vector3) -> void:
+	Mat.mesh(self, Mat.cyl(0.26, 0.2, 0.4, 10), Mat.std(Color(0.5, 0.25, 0.18), 0.85), p + Vector3(0, 0.2, 0))
+	var leaf := Mat.glow(Color(0.1, 0.4, 0.3), Color(0.2, 0.9, 0.6), 0.5)
+	for i in 6:
+		var a := TAU * float(i) / 6.0
+		Mat.mesh(self, Mat.sphere(0.22, 8, 4), leaf, p + Vector3(cos(a) * 0.2, 0.7 + float(i % 2) * 0.2, sin(a) * 0.2), Vector3(0, 0, 0), Vector3(0.5, 1.6, 0.5))

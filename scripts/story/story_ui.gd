@@ -8,6 +8,7 @@ const K := preload("res://scripts/ui/ui_kit.gd")
 var auto_advance := false   # used by the automatic tests
 var skipping := false
 var skippable := false
+var touch_mode := false
 var _skip_label: Label
 
 var _fade: ColorRect
@@ -286,8 +287,14 @@ func set_objective(text: String) -> void:
 
 
 func show_prompt(text: String) -> void:
+	if touch_mode and text.begins_with("E   "):
+		text = "TAP  " + text.trim_prefix("E   ")
 	_prompt.text = text
 	_prompt.visible = text != ""
+
+
+func prompt_rect() -> Rect2:
+	return _prompt.get_global_rect().grow(36.0)
 
 
 func dialogue_open() -> bool:

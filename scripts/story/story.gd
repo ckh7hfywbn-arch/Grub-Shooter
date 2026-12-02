@@ -8,6 +8,7 @@ signal interacted(id: String)
 
 const HOME_OFF := Vector3(2000, 0, 0)
 const INTRO_OFF := Vector3(1000, 0, 0)
+const LAB_OFF := Vector3(3000, 0, 0)
 const SAVE_PATH := "user://story.json"
 const LOOT := [
 	{"id": "scrap", "name": "Scrap Bundle", "color": Color(1.0, 0.6, 0.2)},
@@ -18,6 +19,9 @@ const LOOT := [
 var main: Node
 var ui: StoryUI
 var home: Home
+var lab: Lab
+var capsules := 0
+var place := "woods"
 var intro: IntroSet
 var wardrobe: Wardrobe
 var cut_cam: Camera3D
@@ -41,6 +45,7 @@ func setup(m: Node) -> void:
 	main = m
 	load_save()
 	ui = StoryUI.new()
+	ui.touch_mode = not main.pc_mode
 	add_child(ui)
 	ui.set_fade(1.0)
 	wardrobe = Wardrobe.new()
@@ -53,6 +58,10 @@ func setup(m: Node) -> void:
 	home.position = HOME_OFF
 	main.add_child(home)
 	home.build()
+	lab = Lab.new()
+	lab.position = LAB_OFF
+	main.add_child(lab)
+	lab.build()
 
 
 # ------------------------------------------------------------------ save
@@ -94,6 +103,7 @@ func run(skip_to_hub: bool = false) -> void:
 func _enter_home_free() -> void:
 	main.hud.visible = true
 	main.player.armed = true
+	main.player.set_drawn(true)
 	_to_home(home.bed_pos + Vector3(1.9, 0, 0), PI * 0.5)
 	main.player.cam.make_current()
 	ui.set_objective("")
@@ -129,15 +139,16 @@ func _run_intro() -> void:
 	ui.skipping = false
 	intro.queue_free()
 	intro = null
-	await ui.title_card("YEARS LATER", 2.2)
+	await ui.title_card("TEN YEARS LATER", 2.6)
 
 
 func _i_parents() -> void:
-	await ui.title_card("Years ago, at the edge of the glow woods", 2.6)
+	await ui.title_card("Eight years old. The edge of the glow woods.", 2.8)
 	await ui.fade_to(0.0, 1.8)
 	await _wait(0.8)
 	await ui.say_lines([
 		["MOM", "Look at me, sweetheart. You're going to wait right here."],
+		["DAD", "This is Guppy. He's yours now. You two take care of each other."],
 		["DAD", "Stay by the lantern. Whatever you hear tonight, you stay put."],
 		["YOU", "Are you coming back?"],
 		["MOM", "We'll come back for you. I promise."],
@@ -175,7 +186,7 @@ func _i_wait() -> void:
 	var r := intro.ryder
 	r.rotation.y = PI * 0.5
 	var tw := create_tween().set_parallel(true)
-	tw.tween_property(r, "position", o + Vector3(1.6, 0, 1.2), 7.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(r, "position", Vector3(1.6, 0, 1.2), 7.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	tw.tween_property(self, "_look", o + Vector3(1.6, 1.3, 1.2), 6.5).set_trans(Tween.TRANS_SINE)
 	await _tw(tw)
 
@@ -185,6 +196,7 @@ func _i_ryder() -> void:
 	var tw := create_tween()
 	tw.tween_property(r, "rotation:y", PI * 0.85, 0.7)
 	await _tw(tw)
+	_look = INTRO_OFF + Vector3(0.6, 1.0, 1.5)
 	await ui.say_lines([
 		["RYDER", "Well now. A little one, out here at this hour."],
 		["YOU", "My parents said to wait."],
@@ -213,28 +225,24 @@ func _wake_and_tutorial() -> void:
 	ui.set_objective("Go talk to Ryder")
 	await _hub_loop("ryder")
 
-	# Ryder hands over the blaster
+	# Ryder talks, then takes the blaster off the wall
 	p.frozen = true
 	await ui.say_lines([
 		["RYDER", "Morning. Nice fit. Now listen, because this part matters."],
 		["RYDER", "Grub Grabbers work these woods. They cage Grubs and sell them off like scrap."],
-		["RYDER", "That's why you've got this. A Grub Shooter. Hold it right and your Grub does the rest."],
-		["RYDER", "Meet Guppy. Obsidian Grit Grub. Small, stubborn, and he already likes you."],
+		["RYDER", "Guppy's been at your side since you were eight. About time he rode with a real Shooter."],
+		["RYDER", "Hang on. I've been saving something."],
 	])
-	p.armed = true
-	p.viewmodel.visible = true
-	main.hud.visible = true
-	main.hud.banner("GUPPY JOINS YOU", "Click to launch him. Right click to power up.", "power", 3.2)
-	main.sfx.guppy("happy", true, 0.0)
-	p.guppy_react("happy")
-	await _wait(1.6)
+	await _blaster_handoff()
 	await ui.say_lines([
-		["RYDER", "Click to launch him. He'll come back on his own. Land hits to fill your power meter, then right click for a big one."],
-		["RYDER", "There's a Raider poking around the woods north of here. Go chase him off, then bring back whatever he drops."],
+		["RYDER", "That's your blaster. Hold it right and your Grub does the rest."],
+		["RYDER", "Guppy rides your shoulder when the blaster's put away. Press H to holster or draw it. Click launches him."],
+		["RYDER", "Now come downstairs. There's something else you need to see."],
 	])
+	await _lab_tour()
 	p.frozen = false
 	door_open = true
-	ui.set_objective("Head outside through the door")
+	ui.set_objective("Go upstairs, then head outside")
 	await _hub_loop("door")
 
 	# Outside
@@ -270,6 +278,84 @@ func _wake_and_tutorial() -> void:
 	ui.set_objective("")
 	main.hud.set_hint("Explore, stash loot, change your fit. Head out when you're ready.")
 	await _hub_loop("")
+
+
+# ------------------------------------------------------------------ set pieces
+
+func _shot(from: Vector3, look: Vector3) -> void:
+	cut_cam.position = from
+	_look = look
+	cut_cam.look_at(look)
+
+
+func _blaster_handoff() -> void:
+	var p: Player = main.player
+	var h := HOME_OFF
+	_cutscene = true
+	ui.letterbox(true)
+	_shot(h + Vector3(2.0, 1.7, -1.2), h + home.rack_pos)
+	cut_cam.make_current()
+	var r := home.ryder
+	var walk := create_tween()
+	r.rotation.y = 0.0
+	walk.tween_property(r, "position", Vector3(5.0, 0, -4.2), 2.0).set_trans(Tween.TRANS_SINE)
+	await _tw(walk)
+	await _wait(0.5)
+	home.rack_blaster.visible = false
+	main.sfx.play("alert", -8.0, 0.0)
+	await _wait(0.5)
+	var back := create_tween()
+	back.tween_property(r, "position", Vector3(3.2, 0, -1.8), 1.6).set_trans(Tween.TRANS_SINE)
+	await _tw(back)
+	var d := cut_cam.position - (r.position + HOME_OFF)
+	r.rotation.y = atan2(-d.x, -d.z)
+	await _wait(0.3)
+	p.armed = true
+	p.set_drawn(true)
+	main.hud.visible = true
+	main.hud.banner("BLASTER ACQUIRED", "Guppy rides with you", "power", 3.2)
+	main.sfx.guppy("happy", true, 0.0)
+	p.guppy_react("happy")
+	await _wait(1.4)
+	ui.letterbox(false)
+	_cutscene = false
+	p.cam.make_current()
+
+
+func _lab_tour() -> void:
+	var p: Player = main.player
+	await ui.fade_to(1.0, 0.5)
+	home.ryder.visible = false
+	lab.ryder.visible = true
+	_to_lab(lab.arrive_pos, -PI * 0.5)
+	_cutscene = true
+	ui.letterbox(true)
+	var L := LAB_OFF
+	_shot(L + Vector3(-1.0, 2.1, 3.6), L + Vector3(4.6, 0.6, -2.2))
+	cut_cam.make_current()
+	await ui.fade_to(0.0, 0.7)
+	await ui.say_lines([
+		["RYDER", "Welcome to the lab. This whole place sits under the shack."],
+		["RYDER", "That's the play pen. Grubs you're not using hang out there. Safe, fed, and out of trouble."],
+	])
+	_shot(L + Vector3(-4.6, 1.8, 0.8), L + Vector3(-9.0, 1.2, -2.4))
+	await ui.say_lines([
+		["RYDER", "Capsules. Empty ones go in your bag. Grubs you find out in the wild ride in them till you get home."],
+		["RYDER", "Bring them back here and stow them in the pen, train them, or upgrade them."],
+	])
+	_shot(L + Vector3(0.0, 2.0, -1.0), L + Vector3(-2.6, 1.0, -5.9))
+	await ui.say_lines([
+		["RYDER", "Upgrade bench and training ring. That's where a good Grub turns into a great one."],
+		["RYDER", "Take a few capsules. Then head up and outside. You've got a Raider to deal with."],
+	])
+	capsules = 3
+	main.hud.banner("3 CAPSULES", "Added to your bag", "zone", 2.2)
+	ui.letterbox(false)
+	_cutscene = false
+	p.cam.make_current()
+	home.ryder.visible = true
+	home.ryder.position = home.ryder_pos
+	ui.set_objective("Go upstairs, then head outside")
 
 
 # ------------------------------------------------------------------ hub loop
@@ -335,6 +421,36 @@ func _act(id: String) -> void:
 				save()
 				main.hud.banner("LOOT STASHED", "", "zone", 2.0)
 				await _wait(1.0)
+		"hatch":
+			if door_open:
+				await ui.fade_to(1.0, 0.4)
+				_to_lab(lab.arrive_pos, -PI * 0.5)
+				await ui.fade_to(0.0, 0.5)
+			else:
+				await ui.say("YOU", "Ryder said to wait up here for now.")
+		"up":
+			await ui.fade_to(1.0, 0.4)
+			_to_home(home.hatch_pos + Vector3(1.6, 0, 0.4), PI * 0.5)
+			await ui.fade_to(0.0, 0.5)
+		"pen":
+			await ui.say_lines([
+				["YOU", "Guppy's friends are in here. Right now it's just the starters Ryder rescued."],
+				["RYDER", "Every Grub you catch gets a spot in here. Keep them happy."],
+			])
+		"capsules":
+			if capsules >= 9:
+				await ui.say("YOU", "Bag's full. Nine capsules is plenty.")
+			else:
+				capsules = mini(capsules + 3, 9)
+				main.hud.banner("+3 CAPSULES", "Bag: %d" % capsules, "zone", 1.8)
+				await _wait(0.8)
+		"bench":
+			await ui.say_lines([
+				["RYDER", "Upgrade bench. Soon you'll tune your Grubs here: damage, speed, glow."],
+				["RYDER", "Right now it's still waiting on parts."],
+			])
+		"train":
+			await ui.say("RYDER", "The training ring's almost ready. Dummies are on order.")
 		"door":
 			if inside:
 				if door_open:
@@ -411,7 +527,20 @@ func _pickup(item_id: String) -> void:
 func _to_home(local: Vector3, yaw: float) -> void:
 	var p: Player = main.player
 	inside = true
+	place = "home"
 	p.global_position = HOME_OFF + local + Vector3(0, 0.1, 0)
+	p.velocity = Vector3.ZERO
+	p.yaw = yaw
+	p.pitch = 0.0
+	p.rotation.y = yaw
+	p.head.rotation.x = 0.0
+
+
+func _to_lab(local: Vector3, yaw: float) -> void:
+	var p: Player = main.player
+	inside = false
+	place = "lab"
+	p.global_position = LAB_OFF + local + Vector3(0, 0.1, 0)
 	p.velocity = Vector3.ZERO
 	p.yaw = yaw
 	p.pitch = 0.0
@@ -422,6 +551,7 @@ func _to_home(local: Vector3, yaw: float) -> void:
 func _to_woods() -> void:
 	var p: Player = main.player
 	inside = false
+	place = "woods"
 	p.global_position = main.world.ground_point(1.0, -2.2) + Vector3(0, 0.1, 0)
 	p.velocity = Vector3.ZERO
 	p.yaw = 0.0
@@ -434,7 +564,14 @@ func _to_woods() -> void:
 
 func _interactables() -> Array:
 	var list: Array = []
-	if inside:
+	if place == "lab":
+		var l := LAB_OFF
+		list.append({"id": "up", "pos": l + lab.stairs_pos, "r": 2.0, "label": "E   Go upstairs"})
+		list.append({"id": "pen", "pos": l + lab.pen_pos, "r": 2.6, "label": "E   Visit the play pen"})
+		list.append({"id": "capsules", "pos": l + lab.capsule_pos, "r": 2.0, "label": "E   Grab capsules"})
+		list.append({"id": "bench", "pos": l + lab.bench_pos, "r": 1.9, "label": "E   Upgrade bench"})
+		list.append({"id": "train", "pos": l + lab.train_pos, "r": 1.8, "label": "E   Training ring"})
+	elif inside:
 		var h := HOME_OFF
 		list.append({"id": "wardrobe", "pos": h + home.wardrobe_pos, "r": 1.9, "label": "E   Change outfit"})
 		list.append({"id": "bed", "pos": h + home.bed_pos, "r": 2.2, "label": "E   Rest"})
@@ -442,6 +579,7 @@ func _interactables() -> Array:
 				"label": "E   Stash loot" if carried.size() > 0 else "E   Open stash"})
 		list.append({"id": "station", "pos": h + home.station_pos, "r": 1.9, "label": "E   Visit Guppy"})
 		list.append({"id": "ryder", "pos": h + home.ryder_pos, "r": 1.9, "label": "E   Talk to Ryder"})
+		list.append({"id": "hatch", "pos": h + home.hatch_pos, "r": 1.6, "label": "E   Go downstairs"})
 		list.append({"id": "door", "pos": h + home.door_pos, "r": 1.7, "label": "E   Go outside"})
 	else:
 		list.append({"id": "cabin_door", "pos": main.world.ground_point(1.0, -0.9), "r": 2.2, "label": "E   Go inside"})
@@ -473,6 +611,16 @@ func _process(dt: float) -> void:
 	ui.show_prompt(label)
 
 
+## Phones: tap the prompt itself to use things.
+func _input(e: InputEvent) -> void:
+	if e is InputEventScreenTouch and e.pressed and _prompt_id != "" and not _busy \
+			and ui.prompt_rect().has_point((e as InputEventScreenTouch).position):
+		var id := _prompt_id
+		_prompt_id = ""
+		get_viewport().set_input_as_handled()
+		interacted.emit(id)
+
+
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode == KEY_TAB and ui.skippable:
@@ -480,6 +628,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif e.keycode == KEY_E and _prompt_id != "" and not _busy:
 			var id := _prompt_id
 			_prompt_id = ""
+			get_viewport().set_input_as_handled()
 			interacted.emit(id)
 
 

@@ -103,9 +103,21 @@ func _build() -> void:
 	box.add_child(_full_btn)
 	_fps_btn = _button("FPS COUNTER", _toggle_fps)
 	box.add_child(_fps_btn)
-	box.add_child(_button("QUIT GAME", func(): get_tree().quit()))
+	var restart := _button("RESTART STORY", func(): pass)
+	restart.pressed.connect(func():
+		# Two presses so nobody wipes their progress by accident
+		if restart.text != "PRESS AGAIN TO RESTART":
+			restart.text = "PRESS AGAIN TO RESTART"
+			return
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://story.json"))
+		get_tree().paused = false
+		get_tree().reload_current_scene())
+	box.add_child(restart)
+	# Quitting from a browser tab just freezes the page, so only desktop gets it
+	if not OS.has_feature("web"):
+		box.add_child(_button("QUIT GAME", func(): get_tree().quit()))
 
-	var tip := _caption("WASD move   Mouse look   Click fire   Right click power   Shift sprint   Space jump")
+	var tip := _caption("WASD move   Mouse look   Click fire   Right click power   E use   H holster   G drop   Shift sprint   Space jump")
 	tip.add_theme_font_size_override("font_size", 13)
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

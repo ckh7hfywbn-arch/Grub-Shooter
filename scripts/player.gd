@@ -29,6 +29,10 @@ var cam: Camera3D
 var viewmodel: Node3D
 var muzzle: Node3D
 var chamber_guppy: Node3D
+var shoulder_guppy: Node3D
+var drawn := true     # blaster out (H toggles)
+var carried: Prop
+var _throw_cd := 0.0
 
 var _cooldown := 0.0
 var _guppy_ready := true
@@ -117,6 +121,13 @@ func _build_viewmodel() -> void:
 	chamber_guppy.scale = Vector3.ONE * 0.45
 	chamber_guppy.position = Vector3(0, 0.035, -0.02)
 
+	# When the blaster is put away, Guppy rides on your shoulder
+	shoulder_guppy = GrubModel.build(cam, GrubModel.OBSIDIAN, GrubModel.GUPPY_PURPLE, false, 1.6)
+	shoulder_guppy.scale = Vector3.ONE * 0.5
+	shoulder_guppy.position = Vector3(0.36, -0.25, -0.42)
+	shoulder_guppy.rotation.y = 0.5
+	shoulder_guppy.visible = false
+
 
 func _physics_process(dt: float) -> void:
 	_t += dt
@@ -181,6 +192,7 @@ func _physics_process(dt: float) -> void:
 	if (touch and touch.consume_power()) or Input.is_key_pressed(KEY_Q) or want_power:
 		try_power()
 
+	_throw_cd = maxf(_throw_cd - dt, 0.0)
 	_cooldown -= dt
 	if not _guppy_ready and _cooldown <= 0.0:
 		_guppy_return()
@@ -194,6 +206,13 @@ func _physics_process(dt: float) -> void:
 func _unhandled_input(e: InputEvent) -> void:
 	if not pc_mode:
 		return
+	if e is InputEventKey and e.pressed and not e.echo and not frozen and alive:
+		if e.keycode == KEY_H and armed and carried == null:
+			set_drawn(not drawn)
+		elif e.keycode == KEY_E:
+			_use_or_drop()
+		elif e.keycode == KEY_G and carried:
+			_drop_carried(false)
 	if e is InputEventMouseMotion:
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			_mouse += (e as InputEventMouseMotion).relative
@@ -210,6 +229,38 @@ func _unhandled_input(e: InputEvent) -> void:
 			_mouse_power = true
 
 
+func set_drawn(on: bool) -> void:
+	drawn = on
+	viewmodel.visible = on and armed
+	shoulder_guppy.visible = armed and not on
+
+
+func _use_or_drop() -> void:
+	if carried:
+		_drop_carried(false)
+		return
+	# Look for something to pick up
+	var space := get_world_3d().direct_space_state
+	var from := cam.global_position
+	var to := from - cam.global_transform.basis.z * 2.6
+	var q := PhysicsRayQueryParameters3D.create(from, to, 16)
+	var hit := space.intersect_ray(q)
+	if hit.is_empty():
+		return
+	var pr := hit.collider as Prop
+	if pr and not pr.held:
+		carried = pr
+		pr.pick()
+
+
+func _drop_carried(throw: bool) -> void:
+	if not carried:
+		return
+	var fwd := -cam.global_transform.basis.z
+	carried.drop(fwd * (11.0 if throw else 1.2) + Vector3(0, 1.5 if throw else 0.0, 0))
+	carried = null
+
+
 ## Clears held mouse buttons, used when a menu opens.
 func release_inputs() -> void:
 	_mouse_fire = false
@@ -218,6 +269,10 @@ func release_inputs() -> void:
 
 
 func _process(dt: float) -> void:
+	if carried:
+		var target := cam.global_position - cam.global_transform.basis.z * 1.1 + Vector3(0.0, -0.32, 0.0)
+		carried.global_position = carried.global_position.lerp(target, minf(dt * 18.0, 1.0))
+		carried.rotation.y += dt * 0.6
 	var hs := Vector2(velocity.x, velocity.z).length()
 	_bob += dt * hs * 1.7
 	var amt := minf(hs / SPEED, 1.0)
@@ -295,7 +350,14 @@ func _assist_info() -> Dictionary:
 
 
 func try_fire() -> void:
-	if not _guppy_ready or not alive or not armed or frozen:
+	if _throw_cd > 0.0:
+		return
+	if carried:
+		_drop_carried(true)
+		_throw_cd = 0.4
+		_mouse_fire = false
+		return
+	if not _guppy_ready or not alive or not armed or frozen or not drawn:
 		return
 	_guppy_ready = false
 	_cooldown = GUPPY_RETURN
@@ -309,7 +371,7 @@ func try_fire() -> void:
 
 
 func try_power() -> void:
-	if power < 100.0 or not _guppy_ready or not alive or not armed or frozen:
+	if power < 100.0 or not _guppy_ready or not alive or not armed or frozen or not drawn or carried:
 		return
 	power = 0.0
 	_guppy_ready = false

@@ -3,6 +3,9 @@ extends RefCounted
 ## One-shot effects: shard bursts, flashes.
 
 
+static var _shards := {}
+
+
 static func burst(parent: Node, pos: Vector3, dark: Color, glow_col: Color,
 		amount: int = 26, size: float = 1.0, flash: bool = true) -> void:
 	var root := Node3D.new()
@@ -11,15 +14,14 @@ static func burst(parent: Node, pos: Vector3, dark: Color, glow_col: Color,
 
 	for k in 2:
 		var p := CPUParticles3D.new()
-		var pm := PrismMesh.new()
-		pm.size = Vector3(0.08, 0.24, 0.08) * size
-		var mat: StandardMaterial3D
-		if k == 0:
-			mat = Mat.std(dark, 0.05, 0.5)
-		else:
-			mat = Mat.glow(glow_col, glow_col, 4.0)
-		pm.material = mat
-		p.mesh = pm
+		# Shard meshes are reused for the same colors and size
+		var key := "%s|%s|%.2f|%d" % [dark.to_html(), glow_col.to_html(), size, k]
+		if not _shards.has(key):
+			var pm := PrismMesh.new()
+			pm.size = Vector3(0.08, 0.24, 0.08) * size
+			pm.material = Mat.std(dark, 0.05, 0.5) if k == 0 else Mat.glow(glow_col, glow_col, 4.0)
+			_shards[key] = pm
+		p.mesh = _shards[key]
 		p.amount = amount
 		p.one_shot = true
 		p.explosiveness = 0.95

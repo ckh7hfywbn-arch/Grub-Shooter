@@ -32,8 +32,8 @@ func setup(pos: Vector3, dir: Vector3, speed: float, is_player: bool, dmg: float
 	if not is_player:
 		body_col = GrubModel.ROCK_BODY
 		trim_col = GrubModel.ROCK_TRIM
-	# world = 1, player = 2, enemy body = 4, enemy hitbox = 8
-	_mask = 1 | (8 if is_player else 2)
+	# world = 1, player = 2, enemy body = 4, enemy hitbox = 8, props = 16
+	_mask = 1 | 16 | (8 if is_player else 2)
 
 
 func _ready() -> void:
@@ -161,6 +161,8 @@ func _impact(pos: Vector3, collider: Object) -> void:
 		FX.ring(scene_root, pos, trim_col, 1.2)
 		FX.burst(scene_root, pos + Vector3(1.5, 0.5, 0), body_col, trim_col, 20, 1.3)
 		FX.burst(scene_root, pos + Vector3(-1.5, 0.5, 0.5), body_col, trim_col, 20, 1.3)
+	if collider is RigidBody3D:
+		(collider as RigidBody3D).apply_central_impulse(velocity.normalized() * (9.0 if power else 4.0) + Vector3(0, 2.0, 0))
 	var target: Object = collider
 	if target and target.has_meta("target"):
 		target = target.get_meta("target")

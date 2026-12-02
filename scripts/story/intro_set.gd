@@ -8,6 +8,7 @@ var mom: Node3D
 var dad: Node3D
 var ryder: Node3D
 var ryder_light: OmniLight3D
+var guppy: Node3D
 var lantern_light: OmniLight3D
 var _rng := RandomNumberGenerator.new()
 
@@ -74,6 +75,12 @@ func build() -> void:
 	lantern_light.position = Vector3(0.55, 0.6, 2.0)
 	add_child(lantern_light)
 
+	# Guppy, left with the kid
+	guppy = GuppyArt.build(self)
+	guppy.position = Vector3(-0.15, 0, 2.55)
+	guppy.rotation.y = PI
+	guppy.scale = Vector3.ONE * 0.8
+
 	# Faint moonlight rim from behind the tunnel so parents read as shapes
 	var back := OmniLight3D.new()
 	back.light_color = Color(0.4, 0.5, 1.0)
@@ -94,9 +101,9 @@ func build() -> void:
 	ryder.visible = false
 	ryder_light = OmniLight3D.new()
 	ryder_light.light_color = Color(1.0, 0.7, 0.4)
-	ryder_light.light_energy = 3.0
-	ryder_light.omni_range = 10.0
-	ryder_light.position = Vector3(0.5, 1.2, -0.2)
+	ryder_light.light_energy = 1.5
+	ryder_light.omni_range = 8.0
+	ryder_light.position = Vector3(0.55, 0.85, -0.35)
 	ryder_light.visible = false
 	ryder.add_child(ryder_light)
 	Mat.mesh(ryder_light, Mat.sphere(0.12, 8, 4), warm)
