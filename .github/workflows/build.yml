@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 env:
   GODOT_VERSION: 4.7.2-stable
 
@@ -37,3 +40,17 @@ jobs:
         with:
           name: GrubShooter-Windows
           path: build
+      - name: Publish the zip where anyone can download it without signing in
+        run: |
+          mkdir -p pkg/GrubShooter
+          cp -r build/* pkg/GrubShooter/
+          cd pkg && zip -qr GrubShooter-Windows.zip GrubShooter && cd ..
+          mkdir pub && cp pkg/GrubShooter-Windows.zip pub/
+          printf "Latest Windows build of Grub Shooter. Download GrubShooter-Windows.zip, unzip, double-click GrubShooter.exe.\n" > pub/README.md
+          cd pub
+          git init -q -b pc-builds
+          git config user.email "builds@users.noreply.github.com"
+          git config user.name "build"
+          git add -A
+          git commit -q -m "Windows build $GITHUB_SHA"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" pc-builds
