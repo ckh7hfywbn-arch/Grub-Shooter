@@ -6,6 +6,7 @@ extends CanvasLayer
 const K := preload("res://scripts/ui/ui_kit.gd")
 
 var auto_advance := false   # used by the automatic tests
+static var speaking := ""   # who has a line on screen right now (characters gesture)
 var skipping := false
 var skippable := false
 var touch_mode := false
@@ -222,6 +223,7 @@ func _input(e: InputEvent) -> void:
 func say(speaker: String, text: String) -> void:
 	if skipping:
 		return
+	speaking = speaker
 	_speaker.text = speaker
 	_speaker.add_theme_color_override("font_color", SPEAKER_COLORS.get(speaker, K.WHITE))
 	_text.text = text
@@ -254,6 +256,7 @@ func say(speaker: String, text: String) -> void:
 	_waiting = false
 	_advance = false
 	_panel.visible = false
+	speaking = ""
 
 
 ## Each line is [speaker, text].

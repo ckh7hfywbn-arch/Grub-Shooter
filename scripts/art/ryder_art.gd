@@ -20,6 +20,15 @@ const BRASS := Color(0.95, 0.7, 0.3)
 
 
 static func build(parent: Node3D) -> Node3D:
+	# the rigged Ryder (models/ryder.glb) when it's there
+	var rigged := RyderModel.make(parent)
+	if rigged:
+		return rigged
+	return build_legacy(parent)
+
+
+## The original hand-built Ryder (kept as a fallback).
+static func build_legacy(parent: Node3D) -> Node3D:
 	var root := Node3D.new()
 	parent.add_child(root)
 	var skin := Toon.mat(SKIN, {"rim": 0.3, "rim_color": Color(1.0, 0.75, 0.6)})

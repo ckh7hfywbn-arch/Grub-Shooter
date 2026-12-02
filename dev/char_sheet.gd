@@ -206,6 +206,12 @@ func _run() -> void:
 				gd = a.substr(6)
 		await _gconcept(gd)
 		return
+	if only == "ryder":
+		await _ryder_sheet()
+		return
+	if only == "rconcept":
+		await _rconcept()
+		return
 	if only == "ab":
 		await _clear()
 		var old := PlayerArt.build(turntable)
@@ -498,3 +504,70 @@ func _guppyanim() -> void:
 			turntable.rotation_degrees.y = 55
 			_look(Vector3(0, 0.75, -3.0), Vector3(0, 0.38, 0), 26)
 			await _snap("ga_%s_%d" % [c, i])
+
+
+
+func _rc(path: String) -> Node3D:
+	var m := ModelLoader._fit(ModelLoader._load_path(path), 1.86)
+	turntable.add_child(m)
+	CharMat.apply(m, 2.2)
+	return m
+
+
+func _rconcept() -> void:
+	for d in ["a", "b", "c"]:
+		var p := "/tmp/rconcept/ryder_%s.glb" % d
+		await _clear()
+		turntable.rotation_degrees.y = 0
+		_rc(p)
+		_look(Vector3(0, 1.05, -5.6), Vector3(0, 1.0, 0), 26)
+		await _turn("r%s" % d, 1.0, 5.6)
+		turntable.rotation_degrees.y = -22
+		_look(Vector3(-0.15, 1.72, -1.6), Vector3(0, 1.6, 0), 32)
+		await _snap("r%s_e_face" % d)
+	await _clear()
+	turntable.rotation_degrees.y = 0
+	var xs := [-1.3, 0.0, 1.3]
+	for i in 3:
+		var h := _rc("/tmp/rconcept/ryder_%s.glb" % ["a", "b", "c"][i])
+		h.position.x = xs[i]
+		h.rotation_degrees.y = [-20, 0, 20][i]
+	var pl := PlayerModel.build(turntable, "default", false, "idle")
+	pl.position = Vector3(2.4, 0, 0.3)
+	_look(Vector3(0.4, 1.1, -6.2), Vector3(0.4, 0.95, 0), 34)
+	await _snap("r_lineup")
+
+
+
+func _ryder_sheet() -> void:
+	await _clear()
+	turntable.rotation_degrees.y = 0
+	var r := RyderModel.make(turntable)
+	r.set_process(false)
+	r.ap.play("idle")
+	r.ap.seek(0.0, true)
+	r.ap.pause()
+	_look(Vector3(0, 1.0, -5.4), Vector3(0, 0.92, 0), 26)
+	await _turn("ry", 1.0, 5.4)
+	turntable.rotation_degrees.y = -25
+	_look(Vector3(-0.15, 1.62, -1.6), Vector3(0, 1.5, 0), 32)
+	await _snap("ry_e_face")
+	turntable.rotation_degrees.y = float(OS.get_environment("RY_YAW")) if OS.get_environment("RY_YAW") != "" else -30.0
+	_look(Vector3(0, 1.0, -5.0), Vector3(0, 0.92, 0), 28)
+	for c in ["idle", "walk", "talk", "sip", "wave", "laugh", "point", "give", "nod"]:
+		r.ap.play(c)
+		var L := r.ap.get_animation(c).length
+		for i in 2:
+			r.ap.seek(L * [0.3, 0.7][i], true)
+			r.ap.pause()
+			await _snap("ry_anim_%s_%d" % [c, i])
+	# next to the player for scale
+	await _clear()
+	turntable.rotation_degrees.y = 0
+	var r2 := RyderModel.make(turntable)
+	r2.set_process(false)
+	r2.position.x = 0.6
+	var pl := PlayerModel.build(turntable, "default", true, "idle")
+	pl.position.x = -0.6
+	_look(Vector3(0, 1.0, -4.6), Vector3(0, 0.9, 0), 30)
+	await _snap("ry_scale")

@@ -247,6 +247,7 @@ func _i_ryder() -> void:
 	var tw := create_tween()
 	tw.tween_property(r, "rotation:y", PI * 0.85, 0.7)
 	await _tw(tw)
+	_gesture(r, "wave")
 	_look = INTRO_OFF + Vector3(0.6, 1.0, 1.5)
 	await ui.say_lines([
 		["RYDER", "Well now. A little one, out here at this hour."],
@@ -496,7 +497,8 @@ func _blaster_handoff() -> void:
 	await _tw(back)
 	var d := cut_cam.position - (r.position + HOME_OFF)
 	r.rotation.y = atan2(-d.x, -d.z)
-	await _wait(0.3)
+	_gesture(r, "give")
+	await _wait(0.6)
 	p.armed = true
 	p.set_drawn(true)
 	main.hud.visible = true
@@ -526,11 +528,13 @@ func _lab_tour() -> void:
 		["RYDER", "That's the play pen. Grubs you're not using hang out there. Safe, fed, and out of trouble."],
 	])
 	_shot(L + Vector3(-4.6, 1.8, 0.8), L + Vector3(-9.0, 1.2, -2.4))
+	_gesture(lab.ryder, "point")
 	await ui.say_lines([
 		["RYDER", "Capsules. Empty ones go in your bag. Grubs you find out in the wild ride in them till you get home."],
 		["RYDER", "Bring them back here and stow them in the pen, train them, or upgrade them."],
 	])
 	_shot(L + Vector3(0.0, 2.0, -1.0), L + Vector3(-2.6, 1.0, -5.9))
+	_gesture(lab.ryder, "point")
 	await ui.say_lines([
 		["RYDER", "Upgrade bench and training ring. That's where a good Grub turns into a great one."],
 		["RYDER", "Take a few capsules. You'll want them once you start finding wild Grubs."],
@@ -856,3 +860,10 @@ func _tw(tw: Tween) -> void:
 		await get_tree().process_frame
 	if ui.skipping:
 		tw.kill()
+
+
+
+## Rigged characters play a gesture; the old built-in bodies ignore it.
+func _gesture(who: Node3D, clip: String) -> void:
+	if who is RyderModel:
+		(who as RyderModel).play(clip)
