@@ -1,14 +1,19 @@
 class_name Wardrobe
 extends CanvasLayer
-## Pick an outfit. A little turntable shows your character; Left/Right or
-## the arrows change the fit, Enter or Done saves it.
+## Your look, one slot at a time: jacket colorway, hair, pants, boots,
+## gloves, goggles, armor and gear. A turntable shows the result live.
+## Left/Right (or the arrows) change the item, Up/Down or the tabs change
+## the slot, Enter or Done saves it.
 
 const K := preload("res://scripts/ui/ui_kit.gd")
 
 signal closed(outfit: String)
 
 var outfit := "default"
-var _idx := 0
+var look := PlayerLook.defaults()
+var _slot := 0
+var _tabs: Array[Button] = []
+var _slot_label: Label
 var _vp: SubViewport
 var _model_root: Node3D
 var _model: Node3D
@@ -24,9 +29,14 @@ func _ready() -> void:
 	_build()
 
 
-func open(current: String) -> void:
-	outfit = current
-	_idx = maxi(PlayerArt.OUTFIT_ORDER.find(current), 0)
+## `current` is a PlayerLook dictionary (or an old outfit id).
+func open(current: Variant) -> void:
+	look = PlayerLook.normalize(current)
+	outfit = look.color
+	_slot = 0
+	if _model:
+		_model.queue_free()
+	_model = PlayerModel.build(_model_root, look, true, "pose", 1.3)
 	_show_outfit()
 	visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -58,6 +68,20 @@ func _build() -> void:
 	title.add_theme_constant_override("outline_size", 8)
 	_root.add_child(title)
 
+	var tabs := HBoxContainer.new()
+	tabs.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	tabs.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	tabs.offset_top = 104
+	tabs.add_theme_constant_override("separation", 8)
+	_root.add_child(tabs)
+	for i in PlayerLook.SLOT_ORDER.size():
+		var slot: String = PlayerLook.SLOT_ORDER[i]
+		var tb := _btn(PlayerLook.SLOT_NAMES[slot], func(): _pick_slot(i), 0)
+		tb.custom_minimum_size = Vector2(0, 40)
+		tb.add_theme_font_size_override("font_size", 20)
+		tabs.add_child(tb)
+		_tabs.append(tb)
+
 	var svc := SubViewportContainer.new()
 	svc.stretch = true
 	svc.set_anchors_preset(Control.PRESET_CENTER)
@@ -65,7 +89,7 @@ func _build() -> void:
 	svc.grow_vertical = Control.GROW_DIRECTION_BOTH
 	svc.offset_left = -260
 	svc.offset_right = 260
-	svc.offset_top = -270
+	svc.offset_top = -240
 	svc.offset_bottom = 230
 	_root.add_child(svc)
 	_vp = SubViewport.new()
@@ -112,6 +136,17 @@ func _build() -> void:
 	_name.add_theme_color_override("font_outline_color", K.INK)
 	_name.add_theme_constant_override("outline_size", 7)
 	_root.add_child(_name)
+	_slot_label = Label.new()
+	_slot_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_slot_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_slot_label.offset_top = -196
+	_slot_label.offset_left = -300
+	_slot_label.offset_right = 300
+	_slot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_slot_label.add_theme_font_override("font", K.display())
+	_slot_label.add_theme_font_size_override("font_size", 20)
+	_slot_label.add_theme_color_override("font_color", K.VIOLET_HOT)
+	_root.add_child(_slot_label)
 
 	var row := HBoxContainer.new()
 	row.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -142,18 +177,30 @@ func _btn(text: String, cb: Callable, w: int) -> Button:
 	return b
 
 
+## Next / previous item in the current slot.
 func _step(d: int) -> void:
-	var n := PlayerArt.OUTFIT_ORDER.size()
-	_idx = (_idx + d + n) % n
+	var slot: String = PlayerLook.SLOT_ORDER[_slot]
+	var opts := PlayerLook.ids(slot)
+	var i := maxi(opts.find(look[slot]), 0)
+	look[slot] = opts[(i + d + opts.size()) % opts.size()]
+	outfit = look.color
+	_show_outfit()
+
+
+func _pick_slot(i: int) -> void:
+	_slot = (i + PlayerLook.SLOT_ORDER.size()) % PlayerLook.SLOT_ORDER.size()
 	_show_outfit()
 
 
 func _show_outfit() -> void:
-	outfit = PlayerArt.OUTFIT_ORDER[_idx]
-	_name.text = PlayerArt.OUTFIT_NAMES[outfit]
+	var slot: String = PlayerLook.SLOT_ORDER[_slot]
+	var opts := PlayerLook.ids(slot)
+	_name.text = PlayerLook.option_name(slot, look[slot])
+	_slot_label.text = "%s   %d / %d" % [PlayerLook.SLOT_NAMES[slot], opts.find(look[slot]) + 1, opts.size()]
+	for i in _tabs.size():
+		_tabs[i].modulate = Color(1, 1, 1) if i == _slot else Color(0.6, 0.6, 0.7)
 	if _model:
-		_model.queue_free()
-	_model = PlayerModel.build(_model_root, outfit, true, "pose", 1.3)
+		PlayerModel.apply_look(_model, look)
 
 
 func _process(dt: float) -> void:
@@ -170,6 +217,10 @@ func _input(e: InputEvent) -> void:
 			_step(-1)
 		KEY_RIGHT, KEY_D:
 			_step(1)
+		KEY_UP, KEY_W:
+			_pick_slot(_slot - 1)
+		KEY_DOWN, KEY_S, KEY_TAB:
+			_pick_slot(_slot + 1)
 		KEY_ENTER, KEY_KP_ENTER, KEY_E, KEY_ESCAPE:
 			close()
 	get_viewport().set_input_as_handled()

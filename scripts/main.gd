@@ -28,7 +28,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var testing := false
 	for a in args:
-		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook="):
+		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--tptest="):
 			testing = true
 	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
 	pc_mode = (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) and not ("--touch" in args)
@@ -144,6 +144,8 @@ func _ready() -> void:
 			_run_looktest(a.trim_prefix("--looktest="))
 		elif a.begins_with("--guppylook="):
 			_run_guppylook(a.trim_prefix("--guppylook="))
+		elif a.begins_with("--tptest="):
+			_run_tptest(a.trim_prefix("--tptest="))
 		elif a.begins_with("--storytest="):
 			_run_storytest(a.trim_prefix("--storytest="))
 
@@ -804,6 +806,104 @@ func _run_looktest(dir: String) -> void:
 		_place(world.ground_point(p.x, p.z) + Vector3(0, 0.1, 0), s[2], s[3])
 		await _wait(0.6)
 		await _snap(dir, s[0])
+	get_tree().quit()
+
+
+## Third-person check: every body state in the real woods, plus first person
+## unchanged. Run: --tptest=DIR --nostory
+func _run_tptest(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	raider.set_physics_process(false)
+	hud.visible = true
+	await _wait(1.2)
+	var fails := 0
+	var p0 := Vector3(-4, 0, -40)
+	_place(world.ground_point(p0.x, p0.z) + Vector3(0, 0.3, 0), 180.0, -8.0)
+	await _wait(0.8)
+	await _snap(dir, "t00_first_person")
+	player.set_third_person(true)
+	await _wait(0.6)
+	await _snap(dir, "t01_tp_aim_idle")
+	var ok := player.cam.position.length() > 1.0 and player.body.visible
+	print("TP camera pulled back: ", ok)
+	fails += 0 if ok else 1
+	var key := func(k: Key, on: bool):
+		var ev := InputEventKey.new()
+		ev.keycode = k
+		ev.physical_keycode = k
+		ev.pressed = on
+		Input.parse_input_event(ev)
+	key.call(KEY_W, true)
+	await _wait(0.7)
+	await _snap(dir, "t02_tp_run_drawn")
+	print("anim while running: ", player._body_anim)
+	key.call(KEY_SHIFT, true)
+	await _wait(0.6)
+	await _snap(dir, "t03_tp_sprint")
+	print("anim while sprinting: ", player._body_anim)
+	key.call(KEY_SHIFT, false)
+	key.call(KEY_W, false)
+	await _wait(0.6)
+	player.try_fire()
+	await _wait(0.05)
+	await _snap(dir, "t04_tp_shoot")
+	await _wait(1.6)
+	key.call(KEY_SPACE, true)
+	await _wait(0.25)
+	key.call(KEY_SPACE, false)
+	await _snap(dir, "t05_tp_jump")
+	await _wait(1.2)
+	key.call(KEY_C, true)
+	await _wait(0.6)
+	await _snap(dir, "t06_tp_crouch")
+	print("crouch eye height: ", snappedf(player.head.position.y, 0.01), " anim ", player._body_anim)
+	fails += 0 if player.head.position.y < 1.4 else 1
+	key.call(KEY_C, false)
+	await _wait(0.5)
+	player.set_drawn(false)
+	await _wait(0.8)
+	await _snap(dir, "t07_tp_holstered_guppy")
+	key.call(KEY_W, true)
+	await _wait(0.6)
+	await _snap(dir, "t08_tp_walk_holstered")
+	key.call(KEY_W, false)
+	await _wait(0.4)
+	key.call(KEY_E, true)
+	await _wait(0.25)
+	key.call(KEY_E, false)
+	await _snap(dir, "t09_tp_interact")
+	await _wait(0.8)
+	var fwd := -player.cam.global_basis.z
+	fwd.y = 0
+	raider.activate(player.global_position + fwd.normalized() * 9.0)
+	await _wait(0.8)
+	await _snap(dir, "t10_tp_raider_alert")
+	player.set_drawn(true)
+	await _wait(0.6)
+	await _snap(dir, "t11_tp_combat_ready")
+	player.set_third_person(false)
+	await _wait(0.6)
+	await _snap(dir, "t12_back_to_first_person")
+	ok = player.cam.position.length() < 0.2 and player.viewmodel.visible
+	print("FP restored: ", ok)
+	fails += 0 if ok else 1
+	# Ryder's home, third person, both holstered and drawn
+	raider.park()
+	var home := Home.new()
+	home.position = Story.HOME_OFF
+	add_child(home)
+	home.build()
+	player.set_third_person(true)
+	_place(Story.HOME_OFF + Vector3(3.0, 0.1, 4.2), -20.0, -10.0)
+	await _wait(1.0)
+	await _snap(dir, "t13_home_tp_drawn")
+	player.set_drawn(false)
+	await _wait(0.8)
+	await _snap(dir, "t14_home_tp_holstered")
+	player.set_look({"color": "ember", "hair": "night", "pants": "sand", "boots": "coal", "armor": "plate", "gear": "bandolier"})
+	await _wait(0.5)
+	await _snap(dir, "t15_home_tp_new_look")
+	print("TPTEST DONE, fails=", fails)
 	get_tree().quit()
 
 

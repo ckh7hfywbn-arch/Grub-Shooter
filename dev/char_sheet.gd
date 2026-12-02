@@ -143,18 +143,33 @@ func _run() -> void:
 	if only == "rigged":
 		await _rigged("raider", 2.05)
 		return
+	if only == "panim":
+		var clips := ["aim_idle", "aim_run", "sprint", "jump", "fall", "land", "crouch", "crouch_walk", "interact", "shoot", "walk", "run"]
+		for c in clips:
+			await _clear()
+			var m := PlayerModel.build(turntable, "default", true, c)
+			var ap := PlayerModel.anim_player(m)
+			ap.play(c, 0.0)
+			ap.seek(ap.get_animation(c).length * (0.35 if c in ["land", "interact", "shoot", "jump"] else 0.25), true)
+			ap.pause()
+			turntable.rotation_degrees.y = -90
+			_look(Vector3(0, 1.1, -6.2), Vector3(0, 1.0, 0), 26)
+			await _snap("pa_%s" % c)
+		return
 	if only == "wardrobe":
 		var w := Wardrobe.new()
 		add_child(w)
-		w.open("default")
+		w.open(PlayerLook.defaults())
 		await get_tree().create_timer(1.2).timeout
-		await _snap("wd_default")
-		w._step(1)
-		await get_tree().create_timer(1.2).timeout
-		await _snap("wd_next")
-		w._step(3)
-		await get_tree().create_timer(1.6).timeout
-		await _snap("wd_next2")
+		await _snap("wd_0_default")
+		var steps := [[1, 3], [2, 2], [3, 2], [6, 3], [7, 3]]
+		var n := 1
+		for st in steps:
+			w._pick_slot(st[0])
+			w._step(st[1])
+			await get_tree().create_timer(0.9).timeout
+			await _snap("wd_%d_%s" % [n, PlayerLook.SLOT_ORDER[st[0]]])
+			n += 1
 		return
 	if only == "pmodel":
 		for o in ["default", "ember", "violet"]:

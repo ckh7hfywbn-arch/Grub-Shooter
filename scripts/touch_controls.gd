@@ -32,6 +32,8 @@ var _press_fire := 0.0
 var _press_jump := 0.0
 var _press_power := 0.0
 var _holster := false
+var _view := false
+var _press_view := 0.0
 var _drop := false
 var _press_holster := 0.0
 var _press_drop := 0.0
@@ -77,6 +79,12 @@ func flash_power() -> void:
 	_power_flash = 2.4
 
 
+func consume_view() -> bool:
+	var v := _view
+	_view = false
+	return v
+
+
 func consume_holster() -> bool:
 	var h := _holster
 	_holster = false
@@ -109,7 +117,10 @@ func _input(e: InputEvent) -> void:
 		if t.pressed:
 			var p := t.position
 			var ks := _ks()
-			if p.distance_to(UiLayout.holster_pos(size)) < (SMALL_R + 8) * ks and player and player.armed:
+			if p.distance_to(UiLayout.view_pos(size)) < (SMALL_R + 8) * ks and player:
+				_view = true
+				_press_view = 1.0
+			elif p.distance_to(UiLayout.holster_pos(size)) < (SMALL_R + 8) * ks and player and player.armed:
 				_holster = true
 				_press_holster = 1.0
 			elif _carrying() and p.distance_to(UiLayout.drop_pos(size)) < (SMALL_R + 8) * ks:
@@ -162,6 +173,7 @@ func _process(dt: float) -> void:
 	_press_jump = maxf(_press_jump - dt * 5.0, 0.0)
 	_press_power = maxf(_press_power - dt * 4.0, 0.0)
 	_press_holster = maxf(_press_holster - dt * 5.0, 0.0)
+	_press_view = maxf(_press_view - dt * 5.0, 0.0)
 	_power_flash = maxf(_power_flash - dt, 0.0)
 	_press_drop = maxf(_press_drop - dt * 5.0, 0.0)
 	if _was_loaded and not guppy_loaded:
@@ -191,6 +203,8 @@ func _draw() -> void:
 	_draw_fire(fire_pos())
 	if player and player.armed:
 		_draw_small(UiLayout.holster_pos(size), "DRAW" if not player.drawn else "HOLSTER", _press_holster, K.VIOLET)
+	if player:
+		_draw_small(UiLayout.view_pos(size), "1ST" if player.third_person else "3RD", _press_view, K.TEAL)
 	if _carrying():
 		_draw_small(UiLayout.drop_pos(size), "DROP", _press_drop, K.AMBER)
 

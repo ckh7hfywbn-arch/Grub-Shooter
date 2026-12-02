@@ -27,6 +27,7 @@ var intro: IntroSet
 var wardrobe: Wardrobe
 var cut_cam: Camera3D
 var outfit := "default"
+var look := PlayerLook.defaults()
 var done := false
 var grubs: Dictionary = GrubData.fresh()
 var arsenal_unlocked := false
@@ -54,6 +55,7 @@ func setup(m: Node) -> void:
 	main = m
 	load_save()
 	main.player.set_outfit(outfit)
+	main.player.set_look(look)
 	ui = StoryUI.new()
 	ui.touch_mode = not main.pc_mode
 	add_child(ui)
@@ -112,6 +114,8 @@ func load_save() -> void:
 		if ml is Array:
 			mission_list_saved = ml
 		outfit = str(d.get("outfit", "default"))
+		look = PlayerLook.normalize(d.get("look", outfit))
+		outfit = look.color
 		var st: Variant = d.get("stash", {})
 		if st is Dictionary:
 			stash = st
@@ -121,7 +125,7 @@ func save() -> void:
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify({"done": done, "arsenal": arsenal_unlocked, "grubs": grubs,
-				"missions": missions.list if missions else [], "outfit": outfit, "stash": stash}))
+				"missions": missions.list if missions else [], "outfit": outfit, "look": look, "stash": stash}))
 
 
 # ------------------------------------------------------------------ flow
@@ -577,10 +581,12 @@ func _act(id: String) -> void:
 	p.frozen = true
 	match id:
 		"wardrobe":
-			wardrobe.open(outfit)
+			wardrobe.open(look)
 			var o: String = await wardrobe.closed
 			outfit = o
+			look = wardrobe.look.duplicate()
 			main.player.set_outfit(outfit)
+			main.player.set_look(look)
 			save()
 			if main.pc_mode:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

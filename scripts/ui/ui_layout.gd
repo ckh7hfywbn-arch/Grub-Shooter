@@ -55,6 +55,11 @@ static func holster_pos(size: Vector2) -> Vector2:
 	return Vector2(size.x - i.z - 200, size.y - i.w - 240)
 
 
+## First / third person toggle, just above the holster button.
+static func view_pos(size: Vector2) -> Vector2:
+	return holster_pos(size) + Vector2(0, -110)
+
+
 static func drop_pos(size: Vector2) -> Vector2:
 	var i := insets(size)
 	return Vector2(size.x - i.z - 290, size.y - i.w - 160)

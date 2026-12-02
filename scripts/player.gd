@@ -38,6 +38,25 @@ const _SHOULDER_BASE := Vector3(0.4, -0.33, -0.56)
 var _shoulder: Node3D
 var _shoulder_mat: ShaderMaterial
 var drawn := true     # blaster out (H toggles)
+## Third person (V toggles): an over-the-shoulder camera and your animated body.
+var third_person := false
+var crouching := false        # C or Ctrl held
+var body: Node3D              # the rigged player model (PlayerModel)
+var _body_ap: AnimationPlayer
+var _body_anim := ""
+var _body_speed := 1.0
+var _oneshot_t := 0.0
+var _air_t := 0.0
+var _tp_blaster: Node3D
+var _tp_muzzle: Node3D
+var _tp_chamber: GuppyRig
+var _tp_shoulder: GuppyRig
+var _tp_cam_off := Vector3.ZERO
+var _tp_fill: OmniLight3D
+var _look := PlayerLook.defaults()
+const TP_OFFSET := Vector3(0.5, 0.12, 2.15)   # camera over the right shoulder
+const EYE_STAND := 1.62
+const EYE_CROUCH := 1.15
 var carried: Prop
 var _throw_cd := 0.0
 # Obsidian Burst wind-up
@@ -105,6 +124,7 @@ func _ready() -> void:
 	lamp.position = Vector3(0.3, 0.2, -0.2)
 	cam.add_child(lamp)
 	_build_viewmodel()
+	_build_body()
 
 
 func _build_viewmodel() -> void:
@@ -112,6 +132,14 @@ func _build_viewmodel() -> void:
 	viewmodel.position = _vm_base
 	viewmodel.scale = Vector3.ONE * 0.8
 	cam.add_child(viewmodel)
+	muzzle = _blaster_meshes(viewmodel)
+	var brass := Mat.std(Color(0.8, 0.55, 0.22), 0.3, 0.9)
+	_build_cradle(brass)
+
+
+## The Grub Blaster's body under `vm`; returns its muzzle point.
+func _blaster_meshes(vm: Node3D) -> Node3D:
+	var viewmodel := vm
 	var metal := Mat.std(Color(0.22, 0.32, 0.35), 0.35, 0.75)
 	var dark := Mat.std(Color(0.07, 0.08, 0.11), 0.5, 0.5)
 	var brass := Mat.std(Color(0.8, 0.55, 0.22), 0.3, 0.9)
@@ -125,13 +153,16 @@ func _build_viewmodel() -> void:
 	for z: float in [-0.3, -0.44]:
 		Mat.mesh(viewmodel, Mat.cyl(0.054, 0.054, 0.025, 12), brass, Vector3(0, 0.01, z), Vector3(90, 0, 0))
 	Mat.mesh(viewmodel, Mat.torus(0.04, 0.066, 16), teal, Vector3(0, 0.01, -0.54), Vector3(90, 0, 0))
-	muzzle = Node3D.new()
-	muzzle.position = Vector3(0, 0.01, -0.6)
-	viewmodel.add_child(muzzle)
+	var mz := Node3D.new()
+	mz.position = Vector3(0, 0.01, -0.6)
+	viewmodel.add_child(mz)
 	Mat.mesh(viewmodel, Mat.box(Vector3(0.075, 0.18, 0.09)), dark, Vector3(0, -0.15, 0.13), Vector3(-18, 0, 0))
 	Mat.mesh(viewmodel, Mat.cyl(0.036, 0.036, 0.2, 10), brass, Vector3(0.085, -0.02, 0.04), Vector3(90, 0, 0))
 	Mat.mesh(viewmodel, Mat.sphere(0.016, 8, 4), teal, Vector3(-0.068, 0.05, 0.1))
+	return mz
 
+
+func _build_cradle(brass: StandardMaterial3D) -> void:
 	# Guppy rides on top of the blaster in an open brass cradle
 	var holder := Node3D.new()
 	holder.position = Vector3(0, 0.12, -0.04)
@@ -263,7 +294,10 @@ func _physics_process(dt: float) -> void:
 	if input.length() > 1.0:
 		input = input.normalized()
 	var dir := transform.basis * Vector3(input.x, 0, input.y)
-	var spd := SPEED * (SPRINT if pc_mode and Input.is_key_pressed(KEY_SHIFT) else 1.0)
+	crouching = pc_mode and (Input.is_key_pressed(KEY_C) or Input.is_key_pressed(KEY_CTRL))
+	var spd := SPEED * (SPRINT if pc_mode and Input.is_key_pressed(KEY_SHIFT) and not crouching else 1.0)
+	if crouching:
+		spd *= 0.55
 	velocity.x = lerpf(velocity.x, dir.x * spd, minf(12.0 * dt, 1.0))
 	velocity.z = lerpf(velocity.z, dir.z * spd, minf(12.0 * dt, 1.0))
 	if not is_on_floor():
@@ -271,8 +305,9 @@ func _physics_process(dt: float) -> void:
 	var want_jump := Input.is_key_pressed(KEY_SPACE)
 	if touch and touch.consume_jump():
 		want_jump = true
-	if want_jump and is_on_floor():
+	if want_jump and is_on_floor() and not crouching:
 		velocity.y = JUMP
+		_body_oneshot("jump", 0.3)
 	move_and_slide()
 
 	if (touch and touch.fire_held) or Input.is_key_pressed(KEY_F) or _mouse_fire:
@@ -282,6 +317,8 @@ func _physics_process(dt: float) -> void:
 			set_drawn(not drawn)
 		if touch.consume_drop() and carried:
 			_drop_carried(false)
+		if touch.consume_view():
+			set_third_person(not third_person)
 	var want_power := _mouse_power
 	_mouse_power = false
 	if (touch and touch.consume_power()) or Input.is_key_pressed(KEY_Q) or want_power:
@@ -306,8 +343,11 @@ func _unhandled_input(e: InputEvent) -> void:
 			set_drawn(not drawn)
 		elif e.keycode == KEY_E:
 			_use_or_drop()
+			_body_oneshot("interact")
 		elif e.keycode == KEY_G and carried:
 			_drop_carried(false)
+		elif e.keycode == KEY_V:
+			set_third_person(not third_person)
 	if e is InputEventMouseMotion:
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			_mouse += (e as InputEventMouseMotion).relative
@@ -327,8 +367,8 @@ func _unhandled_input(e: InputEvent) -> void:
 
 func set_drawn(on: bool) -> void:
 	drawn = on
-	viewmodel.visible = on and armed
-	_shoulder.visible = armed and not on
+	viewmodel.visible = on and armed and not third_person
+	_shoulder.visible = armed and not on and not third_person
 
 
 func _use_or_drop() -> void:
@@ -337,7 +377,7 @@ func _use_or_drop() -> void:
 		return
 	# Look for something to pick up
 	var space := get_world_3d().direct_space_state
-	var from := cam.global_position
+	var from := head.global_position
 	var to := from - cam.global_transform.basis.z * 2.6
 	var q := PhysicsRayQueryParameters3D.create(from, to, 16)
 	var hit := space.intersect_ray(q)
@@ -366,7 +406,7 @@ func apply_grub(g: Dictionary) -> void:
 		return
 	trim_color = col
 	var on: bool = g.get("variant", "nightglass") != "nightglass"
-	for rig: GuppyRig in [chamber_guppy, shoulder_guppy]:
+	for rig: GuppyRig in [chamber_guppy, shoulder_guppy, _tp_chamber, _tp_shoulder]:
 		if rig:
 			rig.set_variant(col, on)
 
@@ -381,6 +421,8 @@ func release_inputs() -> void:
 func _process(dt: float) -> void:
 	if carried:
 		var target := cam.global_position - cam.global_transform.basis.z * 1.1 + Vector3(0.0, -0.32, 0.0)
+		if third_person:
+			target = global_position - global_basis.z * 0.7 + Vector3(0, 1.15, 0)
 		carried.global_position = carried.global_position.lerp(target, minf(dt * 18.0, 1.0))
 		carried.rotation.y += dt * 0.6
 	var hs := Vector2(velocity.x, velocity.z).length()
@@ -496,7 +538,10 @@ func _process(dt: float) -> void:
 	if shoulder_guppy and shoulder_guppy.visible:
 		shoulder_guppy.want("alert" if _enemy_near() else "ride")
 	_shake = maxf(_shake - dt * 2.5, 0.0)
-	cam.position = Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.06
+	head.position.y = lerpf(head.position.y, EYE_CROUCH if crouching else EYE_STAND, minf(dt * 10.0, 1.0))
+	_tp_cam_off = _tp_cam_off.lerp(_third_person_offset(), minf(dt * 12.0, 1.0))
+	cam.position = _tp_cam_off + Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.06
+	_update_body(dt)
 
 
 func _aim_dir() -> Vector3:
@@ -520,7 +565,7 @@ func _aim_dir() -> Vector3:
 		if d < 45.0 and fwd.angle_to(to) < cone:
 			var flat_v: Vector3 = raider.velocity * Vector3(1, 0, 1)
 			target = chest + flat_v * (d / 44.0)
-	return (target - muzzle.global_position).normalized()
+	return (target - shot_origin()).normalized()
 
 
 func _assist_info() -> Dictionary:
@@ -558,11 +603,12 @@ func try_fire() -> void:
 	chamber_guppy.visible = false
 	_landed = false
 	var fdir := _aim_dir()
-	main.spawn_shot(muzzle.global_position, fdir, GrubData.speed(grub), true, GrubData.damage(grub), false, self)
-	FX.muzzle(main, muzzle.global_position, fdir, trim_color.lerp(Color(0.4, 0.95, 1.0), 0.4))
+	main.spawn_shot(shot_origin(), fdir, GrubData.speed(grub), true, GrubData.damage(grub), false, self)
+	FX.muzzle(main, shot_origin(), fdir, trim_color.lerp(Color(0.4, 0.95, 1.0), 0.4))
 	main.sfx.play("muzzle", -9.0)
 	_last_shot_power = false
 	_fidget = ""
+	_body_oneshot("shoot")
 	_recoil = 1.0
 	_kick = 0.03
 	_shake = maxf(_shake, 0.2)
@@ -613,9 +659,10 @@ func _launch_burst() -> void:
 	chamber_guppy.visible = false
 	_landed = false
 	var bdir := _aim_dir()
-	main.spawn_shot(muzzle.global_position, bdir, GrubData.speed(grub) * 0.86, true, GrubData.burst_damage(grub), true, self)
-	FX.muzzle(main, muzzle.global_position, bdir, GrubModel.GUPPY_PURPLE, true)
+	main.spawn_shot(shot_origin(), bdir, GrubData.speed(grub) * 0.86, true, GrubData.burst_damage(grub), true, self)
+	FX.muzzle(main, shot_origin(), bdir, GrubModel.GUPPY_PURPLE, true)
 	_shards.visible = false
+	_body_oneshot("shoot")
 	_recoil = 1.6
 	_kick = 0.09
 	_shake = 1.0
@@ -735,3 +782,181 @@ func take_damage(d: float) -> void:
 	if health <= 0.0:
 		alive = false
 		died.emit()
+
+
+
+# ================================================================ your body
+## The rigged player model: drawn in third person, and only as a shadow in
+## first person. Carries the same Grub Blaster and the same Guppy.
+func _build_body() -> void:
+	body = PlayerModel.build(self, _look, true, "idle", 2.2, 1.86)
+	if body == null:
+		return
+	_body_ap = PlayerModel.anim_player(body)
+	_tp_shoulder = PlayerModel.shoulder_guppy(body)
+	if _tp_shoulder:
+		_tp_shoulder.personality = false
+	var att := PlayerModel.attach(body, "hand.R")
+	if att:
+		# Seat the blaster in the right hand: measure the hand in the aiming
+		# pose once, so the barrel points straight ahead from the grip there.
+		var sk := att.get_parent() as Skeleton3D
+		var hb := sk.find_bone("hand.R")
+		_body_ap.play("aim_idle", 0.0)
+		_body_ap.seek(0.0, true)
+		var hand := sk.get_bone_global_pose(hb)
+		var want := Basis(Vector3.UP, PI)      # barrel along his front (+Z in the skeleton)
+		var orient := Node3D.new()
+		orient.transform = Transform3D(hand.basis.inverse() * want,
+				hand.basis.inverse() * (want * Vector3(0.0, 0.03, -0.05)))
+		att.add_child(orient)
+		_body_ap.play("idle", 0.0)
+		_tp_blaster = Node3D.new()
+		_tp_blaster.scale = Vector3.ONE * 0.9
+		_tp_blaster.position = Vector3(0, 0.15, -0.13) * 0.9   # grip at the hand
+		orient.add_child(_tp_blaster)
+		_tp_muzzle = _blaster_meshes(_tp_blaster)
+		var holder := Node3D.new()
+		holder.position = Vector3(0, 0.12, -0.04)
+		_tp_blaster.add_child(holder)
+		var brass := Mat.std(Color(0.8, 0.55, 0.22), 0.3, 0.9)
+		for x: float in [-0.055, 0.055]:
+			Mat.mesh(holder, Mat.box(Vector3(0.022, 0.03, 0.3)), brass, Vector3(x, -0.035, 0.0))
+		_tp_chamber = GuppyRig.make(holder, 0.77, "chamber")
+		_tp_chamber.scale = Vector3.ONE * 0.45
+		_tp_chamber.position = Vector3(0, 0.035, -0.02)
+	# a soft fill that travels with the third-person camera so you read in the dark
+	_tp_fill = OmniLight3D.new()
+	_tp_fill.light_color = Color(0.8, 0.82, 1.0)
+	_tp_fill.light_energy = 0.9
+	_tp_fill.omni_range = 4.5
+	_tp_fill.shadow_enabled = false
+	_tp_fill.position = Vector3(-0.4, 0.5, 0.4)
+	cam.add_child(_tp_fill)
+	_apply_view()
+
+
+## Switches between first person and the over-the-shoulder view.
+func set_third_person(on: bool) -> void:
+	third_person = on
+	_apply_view()
+
+
+func _apply_view() -> void:
+	if viewmodel:
+		viewmodel.visible = drawn and armed and not third_person
+	if _shoulder:
+		_shoulder.visible = armed and not drawn and not third_person
+	if _tp_fill:
+		_tp_fill.visible = third_person
+	if body:
+		var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if third_person \
+				else GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		for gi in body.find_children("*", "GeometryInstance3D", true, false):
+			(gi as GeometryInstance3D).cast_shadow = mode
+
+
+## Your look from the wardrobe, on your body and the shoulder in view.
+func set_look(look: Dictionary) -> void:
+	_look = PlayerLook.normalize(look)
+	if body:
+		PlayerModel.apply_look(body, _look)
+		_apply_view()
+	if _shoulder_mat:
+		_shoulder_mat.set_shader_parameter("albedo", PlayerLook.jacket_color(_look).darkened(0.35))
+
+
+func shot_origin() -> Vector3:
+	if third_person and _tp_muzzle:
+		return _tp_muzzle.global_position
+	return muzzle.global_position
+
+
+## Where the camera sits relative to the head: nothing in first person;
+## over the right shoulder in third, pulled in if a wall is in the way.
+func _third_person_offset() -> Vector3:
+	if not third_person:
+		return Vector3.ZERO
+	var want := TP_OFFSET
+	var from := head.global_position
+	var to := head.to_global(want)
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1)
+	q.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		var d := maxf(from.distance_to(hit.position) - 0.25, 0.35)
+		want = want.normalized() * d
+	return want
+
+
+func _body_oneshot(anim: String, hold: float = -1.0) -> void:
+	if _body_ap == null or not _body_ap.has_animation(anim):
+		return
+	# a shot while moving doesn't stop the legs; the arms kick in the blaster
+	if anim == "shoot" and Vector2(velocity.x, velocity.z).length() > 0.5:
+		return
+	_body_ap.play(anim, 0.06)
+	_body_ap.speed_scale = 1.0
+	_body_anim = anim
+	_oneshot_t = hold if hold > 0.0 else _body_ap.get_animation(anim).length
+
+
+## Picks the body animation from what you're doing, and keeps the blaster
+## and Guppy on the body in step with the first-person ones.
+func _update_body(dt: float) -> void:
+	if body == null:
+		return
+	var weapon_up := armed and drawn and carried == null
+	var guppy_home := _guppy_ready
+	if _tp_blaster:
+		_tp_blaster.visible = weapon_up
+	if _tp_chamber:
+		_tp_chamber.visible = weapon_up and chamber_guppy.visible
+		if _tp_chamber.visible:
+			_tp_chamber.want(_guppy_clip())
+	if _tp_shoulder:
+		_tp_shoulder.visible = not weapon_up and guppy_home
+		if _tp_shoulder.visible:
+			_tp_shoulder.want("alert" if _enemy_near() else "ride")
+	if _body_ap == null:
+		return
+	var hs := Vector2(velocity.x, velocity.z).length()
+	var grounded := is_on_floor()
+	if not grounded:
+		_air_t += dt
+	else:
+		if _air_t > 0.45 and alive:
+			_air_t = 0.0
+			_body_oneshot("land")
+		_air_t = 0.0
+	_oneshot_t -= dt
+	if _oneshot_t > 0.0:
+		return
+	var sprint := pc_mode and Input.is_key_pressed(KEY_SHIFT) and not crouching and hs > 1.0
+	var back := velocity.dot(-global_basis.z) < -0.6
+	var anim := "idle"
+	var spd := 1.0
+	if frozen or not alive:
+		anim = "idle"
+	elif not grounded and _air_t > 0.15:
+		anim = "fall"
+	elif crouching:
+		anim = "crouch_walk" if hs > 0.4 else ("crouch_aim" if weapon_up else "crouch")
+		spd = clampf(hs / 2.4, 0.6, 1.6)
+	elif hs < 0.4:
+		anim = "aim_idle" if weapon_up else "idle"
+	elif sprint:
+		anim = "sprint"
+		spd = hs / 8.0
+	elif hs < 3.5:
+		anim = "aim_walk" if weapon_up else "walk"
+		spd = hs / 2.4
+	else:
+		anim = "aim_run" if weapon_up else "run"
+		spd = hs / 5.5
+	if back and anim in ["walk", "run", "aim_walk", "aim_run", "crouch_walk", "sprint"]:
+		spd = -spd
+	if anim != _body_anim:
+		_body_ap.play(anim, 0.18)
+		_body_anim = anim
+	_body_ap.speed_scale = clampf(spd, -2.0, 2.0) if absf(spd) > 0.05 else 1.0
