@@ -62,8 +62,8 @@ const _GROUND := """
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 
-uniform vec4 moss_a : source_color = vec4(0.06, 0.16, 0.2, 1.0);
-uniform vec4 moss_b : source_color = vec4(0.14, 0.08, 0.26, 1.0);
+uniform vec4 moss_a : source_color = vec4(0.22, 0.46, 0.24, 1.0);
+uniform vec4 moss_b : source_color = vec4(0.18, 0.44, 0.4, 1.0);
 uniform vec4 fleck : source_color = vec4(0.3, 0.75, 0.9, 1.0);
 
 varying vec3 wpos;
@@ -86,7 +86,7 @@ void fragment() {
 	// Big painted patches of moss in two hues
 	float big = vn(p * 0.09) * 0.65 + vn(p * 0.23) * 0.35;
 	vec3 moss = mix(moss_a.rgb, moss_b.rgb, smoothstep(0.35, 0.65, big));
-	float grassy = smoothstep(0.08, 0.16, length(c - vec3(0.13, 0.12, 0.17)));
+	float grassy = smoothstep(0.08, 0.16, length(c - vec3(0.46, 0.36, 0.27)));
 	c = mix(c, mix(c, moss, 0.55), grassy);
 	// Brush strokes: posterised mid detail so it reads hand-painted, not noisy
 	float mid = vn(p * 0.9 + vec2(big * 3.0));

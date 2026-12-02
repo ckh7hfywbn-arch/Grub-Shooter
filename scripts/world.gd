@@ -65,47 +65,124 @@ func ground_point(x: float, z: float) -> Vector3:
 
 # ---------------------------------------------------------------- environment
 
+var env: Environment
+var sun: DirectionalLight3D
+var fill: DirectionalLight3D
+var mood := "day"
+var _dome: MeshInstance3D
+var _dome_day: ShaderMaterial
+var _dome_night: Material
+
+## The cave ceiling glows like a bright sky by day. "night" is kept for the
+## intro (the drop-off and Ryder's lantern walk).
+const _DOME_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, fog_disabled;
+uniform vec3 top : source_color = vec3(0.42, 0.7, 1.0);
+uniform vec3 horizon : source_color = vec3(0.8, 0.9, 1.0);
+uniform vec3 glow_col : source_color = vec3(1.0, 0.93, 0.78);
+uniform vec3 light_dir = vec3(-0.45, 0.8, 0.4);
+uniform vec3 vein : source_color = vec3(0.55, 0.62, 0.95);
+uniform vec3 center = vec3(0.0, -30.0, 0.0);
+varying vec3 wpos;
+float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vn(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y);
+}
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec3 d = normalize(wpos - center);
+	float h = clamp(d.y, 0.0, 1.0);
+	vec3 c = mix(horizon, top, smoothstep(0.05, 0.75, h));
+	// the bright crystal patch the light pours from
+	float g = max(dot(d, normalize(light_dir)), 0.0);
+	c = mix(c, glow_col, pow(g, 6.0) * 0.85);
+	c += glow_col * pow(g, 40.0) * 0.6;
+	// soft rock ribs across the ceiling so it still reads as a cave
+	vec2 uv = d.xz / max(d.y + 0.3, 0.3) * 3.0;
+	float r = vn(uv * 1.3) * 0.6 + vn(uv * 3.1) * 0.4;
+	c = mix(c, vein, smoothstep(0.62, 0.72, r) * 0.35 * smoothstep(0.15, 0.6, h));
+	ALBEDO = c;
+}
+"""
+
+
 func _environment() -> void:
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.015, 0.02, 0.05)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.24, 0.26, 0.42)
-	env.ambient_light_energy = 0.75
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.1
-	env.glow_enabled = true
-	env.glow_intensity = 0.75
-	env.glow_bloom = 0.08
-	env.glow_hdr_threshold = 0.9
-	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.06, 0.09, 0.22)
-	env.fog_density = 0.016
-	env.fog_height = 0.6
-	env.fog_height_density = 0.12
-	env.fog_sky_affect = 0.0
-	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.2
+	env = Environment.new()
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-
-	# Cool light falling from the crystal ceiling
-	var sun := DirectionalLight3D.new()
-	sun.light_color = Color(0.55, 0.65, 1.0)
-	sun.light_energy = 0.55
-	sun.rotation_degrees = Vector3(-60, 35, 0)
+	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
-	sun.shadow_opacity = 0.55
 	sun.directional_shadow_max_distance = 45.0
 	add_child(sun)
-	# Warm bounce from the other side: cool shadows, warm edges
-	var warm := DirectionalLight3D.new()
-	warm.light_color = Color(1.0, 0.62, 0.38)
-	warm.light_energy = 0.28
-	warm.rotation_degrees = Vector3(-25, 215, 0)
-	add_child(warm)
+	fill = DirectionalLight3D.new()
+	add_child(fill)
+	set_mood(mood)
+
+
+## "day" (the glowing cave) or "night" (the intro).
+func set_mood(m: String) -> void:
+	mood = m
+	var day := m != "night"
+	env.background_mode = Environment.BG_COLOR
+	env.glow_enabled = true
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.fog_enabled = true
+	env.fog_sky_affect = 0.0
+	env.adjustment_enabled = true
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	if day:
+		# Bright, warm light from the crystal ceiling; shadows stay blue and
+		# readable, never black; light haze instead of thick fog.
+		env.background_color = Color(0.72, 0.85, 1.0)
+		env.ambient_light_color = Color(0.62, 0.7, 0.92)
+		env.ambient_light_energy = 0.82
+		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+		env.tonemap_exposure = 1.05
+		env.tonemap_white = 1.6
+		env.glow_intensity = 0.45
+		env.glow_bloom = 0.04
+		env.glow_hdr_threshold = 1.1
+		env.fog_light_color = Color(0.74, 0.84, 1.0)
+		env.fog_density = 0.0028
+		env.fog_height = 0.0
+		env.fog_height_density = 0.0
+		env.adjustment_saturation = 1.28
+		env.adjustment_contrast = 1.1
+		sun.light_color = Color(1.0, 0.93, 0.8)
+		sun.light_energy = 1.7
+		sun.rotation_degrees = Vector3(-52, 35, 0)
+		sun.shadow_opacity = 0.62
+		fill.light_color = Color(0.55, 0.72, 1.0)
+		fill.light_energy = 0.38
+		fill.rotation_degrees = Vector3(-30, 215, 0)
+	else:
+		env.background_color = Color(0.015, 0.02, 0.05)
+		env.ambient_light_color = Color(0.24, 0.26, 0.42)
+		env.ambient_light_energy = 0.75
+		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+		env.tonemap_exposure = 1.1
+		env.tonemap_white = 1.0
+		env.glow_intensity = 0.75
+		env.glow_bloom = 0.08
+		env.glow_hdr_threshold = 0.9
+		env.fog_light_color = Color(0.06, 0.09, 0.22)
+		env.fog_density = 0.016
+		env.fog_height = 0.6
+		env.fog_height_density = 0.12
+		env.adjustment_saturation = 1.2
+		env.adjustment_contrast = 1.0
+		sun.light_color = Color(0.55, 0.65, 1.0)
+		sun.light_energy = 0.55
+		sun.rotation_degrees = Vector3(-60, 35, 0)
+		sun.shadow_opacity = 0.55
+		fill.light_color = Color(1.0, 0.62, 0.38)
+		fill.light_energy = 0.28
+		fill.rotation_degrees = Vector3(-25, 215, 0)
+	if _dome:
+		_dome.material_override = _dome_day if day else _dome_night
 
 
 # ---------------------------------------------------------------- ground
@@ -124,12 +201,12 @@ func _ground() -> void:
 			var h := height_at(x, z)
 			heights[zi * n + xi] = h
 			verts.append(Vector3(x, h, z))
-			var moss := Color(0.05, 0.11, 0.16).lerp(Color(0.09, 0.07, 0.19), noise.get_noise_2d(x * 3.0, z * 3.0) * 0.5 + 0.5)
-			var dirt := Color(0.13, 0.12, 0.17)
+			var moss := Color(0.2, 0.42, 0.24).lerp(Color(0.17, 0.4, 0.38), noise.get_noise_2d(x * 3.0, z * 3.0) * 0.5 + 0.5)
+			var dirt := Color(0.46, 0.36, 0.27)
 			var dc := minf(Vector2(x, z).distance_to(CABIN_CLEARING) / 14.0, 1.0)
 			var c := dirt.lerp(moss, smoothstep(0.4, 1.0, dc))
 			var rock := clampf((h - 3.0) / 10.0, 0.0, 1.0)
-			c = c.lerp(Color(0.13, 0.13, 0.2), rock)
+			c = c.lerp(Color(0.46, 0.45, 0.5), rock)
 			cols.append(c)
 	# Normals from the height grid so neighbouring chunks shade the same at the seams
 	var norms: Array[Vector3] = []
@@ -180,8 +257,15 @@ func _cave_ceiling() -> void:
 	dome.flip_faces = true
 	dome.radial_segments = 24
 	dome.rings = 12
-	var mat := Mat.std(Color(0.03, 0.035, 0.07), 1.0)
-	Mat.mesh(self, dome, mat, Vector3(0, -30, 0))
+	_dome_night = Mat.std(Color(0.03, 0.035, 0.07), 1.0)
+	var sh := Shader.new()
+	sh.code = _DOME_SHADER
+	_dome_day = ShaderMaterial.new()
+	_dome_day.shader = sh
+	# the bright patch sits opposite the light's travel direction
+	var ld := Basis.from_euler(Vector3(deg_to_rad(-52), deg_to_rad(35), 0)) * Vector3(0, 0, 1)
+	_dome_day.set_shader_parameter("light_dir", ld)
+	_dome = Mat.mesh(self, dome, _dome_day, Vector3(0, -30, 0))
 
 	# Crystal specks in the ceiling, like a night sky underground
 	var mm := MultiMesh.new()
@@ -257,14 +341,15 @@ func _trees() -> void:
 		var kind := 0 if roll < 0.55 else (1 if roll < 0.8 else 2)
 		var th := _rng.randf_range(6.5, 11.0)
 		var tw := _rng.randf_range(0.32, 0.45)
-		var bark := Color(0.06, 0.07, 0.15).lerp(Color(0.12, 0.08, 0.2), _rng.randf())
+		var bark := Color(0.32, 0.21, 0.15).lerp(Color(0.38, 0.25, 0.19), _rng.randf())
 		if kind == 0:
 			var lean := Basis(Vector3(1, 0, 0), _rng.randf_range(-0.06, 0.06))
 			trunk_x.append(Transform3D(lean.scaled(Vector3(tw, th, tw)), p + Vector3(0, th * 0.5, 0)))
 			trunk_c.append(bark)
-			var pal := [Color(0.08, 0.12, 0.42), Color(0.05, 0.28, 0.34), Color(0.22, 0.1, 0.42),
-					Color(0.06, 0.16, 0.36), Color(0.08, 0.12, 0.42), Color(0.4, 0.12, 0.36)]
-			var leaf_col: Color = (pal[_rng.randi() % pal.size()] as Color).lerp(Color(0.1, 0.1, 0.3), _rng.randf() * 0.3)
+			# lush greens and teals, with the odd violet or blossom-pink tree
+			var pal := [Color(0.26, 0.6, 0.24), Color(0.18, 0.56, 0.44), Color(0.36, 0.68, 0.28),
+					Color(0.2, 0.5, 0.58), Color(0.3, 0.62, 0.3), Color(0.56, 0.34, 0.74), Color(0.86, 0.42, 0.6)]
+			var leaf_col: Color = (pal[_rng.randi() % pal.size()] as Color).lerp(Color(0.22, 0.5, 0.3), _rng.randf() * 0.25)
 			var k := _rng.randf_range(0.85, 1.25)
 			var blobs := [[0.7, Vector3(2.6, 1.7, 2.6)], [0.92, Vector3(2.0, 1.5, 2.0)], [1.1, Vector3(1.25, 1.1, 1.25)]]
 			for b2 in 3:
@@ -277,7 +362,7 @@ func _trees() -> void:
 			th *= 1.25
 			trunk_x.append(Transform3D(Basis().scaled(Vector3(tw * 0.7, th, tw * 0.7)), p + Vector3(0, th * 0.5, 0)))
 			trunk_c.append(bark)
-			var cc := Color(0.04, 0.16, 0.24).lerp(Color(0.07, 0.1, 0.3), _rng.randf())
+			var cc := Color(0.14, 0.44, 0.38).lerp(Color(0.18, 0.5, 0.3), _rng.randf())
 			for k2 in 4:
 				var f := float(k2) / 4.0
 				var r := lerpf(2.4, 0.9, f)
@@ -293,7 +378,7 @@ func _trees() -> void:
 			trunk_c.append(stem_c * 0.55)
 			var top := p + lean2 * Vector3(0, th, 0)
 			var cr := _rng.randf_range(2.6, 3.6)
-			var hue := [Color(0.42, 0.14, 0.5), Color(0.12, 0.3, 0.55), Color(0.55, 0.2, 0.32)][_rng.randi() % 3] as Color
+			var hue := [Color(0.68, 0.3, 0.86), Color(0.26, 0.56, 0.95), Color(0.95, 0.42, 0.46)][_rng.randi() % 3] as Color
 			cap_x.append(Transform3D(lean2.scaled(Vector3(cr, cr * 0.75, cr)), top - Vector3(0, 0.2, 0)))
 			cap_c.append(hue)
 			gill_x.append(Transform3D(lean2.scaled(Vector3(cr * 0.92, 0.1, cr * 0.92)), top - Vector3(0, 0.22, 0)))
@@ -482,7 +567,7 @@ func _cabin() -> void:
 	add_child(root)
 
 	# --- The rock the cabin is built into
-	var rock_mat := Mat.std(Color(0.16, 0.16, 0.24), 0.95)
+	var rock_mat := Mat.std(Color(0.5, 0.49, 0.55), 0.95)
 	var rocks := [[Vector3(10, 2, 9), Vector3(7, 5.5, 6)], [Vector3(14.5, 1, 4.5), Vector3(4.5, 3.6, 4.5)],
 			[Vector3(7, 1, 13.5), Vector3(5, 3.6, 4)], [Vector3(15, 4, 11), Vector3(4, 6, 4.5)]]
 	for r in rocks:
@@ -524,9 +609,9 @@ func _cabin() -> void:
 	var x1 := 5.5
 	var z0 := 0.6
 	var z1 := 6.6
-	var log_a := Mat.std(Color(0.08, 0.09, 0.18), 0.85)
-	var log_b := Mat.std(Color(0.11, 0.1, 0.21), 0.85)
-	var end_mat := Mat.std(Color(0.3, 0.26, 0.35), 0.9)
+	var log_a := Mat.std(Color(0.36, 0.25, 0.2), 0.85)
+	var log_b := Mat.std(Color(0.42, 0.3, 0.24), 0.85)
+	var end_mat := Mat.std(Color(0.72, 0.6, 0.45), 0.9)
 	var w := x1 - x0
 	var d := z1 - z0
 	for i in 9:
@@ -785,7 +870,7 @@ func _grass() -> void:
 			buckets[key] = []
 		buckets[key].append(t)
 	var tuft := Look.grass_tuft()
-	var gmat := Look.grass_mat(Color(0.04, 0.1, 0.16), Color(0.16, 0.55, 0.55), Color(0.45, 1.0, 0.9))
+	var gmat := Look.grass_mat(Color(0.12, 0.32, 0.16), Color(0.46, 0.82, 0.36), Color(0.6, 1.0, 0.8))
 	for key in buckets:
 		var mmi := _mm(tuft, gmat, buckets[key], [], false)
 		mmi.add_to_group("scaled_mm")
@@ -829,7 +914,7 @@ func _landmarks() -> void:
 	# Rock arch over the trail before the Raider's clearing
 	var arch := Vector3(-2.0, 0, -34.0)
 	arch.y = height_at(arch.x, arch.z)
-	var am := Mat.std(Color(0.2, 0.19, 0.3), 0.9)
+	var am := Mat.std(Color(0.52, 0.5, 0.58), 0.9)
 	am.rim_enabled = true
 	am.rim = 0.4
 	for sx: float in [-4.2, 4.2]:

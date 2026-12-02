@@ -163,6 +163,7 @@ func _enter_home_free() -> void:
 
 
 func _run_intro() -> void:
+	main.world.set_mood("night")   # the drop-off happens at night
 	intro = IntroSet.new()
 	intro.position = INTRO_OFF
 	main.add_child(intro)
@@ -258,6 +259,7 @@ func _i_ryder() -> void:
 
 
 func _wake_and_tutorial() -> void:
+	main.world.set_mood("day")
 	var p: Player = main.player
 	var start_ms := Time.get_ticks_msec()
 	main.shots_fired = 0
