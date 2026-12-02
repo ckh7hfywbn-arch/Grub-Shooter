@@ -87,7 +87,7 @@ void fragment() {
 	key.light_color = Color(1.0, 0.93, 0.82)
 	key.light_energy = 1.45
 	key.rotation_degrees = Vector3(-42, 140, 0)
-	key.shadow_enabled = true
+	key.shadow_enabled = OS.get_environment("NOSHADOW") == ""
 	key.shadow_bias = 0.08
 	key.shadow_normal_bias = 2.5
 	key.directional_shadow_max_distance = 12.0
@@ -208,6 +208,12 @@ func _run() -> void:
 		return
 	if only == "ryder":
 		await _ryder_sheet()
+		return
+	if only == "rpres":
+		await _rpres()
+		return
+	if only == "rdesign":
+		await _rdesign()
 		return
 	if only == "rconcept":
 		await _rconcept()
@@ -510,7 +516,11 @@ func _guppyanim() -> void:
 func _rc(path: String) -> Node3D:
 	var m := ModelLoader._fit(ModelLoader._load_path(path), 1.86)
 	turntable.add_child(m)
-	CharMat.apply(m, 2.2)
+	RyderModel.finish(m)
+	if OS.get_environment("HIDEHAIR") != "":
+		for mi in m.find_children("*", "MeshInstance3D", true, false):
+			if mi.name.begins_with("Hair"):
+				mi.visible = false
 	return m
 
 
@@ -554,7 +564,7 @@ func _ryder_sheet() -> void:
 	await _snap("ry_e_face")
 	turntable.rotation_degrees.y = float(OS.get_environment("RY_YAW")) if OS.get_environment("RY_YAW") != "" else -30.0
 	_look(Vector3(0, 1.0, -5.0), Vector3(0, 0.92, 0), 28)
-	for c in ["idle", "walk", "talk", "sip", "wave", "laugh", "point", "give", "nod"]:
+	for c in ["idle", "walk", "talk", "think", "wave", "laugh", "point", "give", "nod"]:
 		r.ap.play(c)
 		var L := r.ap.get_animation(c).length
 		for i in 2:
@@ -571,3 +581,68 @@ func _ryder_sheet() -> void:
 	pl.position.x = -0.6
 	_look(Vector3(0, 1.0, -4.6), Vector3(0, 0.9, 0), 30)
 	await _snap("ry_scale")
+
+
+
+func _rdesign() -> void:
+	var ds := OS.get_environment("RD").split(",") if OS.get_environment("RD") != "" else PackedStringArray(["1", "2", "3"])
+	for d in ds:
+		var p := "/tmp/rd/ryder_d%s.glb" % d
+		if not FileAccess.file_exists(p):
+			continue
+		await _clear()
+		turntable.rotation_degrees.y = 0
+		_rc(p)
+		_look(Vector3(0, 1.0, -5.2), Vector3(0, 0.95, 0), 26)
+		await _turn("d%s" % d, 1.0, 5.2)
+		turntable.rotation_degrees.y = -24
+		_look(Vector3(-0.1, 1.62, -1.35), Vector3(0, 1.55, 0), 30)
+		await _snap("d%s_e_face" % d)
+
+
+
+## Full presentation for one Ryder design (RD env = direction number).
+func _rpres() -> void:
+	get_viewport().msaa_3d = Viewport.MSAA_4X
+	var d := OS.get_environment("RD") if OS.get_environment("RD") != "" else "4"
+	var p := "/tmp/rd/ryder_d%s.glb" % d
+	await _clear()
+	turntable.rotation_degrees.y = 0
+	_rc(p)
+	_look(Vector3(0, 1.0, -4.6), Vector3(0, 0.93, 0), 28)
+	await _turn("p", 1.0, 4.6)
+	# face and close-ups: [name, yaw, camera, target, fov]
+	var shots := [
+		["p_e_face", -20.0, Vector3(-0.1, 1.68, -1.35), Vector3(0, 1.6, 0), 32.0],
+		["p_f_face_side", -62.0, Vector3(-0.1, 1.68, -1.35), Vector3(0, 1.6, 0), 32.0],
+		["p_g_pack", 150.0, Vector3(0.1, 1.55, -1.5), Vector3(0, 1.16, 0), 34.0],
+		["p_h_hands_mug", 25.0, Vector3(-0.35, 0.95, -1.25), Vector3(-0.15, 0.72, 0), 32.0],
+		["p_i_sash_belt", -35.0, Vector3(0.0, 1.1, -1.3), Vector3(0.05, 0.95, 0), 34.0],
+		["p_j_sandals", -25.0, Vector3(0.0, 0.35, -1.0), Vector3(0, 0.08, 0), 34.0],
+		["p_k_goggles", -35.0, Vector3(0.05, 1.85, -0.8), Vector3(0, 1.68, 0), 32.0],
+	]
+	for sh in shots:
+		turntable.rotation_degrees.y = sh[1]
+		_look(sh[2], sh[3], sh[4])
+		await _snap(sh[0])
+	# next to the player (Guppy on his shoulder)
+	await _clear()
+	turntable.rotation_degrees.y = 0
+	var r := _rc(p)
+	r.position.x = 0.55
+	r.rotation_degrees.y = -14
+	var pl := PlayerModel.build(turntable, "default", true, "idle")
+	pl.position.x = -0.55
+	pl.rotation_degrees.y = 14
+	_look(Vector3(0, 1.0, -4.2), Vector3(0, 0.92, 0), 30)
+	await _snap("p_l_with_player")
+	# next to Guppy, at his feet
+	await _clear()
+	turntable.rotation_degrees.y = 0
+	var r2 := _rc(p)
+	r2.rotation_degrees.y = -20
+	var g := GuppyRig.make(turntable, 0.42, "idle", "ground")
+	g.position = Vector3(-0.45, 0, -0.25)
+	g.rotation_degrees.y = 150
+	_look(Vector3(-0.25, 0.75, -3.9), Vector3(-0.2, 0.78, 0), 34)
+	await _snap("p_m_with_guppy")

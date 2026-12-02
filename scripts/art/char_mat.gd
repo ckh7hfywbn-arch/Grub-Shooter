@@ -19,6 +19,11 @@ uniform vec4 tint : source_color = vec4(1.0);
 uniform vec4 swap_color : source_color = vec4(0.0);
 // 1 = volcanic glass skin on glassy parts (Guppy): sheen, flecks, ember cracks
 uniform float skin_fx = 0.0;
+// how much sun shadow lands on the character (1 = full; heroes with sculpted
+// faces use less so the face never gets torn shadow edges)
+uniform float self_shadow = 1.0;
+// strength of point lights (rooms with several lamps can blow out light outfits)
+uniform float omni_gain = 1.0;
 
 varying vec4 vcol;
 varying vec3 lpos;
@@ -86,13 +91,14 @@ void fragment() {
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
 	if (!LIGHT_IS_DIRECTIONAL) {
-		DIFFUSE_LIGHT += smoothstep(0.0, 0.25, ndl) * LIGHT_COLOR * ATTENUATION / PI * 0.85;
+		DIFFUSE_LIGHT += smoothstep(0.0, 0.25, ndl) * LIGHT_COLOR * ATTENUATION / PI * 0.85 * omni_gain;
 	} else {
+		float att = mix(1.0, ATTENUATION, self_shadow);
 		float s1 = smoothstep(-0.05, 0.03, ndl);
 		float s2 = smoothstep(0.5, 0.56, ndl);
 		vec3 tone = mix(shadow_tint.rgb * 1.05, vec3(0.95), s1);
 		tone = mix(tone, vec3(1.05, 1.02, 1.0), s2);
-		DIFFUSE_LIGHT += tone * LIGHT_COLOR * ATTENUATION / PI;
+		DIFFUSE_LIGHT += tone * LIGHT_COLOR * att / PI;
 		vec3 h = normalize(VIEW + LIGHT);
 		// gloss 0.3 and under = glassy: a small sharp highlight (obsidian skin);
 		// above that = the broad metal highlight
@@ -101,7 +107,7 @@ void light() {
 		float sp = smoothstep(th, th + 0.006, dot(NORMAL, h));
 		// glassy glints are softer, and lavender on Guppy's volcanic glass skin
 		vec3 gl = mix(vec3(1.0), vec3(0.78, 0.7, 1.0), skin_fx);
-		SPECULAR_LIGHT += sp * mix(vcol.a, mix(0.8, 0.4, skin_fx), glassy) * mix(vec3(1.0), gl, glassy) * LIGHT_COLOR * ATTENUATION / PI * 1.4;
+		SPECULAR_LIGHT += sp * mix(vcol.a, mix(0.8, 0.4, skin_fx), glassy) * mix(vec3(1.0), gl, glassy) * LIGHT_COLOR * att / PI * 1.4;
 	}
 }
 """

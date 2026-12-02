@@ -28,7 +28,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var testing := false
 	for a in args:
-		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--tptest="):
+		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--tptest="):
 			testing = true
 	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
 	pc_mode = (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) and not ("--touch" in args)
@@ -144,6 +144,8 @@ func _ready() -> void:
 			_run_looktest(a.trim_prefix("--looktest="))
 		elif a.begins_with("--guppylook="):
 			_run_guppylook(a.trim_prefix("--guppylook="))
+		elif a.begins_with("--ryderlook="):
+			_run_ryderlook(a.trim_prefix("--ryderlook="))
 		elif a.begins_with("--tptest="):
 			_run_tptest(a.trim_prefix("--tptest="))
 		elif a.begins_with("--storytest="):
@@ -1173,4 +1175,65 @@ func _run_guppytest(dir: String) -> void:
 	await _snap(dir, "g09_muzzle")
 	await _wait(0.08)
 	await _snap(dir, "g10_flight")
+	get_tree().quit()
+
+
+
+## Dev: a Ryder design (--rfile=GLB) inside his home under the game's lighting,
+## next to the player with Guppy on his shoulder.
+func _run_ryderlook(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	var rfile := "/tmp/rd/ryder_d4.glb"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--rfile="):
+			rfile = a.trim_prefix("--rfile=")
+	get_viewport().msaa_3d = Viewport.MSAA_4X
+	var home := Home.new()
+	home.position = Story.HOME_OFF
+	add_child(home)
+	home.build()
+	home.ryder.visible = false
+	raider.set_physics_process(false)
+	player.set_physics_process(false)
+	hud.visible = false
+	player.set_drawn(false)
+	for n in [player.chamber_guppy, player.shoulder_guppy]:
+		if n:
+			n.visible = false
+	await _wait(1.5)
+	var stage := Node3D.new()
+	add_child(stage)
+	var ry := ModelLoader._fit(ModelLoader._load_path(rfile), 1.74)
+	stage.add_child(ry)
+	RyderModel.finish(ry)
+	var at := Story.HOME_OFF + home.ryder_pos
+	ry.global_position = at
+	var dc := Camera3D.new()
+	dc.fov = 40.0
+	dc.near = 0.02
+	add_child(dc)
+	Look.add_outline(dc)
+	dc.make_current()
+	# shots: [name, camera offset from Ryder, look-at height, yaw Ryder faces]
+	var shots := [["h1_home_wide", Vector3(-1.6, 1.55, -3.6), 1.0, 0.0],
+			["h2_home_three", Vector3(-1.2, 1.45, -2.0), 1.05, 0.0],
+			["h3_home_close", Vector3(-0.35, 1.5, -0.95), 1.38, 0.0]]
+	for sp in shots:
+		dc.global_position = at + sp[1]
+		dc.look_at(at + Vector3(0, sp[2], 0), Vector3.UP)
+		ry.look_at(Vector3(dc.global_position.x, ry.global_position.y, dc.global_position.z), Vector3.UP)
+		ry.rotate_y(deg_to_rad(-18.0))
+		await _wait(0.4)
+		await _snap(dir, sp[0])
+	# with the player (Guppy on his shoulder) for scale, in the home
+	var pl := PlayerModel.build(stage, "default", true, "idle")
+	pl.global_position = at + Vector3(-1.0, 0, 0.1)
+	dc.global_position = at + Vector3(-0.5, 1.4, -3.3)
+	dc.look_at(at + Vector3(-0.5, 0.95, 0), Vector3.UP)
+	ry.look_at(Vector3(dc.global_position.x, ry.global_position.y, dc.global_position.z), Vector3.UP)
+	pl.look_at(Vector3(dc.global_position.x, pl.global_position.y, dc.global_position.z), Vector3.UP)
+	ry.rotate_y(deg_to_rad(-25.0))
+	pl.rotate_y(deg_to_rad(25.0))
+	await _wait(0.5)
+	await _snap(dir, "h4_home_with_player")
 	get_tree().quit()

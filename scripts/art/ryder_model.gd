@@ -2,8 +2,9 @@ class_name RyderModel
 extends Node3D
 ## Ryder, rigged (models/ryder.glb, built by tools/blender/build_ryder.py).
 ## Drop-in for the old RyderArt body: move him with tweens and he waddles on
-## his own; he idles with an occasional sip of tea, gestures while he has a
-## line on screen, and play() runs a one-shot (wave, laugh, point, give, nod, sip).
+## his own; he idles and now and then strokes his beard in thought, gestures
+## (hands and brows) while he has a line on screen, and play() runs a one-shot
+## (wave, laugh, point, give, nod, think). His Grub naps on his head.
 
 const HEIGHT := 1.74
 const LOOPS := ["idle", "walk", "talk", "wave", "laugh"]
@@ -14,7 +15,7 @@ var hold := ""            # a looping clip to stay in (e.g. "wave"), "" = automa
 var _one_shot := ""
 var _last := Vector3.INF
 var _speed := 0.0
-var _sip_in := 6.0
+var _think_in := 6.0
 
 
 static func make(parent: Node3D) -> RyderModel:
@@ -26,7 +27,7 @@ static func make(parent: Node3D) -> RyderModel:
 	r.model = glb
 	r.add_child(glb)
 	parent.add_child(r)
-	CharMat.apply(glb, 2.2)
+	finish(glb)
 	r.ap = ModelLoader.find_player(glb)
 	if r.ap:
 		CharMat.set_loops(r.ap, LOOPS)
@@ -63,11 +64,28 @@ func _process(dt: float) -> void:
 	elif StoryUI.speaking == "RYDER":
 		want = "talk"
 	else:
-		_sip_in -= dt
-		if _sip_in <= 0.0:
-			_sip_in = randf_range(7.0, 12.0)
-			play("sip", 0.3)
+		_think_in -= dt
+		if _think_in <= 0.0:
+			_think_in = randf_range(9.0, 15.0)
+			play("think", 0.3)
 			return
 	if ap.current_animation != want:
 		ap.play(want, 0.25)
 	ap.speed_scale = clampf(_speed / 1.1, 0.6, 1.8) if want == "walk" else 1.0
+
+
+
+## Toon materials, soft self-shadow, and no shadows cast by hair or goggles,
+## so his sculpted face always shades cleanly.
+static func finish(n: Node) -> void:
+	var mats := CharMat.apply(n, 2.2)
+	(mats.toon as ShaderMaterial).set_shader_parameter("self_shadow", 0.2)
+	# his light palette (khaki, white beard) needs headroom in bright rooms
+	(mats.toon as ShaderMaterial).set_shader_parameter("tint", Color(0.7, 0.7, 0.72))
+	no_hair_shadow(n)
+
+
+static func no_hair_shadow(n: Node) -> void:
+	for m in n.find_children("*", "MeshInstance3D", true, false):
+		if m.name.begins_with("Hair"):
+			(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
