@@ -18,23 +18,31 @@ func build() -> void:
 	noise.seed = 4242
 	noise.frequency = 0.035
 	_rng.seed = 7
+	for st in build_steps():
+		st[1].call()
+
+
+## The build split into named steps so the loading screen can show progress.
+func build_steps() -> Array:
+	return [
+		["Lighting the caves", _begin],
+		["Shaping the ground", _ground],
+		["Hanging the crystal sky", _cave_ceiling],
+		["Growing the trees", _trees],
+		["Growing mushrooms", _mushrooms],
+		["Placing crystals and rocks", func(): _crystals(); _fireflies(); _rocks()],
+		["Planting glow plants", _plants],
+		["Growing the grass", _grass],
+		["Raising landmarks", func(): _landmarks(); _light_shafts()],
+		["Building Ryder's cabin", func(): _cabin(); _cabin_decor()],
+	]
+
+
+func _begin() -> void:
 	_static = StaticBody3D.new()
 	_static.collision_layer = 1
 	add_child(_static)
 	_environment()
-	_ground()
-	_cave_ceiling()
-	_trees()
-	_mushrooms()
-	_crystals()
-	_fireflies()
-	_rocks()
-	_plants()
-	_grass()
-	_landmarks()
-	_light_shafts()
-	_cabin()
-	_cabin_decor()
 
 
 func height_at(x: float, z: float) -> float:

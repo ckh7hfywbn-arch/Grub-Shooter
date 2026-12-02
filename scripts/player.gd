@@ -124,9 +124,9 @@ func _build_viewmodel() -> void:
 
 	# When the blaster is put away, Guppy rides on your shoulder
 	shoulder_guppy = GrubModel.build(cam, GrubModel.OBSIDIAN, GrubModel.GUPPY_PURPLE, false, 1.6)
-	shoulder_guppy.scale = Vector3.ONE * 0.5
-	shoulder_guppy.position = Vector3(0.36, -0.25, -0.42)
-	shoulder_guppy.rotation.y = 0.5
+	shoulder_guppy.scale = Vector3.ONE * 0.3
+	shoulder_guppy.position = Vector3(0.5, -0.31, -0.62)
+	shoulder_guppy.rotation = Vector3(0.15, 0.7, 0.0)
 	shoulder_guppy.visible = false
 
 
@@ -188,6 +188,11 @@ func _physics_process(dt: float) -> void:
 
 	if (touch and touch.fire_held) or Input.is_key_pressed(KEY_F) or _mouse_fire:
 		try_fire()
+	if touch:
+		if touch.consume_holster() and armed and carried == null:
+			set_drawn(not drawn)
+		if touch.consume_drop() and carried:
+			_drop_carried(false)
 	var want_power := _mouse_power
 	_mouse_power = false
 	if (touch and touch.consume_power()) or Input.is_key_pressed(KEY_Q) or want_power:

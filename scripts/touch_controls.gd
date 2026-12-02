@@ -31,6 +31,11 @@ var _fire_spin := 0.0
 var _press_fire := 0.0
 var _press_jump := 0.0
 var _press_power := 0.0
+var _holster := false
+var _drop := false
+var _press_holster := 0.0
+var _press_drop := 0.0
+const SMALL_R := 32.0
 var _was_loaded := true
 
 
@@ -67,6 +72,26 @@ func consume_jump() -> bool:
 	return j
 
 
+func consume_holster() -> bool:
+	var h := _holster
+	_holster = false
+	return h
+
+
+func consume_drop() -> bool:
+	var d := _drop
+	_drop = false
+	return d
+
+
+func _ks() -> float:
+	return GameSettings.touch_scale()
+
+
+func _carrying() -> bool:
+	return player != null and player.carried != null
+
+
 func consume_power() -> bool:
 	var p := _power
 	_power = false
@@ -78,13 +103,20 @@ func _input(e: InputEvent) -> void:
 		var t := e as InputEventScreenTouch
 		if t.pressed:
 			var p := t.position
-			if p.distance_to(fire_pos()) < FIRE_R + 10:
+			var ks := _ks()
+			if p.distance_to(UiLayout.holster_pos(size)) < (SMALL_R + 8) * ks and player and player.armed:
+				_holster = true
+				_press_holster = 1.0
+			elif _carrying() and p.distance_to(UiLayout.drop_pos(size)) < (SMALL_R + 8) * ks:
+				_drop = true
+				_press_drop = 1.0
+			elif p.distance_to(fire_pos()) < (FIRE_R + 10) * ks:
 				_fire_index = t.index
 				fire_held = true
-			elif p.distance_to(jump_pos()) < JUMP_R + 8:
+			elif p.distance_to(jump_pos()) < (JUMP_R + 8) * ks:
 				_jump = true
 				_press_jump = 1.0
-			elif p.distance_to(power_pos()) < POWER_R + 8:
+			elif p.distance_to(power_pos()) < (POWER_R + 8) * ks:
 				_power = true
 				_press_power = 1.0
 			elif p.x < size.x * 0.42 and _joy_index == -1:
@@ -124,6 +156,8 @@ func _process(dt: float) -> void:
 	_press_fire = move_toward(_press_fire, 1.0 if fire_held else 0.0, dt * 14.0)
 	_press_jump = maxf(_press_jump - dt * 5.0, 0.0)
 	_press_power = maxf(_press_power - dt * 4.0, 0.0)
+	_press_holster = maxf(_press_holster - dt * 5.0, 0.0)
+	_press_drop = maxf(_press_drop - dt * 5.0, 0.0)
 	if _was_loaded and not guppy_loaded:
 		_fire_flash = 1.0
 		_fire_spin = 1.0
@@ -132,7 +166,8 @@ func _process(dt: float) -> void:
 
 
 func _scaled(center: Vector2, s: float) -> void:
-	draw_set_transform(center * (1.0 - s), 0.0, Vector2(s, s))
+	var k := s * _ks()
+	draw_set_transform(center * (1.0 - k), 0.0, Vector2(k, k))
 
 
 # ================================================================ draw
@@ -142,6 +177,19 @@ func _draw() -> void:
 	_draw_jump(jump_pos())
 	_draw_power(power_pos())
 	_draw_fire(fire_pos())
+	if player and player.armed:
+		_draw_small(UiLayout.holster_pos(size), "DRAW" if not player.drawn else "HOLSTER", _press_holster, K.VIOLET)
+	if _carrying():
+		_draw_small(UiLayout.drop_pos(size), "DROP", _press_drop, K.AMBER)
+
+
+func _draw_small(c: Vector2, label: String, press: float, col: Color) -> void:
+	_scaled(c, 1.0 - 0.1 * press)
+	var hex := K.ngon(c, SMALL_R, 6, PI / 6)
+	K.plate(self, hex, Color(K.MIDNIGHT_HI, 0.85).lerp(Color(col.darkened(0.3), 0.9), press),
+			Color(K.MIDNIGHT, 0.85), col.darkened(0.2), 3.0, 2.0)
+	K.text(self, K.display(), c + Vector2(0, 7), label, 15 if label.length() > 4 else 19, K.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 3)
+	draw_set_transform(Vector2.ZERO)
 
 
 func _draw_joystick() -> void:

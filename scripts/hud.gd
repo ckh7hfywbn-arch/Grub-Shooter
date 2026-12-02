@@ -451,7 +451,13 @@ func _draw_rig(r: Rect2) -> void:
 	var status := "GUPPY READY"
 	var scol := K.TEAL
 	var g_ready := player == null or player.guppy_ready
-	if not g_ready:
+	if player and player.carried:
+		status = "CARRYING  /  CLICK THROWS"
+		scol = K.AMBER
+	elif player and not player.drawn:
+		status = "ON YOUR SHOULDER"
+		scol = K.VIOLET_HOT
+	elif not g_ready:
 		if _launch_t < 0.25:
 			status = "LAUNCHED!"
 			scol = K.AMBER
@@ -466,9 +472,11 @@ func _draw_rig(r: Rect2) -> void:
 	K.text(self, K.body(), Vector2(tx + 16, plate_r.position.y + 18), status, 12, scol,
 			HORIZONTAL_ALIGNMENT_LEFT, 3)
 	var pct := "%d%%" % int(floor(_power_shown * 100.0 + 0.001))
-	var rlabel := "REACTOR " + pct
-	if ready:
-		rlabel = "REACTOR MAXED"
+	var rlabel := "OBSIDIAN " + pct
+	if _burst > 0.3:
+		rlabel = "OBSIDIAN FORM!"
+	elif ready:
+		rlabel = "BURST READY"
 	var rcol := K.VIOLET_HOT if ready else Color(0.75, 0.68, 0.95)
 	K.text(self, K.body(), Vector2(plate_r.end.x - 34, plate_r.position.y + 18), rlabel, 12, rcol,
 			HORIZONTAL_ALIGNMENT_RIGHT, 3)
@@ -524,6 +532,27 @@ func _draw_rig(r: Rect2) -> void:
 	K.bolt(self, Vector2(plate_r.end.x - 8, plate_r.end.y - 8), 2.4)
 
 	_draw_chamber(_chamber_center())
+	_draw_capsules(Vector2(r.position.x - 30, r.position.y + 30))
+
+
+## Empty capsules in your bag, on a little brass tag left of the chamber.
+func _draw_capsules(c: Vector2) -> void:
+	var st: Variant = main.get("story") if main else null
+	if st == null or int(st.capsules) <= 0:
+		return
+	var n := int(st.capsules)
+	var r := Rect2(c - Vector2(46, 20), Vector2(64, 40))
+	K.plate(self, K.cut_rect(r, [8, 2, 8, 2]), Color(K.MIDNIGHT_HI, 0.9), Color(K.MIDNIGHT, 0.9), K.BRASS.darkened(0.2), 3.0, 2.0)
+	# capsule icon
+	var cc := r.position + Vector2(18, 20)
+	draw_circle(cc + Vector2(0, -7), 7.5, K.INK)
+	draw_circle(cc + Vector2(0, 7), 7.5, K.INK)
+	draw_rect(Rect2(cc - Vector2(7.5, 7), Vector2(15, 14)), K.INK)
+	draw_circle(cc + Vector2(0, -7), 5.5, Color(K.CYAN, 0.6))
+	draw_circle(cc + Vector2(0, 7), 5.5, K.BRASS)
+	draw_rect(Rect2(cc - Vector2(5.5, 7), Vector2(11, 7)), Color(K.CYAN, 0.6))
+	draw_rect(Rect2(cc - Vector2(5.5, 0), Vector2(11, 7)), K.BRASS)
+	K.text(self, K.display(), Vector2(r.end.x - 10, r.position.y + 30), "x%d" % n, 22, K.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, -1)
 
 
 func _draw_chamber(c: Vector2) -> void:
@@ -552,8 +581,24 @@ func _draw_chamber(c: Vector2) -> void:
 		draw_arc(c, 23.0, -PI / 2, -PI / 2 + TAU * prog, 40, Color(K.CYAN, 0.9), 3.5, true)
 		draw_arc(c, 23.0, -PI / 2, -PI / 2 + TAU * prog, 40, Color(K.WHITE, 0.4), 1.2, true)
 
+	var holstered := player != null and not player.drawn
+	# Ready to hatch: obsidian shards orbit the chamber when the meter is full
+	if power >= 1.0 and ready and not holstered:
+		for i in 8:
+			var ang := _t * 1.6 + TAU * i / 8.0
+			var d := Vector2.from_angle(ang)
+			var tip := c + d * (44.0 + 3.0 * sin(_t * 6.0 + i))
+			var side := Vector2(-d.y, d.x) * 4.5
+			var base := c + d * 34.0
+			draw_colored_polygon(PackedVector2Array([base - side, tip, base + side]), K.INK)
+			draw_colored_polygon(PackedVector2Array([base - side * 0.6, tip - d * 2.0, base + side * 0.6]), K.VIOLET_HOT if i % 2 == 0 else K.VIOLET)
 	# Guppy
-	if ready:
+	if holstered:
+		K.guppy(self, c + Vector2(-2, 2), 0.62, _t, 0.4, 0.45)
+		var kr := Rect2(c + Vector2(-13, 14), Vector2(26, 20))
+		K.plate(self, K.cut_rect(kr, [4, 4, 4, 4]), K.AMBER, K.AMBER.darkened(0.35), K.INK, 2.0, 0.0)
+		K.text(self, K.display(), kr.get_center() + Vector2(0, 6), "H" if (main and main.pc_mode) else "", 16, K.INK, HORIZONTAL_ALIGNMENT_CENTER, 0)
+	elif ready:
 		var sc := 0.82
 		if lock < 1.0:
 			sc *= 1.0 + 0.35 * sin(lock * PI) * (1.0 - lock)
@@ -744,7 +789,7 @@ func _draw_ready_callout() -> void:
 	var c := Vector2(rig.position.x + 56 + (rig.size.x - 56) * 0.5, rig.position.y - 22)
 	var sc := _back_out(enter) * (1.0 + 0.04 * sin(_t * 10.0))
 	draw_set_transform(c, deg_to_rad(-3), Vector2(sc, sc))
-	var label := "POWER READY"
+	var label := "OBSIDIAN BURST READY"
 	var w := K.text_w(K.display(), label, 30) + 52
 	var r := Rect2(-w * 0.5, -20, w, 36)
 	draw_colored_polygon(K.grow(K.skew_rect(r, 12), 9), Color(K.VIOLET, 0.25 * a))

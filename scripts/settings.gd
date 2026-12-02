@@ -9,6 +9,8 @@ static var quality := 1
 static var sens := 1.0
 static var fullscreen := false
 static var show_fps := false
+static var volume := 0.8
+static var touch_size := 1   # 0 small, 1 normal, 2 large
 
 
 static func load_settings() -> void:
@@ -19,6 +21,8 @@ static func load_settings() -> void:
 	fullscreen = bool(cf.get_value("graphics", "fullscreen", false))
 	show_fps = bool(cf.get_value("graphics", "show_fps", false))
 	sens = clampf(float(cf.get_value("controls", "sens", 1.0)), 0.2, 3.0)
+	volume = clampf(float(cf.get_value("audio", "volume", 0.8)), 0.0, 1.0)
+	touch_size = clampi(int(cf.get_value("controls", "touch_size", 1)), 0, 2)
 
 
 static func save() -> void:
@@ -27,11 +31,23 @@ static func save() -> void:
 	cf.set_value("graphics", "fullscreen", fullscreen)
 	cf.set_value("graphics", "show_fps", show_fps)
 	cf.set_value("controls", "sens", sens)
+	cf.set_value("controls", "touch_size", touch_size)
+	cf.set_value("audio", "volume", volume)
 	cf.save(PATH)
+
+
+static func apply_audio() -> void:
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.0001)))
+	AudioServer.set_bus_mute(0, volume <= 0.001)
+
+
+static func touch_scale() -> float:
+	return [0.82, 1.0, 1.18][touch_size]
 
 
 ## Pushes the current options into the running game.
 static func apply(tree: SceneTree) -> void:
+	apply_audio()
 	var root := tree.root
 	root.msaa_3d = Viewport.MSAA_2X if quality >= 2 else Viewport.MSAA_DISABLED
 	root.scaling_3d_scale = 0.75 if quality == 0 else 1.0

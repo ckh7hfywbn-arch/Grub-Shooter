@@ -12,6 +12,13 @@ var touch: TouchControls
 var sfx: Sfx
 var pause_menu: PauseMenu
 var story: Story
+var moments: MomentScreens
+var loading: LoadingScreen
+var title: TitleScreen
+static var skip_title_once := false
+var shots_fired := 0
+var shots_hit := 0
+var knockouts := 0
 var pc_mode := false
 var _won := false
 var _slow_until := 0
@@ -28,9 +35,23 @@ func _ready() -> void:
 	GameSettings.load_settings()
 	sfx = Sfx.new()
 	add_child(sfx)
+	MenuScreen.sfx = sfx
+	for a in args:
+		if a.begins_with("--titletest="):
+			_run_titletest(a.trim_prefix("--titletest="))
+	if not testing:
+		loading = LoadingScreen.new()
+		add_child(loading)
+		await get_tree().process_frame
+		await get_tree().process_frame
 	world = World.new()
 	add_child(world)
-	world.build()
+	var steps := world.build_steps()
+	for i in steps.size():
+		if loading:
+			loading.step(float(i) / (steps.size() + 2), steps[i][0])
+			await get_tree().process_frame
+		steps[i][1].call()
 
 	var ui := CanvasLayer.new()
 	add_child(ui)
@@ -67,9 +88,9 @@ func _ready() -> void:
 	pause_menu = PauseMenu.new()
 	pause_menu.main = self
 	add_child(pause_menu)
+	moments = MomentScreens.new()
+	add_child(moments)
 	GameSettings.apply(get_tree())
-	if pc_mode and not testing:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 	var story_on := not testing or "--story" in args
 	for a in args:
@@ -78,13 +99,29 @@ func _ready() -> void:
 	if "--nostory" in args:
 		story_on = false
 	if story_on:
+		if loading:
+			loading.step(0.92, "Opening the cabin door")
+			await get_tree().process_frame
 		story = Story.new()
 		add_child(story)
 		story.setup(self)
+		GameSettings.apply(get_tree())
 		if "--freshstory" in args:
 			story.done = false
-		story.run("--hub" in args)
+		if loading:
+			loading.finish()
+		if testing or skip_title_once:
+			skip_title_once = false
+			if pc_mode and not testing:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			story.run("--hub" in args)
+		else:
+			_show_title()
 	else:
+		if loading:
+			loading.finish()
+		if pc_mode and not testing:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		hud.banner("RYDER'S WOODS", "Home turf", "zone", 3.0)
 		if pc_mode:
 			hud.set_hint("WASD moves  /  mouse looks  /  click launches Guppy  /  Esc for menu")
@@ -107,6 +144,37 @@ func _ready() -> void:
 			_run_storytest(a.trim_prefix("--storytest="))
 
 
+func _show_title() -> void:
+	hud.visible = false
+	player.frozen = true
+	pause_menu.blocked = true
+	title = TitleScreen.new()
+	title.main = self
+	title.has_save = story.done
+	add_child(title)
+	title.begin()
+	var new_game: bool = await title.started
+	pause_menu.blocked = false
+	if new_game:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(Story.SAVE_PATH))
+		story.done = false
+		story.stash = {}
+		story.outfit = "default"
+	if pc_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	story.run()
+
+
+## Results card at the end of a mission. Waits until the player closes it.
+func show_results(title_text: String, sub: String, stats: Array) -> void:
+	player.frozen = true
+	moments.results(title_text, sub, stats)
+	await moments.results_closed
+	player.frozen = false
+	if pc_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
 func respawn_player() -> void:
 	player.global_position = world.ground_point(SPAWN.x, SPAWN.y) + Vector3(0, 0.1, 0)
 	player.velocity = Vector3.ZERO
@@ -123,6 +191,7 @@ func spawn_shot(pos: Vector3, dir: Vector3, speed: float, is_player: bool, dmg: 
 	s.setup(pos, dir, speed, is_player, dmg, is_power, who)
 	add_child(s)
 	if is_player:
+		shots_fired += 1
 		sfx.play("launch", -1.0 if not is_power else 2.0)
 		if is_power:
 			sfx.guppy("power", true, 0.0)
@@ -131,6 +200,7 @@ func spawn_shot(pos: Vector3, dir: Vector3, speed: float, is_player: bool, dmg: 
 		Sfx.buzz(20 if not is_power else 90)
 		s.hit.connect(func(target: Node, d: float):
 			if target == raider:
+				shots_hit += 1
 				player.add_power(d)
 				player.on_shot_landed(is_power)
 				hud.hitmark(is_power)
@@ -187,7 +257,8 @@ func _on_raider_defeated() -> void:
 
 
 func _on_player_died() -> void:
-	hud.banner("GET BACK UP", "", "alert", 2.4)
+	knockouts += 1
+	moments.knocked_out(2.4)
 	Engine.time_scale = 1.0
 	get_tree().create_timer(2.6).timeout.connect(func():
 		respawn_player()
@@ -505,9 +576,11 @@ func _run_pctest(dir: String) -> void:
 	await _wait(0.3)
 	_check("Esc opens menu and pauses", pause_menu.is_open() and get_tree().paused)
 	await _snap(dir, "pc2_menu")
-	pause_menu._set_quality(0)
+	GameSettings.quality = 0
+	GameSettings.apply(get_tree())
 	_check("Low quality turns shadows off", not _any_sun_shadow())
-	pause_menu._set_quality(1)
+	GameSettings.quality = 1
+	GameSettings.apply(get_tree())
 	_check("Medium quality turns shadows on", _any_sun_shadow())
 	esc.pressed = false
 	Input.parse_input_event(esc)
@@ -650,4 +723,66 @@ func _run_looktest(dir: String) -> void:
 		_place(world.ground_point(p.x, p.z) + Vector3(0, 0.1, 0), s[2], s[3])
 		await _wait(0.6)
 		await _snap(dir, s[0])
+	get_tree().quit()
+
+
+## Walks through the menus and full-screen moments and saves screenshots.
+func _run_titletest(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await _snap(dir, "u01_loading")
+	while title == null or not title.is_open():
+		await get_tree().process_frame
+	await _wait(1.2)
+	await _snap(dir, "u02_title")
+	title.show_page("settings")
+	await _wait(0.6)
+	await _snap(dir, "u03_settings")
+	title.back()
+	title.show_page("controls")
+	await _wait(0.6)
+	await _snap(dir, "u04_controls")
+	title.back()
+	title.show_page("credits")
+	await _wait(0.6)
+	await _snap(dir, "u05_credits")
+	title.back()
+	await _wait(0.3)
+	title._start(true)
+	story.ui.auto_advance = false
+	await _wait(9.0)
+	await _snap(dir, "u06_dialogue")
+	story.ui.skipping = true
+	story.ui.auto_advance = true
+	while story.ui._obj_text.text == "":
+		await _wait(0.3)
+	await _wait(1.0)
+	player.global_position += Vector3(-2.2, 0, 2.0)
+	await _wait(0.6)
+	await _snap(dir, "u07_objective_prompt")
+	story.capsules = 3
+	hud.visible = true
+	player.armed = true
+	player.set_drawn(true)
+	hud.power = 1.0
+	player.power = 100.0
+	await _wait(0.8)
+	await _snap(dir, "u08_hud_full")
+	player.set_drawn(false)
+	await _wait(0.3)
+	await _snap(dir, "u09_hud_holstered")
+	moments.knocked_out(2.4)
+	await _wait(1.0)
+	await _snap(dir, "u10_ko")
+	await _wait(2.0)
+	moments.results("TUTORIAL COMPLETE", "Home is yours. The woods are waiting.", [["TIME", "4:12"], ["RAIDER", "DEFEATED"], ["LOOT STASHED", "3 / 3"], ["GUPPY ACCURACY", "68%"], ["KNOCKOUTS", "1"]])
+	await _wait(1.6)
+	await _snap(dir, "u11_results")
+	moments._close_results()
+	pause_menu.open()
+	await _wait(0.6)
+	await _snap(dir, "u12_pause")
+	print("TITLETEST DONE")
 	get_tree().quit()

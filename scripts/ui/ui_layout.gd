@@ -48,3 +48,13 @@ static func rig_rect(size: Vector2) -> Rect2:
 	var i := insets(size)
 	var w := 410.0
 	return Rect2(size.x * 0.5 - w * 0.5 - 20, size.y - i.w - 74, w, 66)
+
+
+static func holster_pos(size: Vector2) -> Vector2:
+	var i := insets(size)
+	return Vector2(size.x - i.z - 200, size.y - i.w - 240)
+
+
+static func drop_pos(size: Vector2) -> Vector2:
+	var i := insets(size)
+	return Vector2(size.x - i.z - 290, size.y - i.w - 160)

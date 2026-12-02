@@ -10,6 +10,12 @@ var skipping := false
 var skippable := false
 var touch_mode := false
 var _skip_label: Label
+var _deco: Control
+var _obj_flash := 0.0
+var _prompt_key := ""
+var _prompt_label := ""
+var _prompt_a := 0.0
+var _prompt_r := Rect2()
 
 var _fade: ColorRect
 var _bar_top: ColorRect
@@ -62,19 +68,25 @@ func _build() -> void:
 	_card.offset_right = -120
 	add_child(_card)
 
+	# Everything drawn in the HUD style sits on this layer, behind the text
+	_deco = Control.new()
+	_deco.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_deco.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_deco.draw.connect(_draw_deco)
+	add_child(_deco)
+
 	# Dialogue box
 	_panel = PanelContainer.new()
 	_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_panel.offset_left = 160
-	_panel.offset_right = -160
-	_panel.offset_top = -190
-	_panel.offset_bottom = -34
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(K.MIDNIGHT.r, K.MIDNIGHT.g, K.MIDNIGHT.b, 0.94)
-	sb.border_color = K.VIOLET
-	sb.set_border_width_all(3)
-	sb.set_corner_radius_all(6)
-	sb.set_content_margin_all(18)
+	_panel.offset_left = 200
+	_panel.offset_right = -200
+	_panel.offset_top = -200
+	_panel.offset_bottom = -40
+	var sb := StyleBoxEmpty.new()
+	sb.content_margin_left = 40
+	sb.content_margin_right = 40
+	sb.content_margin_top = 44
+	sb.content_margin_bottom = 18
 	_panel.add_theme_stylebox_override("panel", sb)
 	_panel.visible = false
 	add_child(_panel)
@@ -85,6 +97,7 @@ func _build() -> void:
 	_speaker.add_theme_font_override("font", K.display())
 	_speaker.add_theme_font_size_override("font_size", 28)
 	box.add_child(_speaker)
+	_speaker.visible = false   # drawn as a tab instead
 	_text = Label.new()
 	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_text.custom_minimum_size = Vector2(0, 70)
@@ -99,6 +112,7 @@ func _build() -> void:
 	_more.add_theme_font_size_override("font_size", 15)
 	_more.add_theme_color_override("font_color", K.BRASS)
 	box.add_child(_more)
+	_more.visible = false      # drawn as a chevron instead
 
 	# Press E prompt
 	_prompt = Label.new()
@@ -115,20 +129,20 @@ func _build() -> void:
 	_prompt.add_theme_color_override("font_outline_color", K.INK)
 	_prompt.add_theme_constant_override("outline_size", 7)
 	_prompt.visible = false
+	_prompt.modulate.a = 0.0   # drawn as a keycap chip instead
 	add_child(_prompt)
 
 	# Objective tracker (top right)
 	_obj_box = PanelContainer.new()
 	_obj_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_obj_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_obj_box.offset_top = 46
-	_obj_box.offset_right = -22
-	var ob := StyleBoxFlat.new()
-	ob.bg_color = Color(K.MIDNIGHT.r, K.MIDNIGHT.g, K.MIDNIGHT.b, 0.82)
-	ob.border_color = K.BRASS
-	ob.border_width_left = 4
-	ob.set_corner_radius_all(3)
-	ob.set_content_margin_all(10)
+	_obj_box.offset_top = 58
+	_obj_box.offset_right = -30
+	var ob := StyleBoxEmpty.new()
+	ob.content_margin_left = 46
+	ob.content_margin_right = 20
+	ob.content_margin_top = 12
+	ob.content_margin_bottom = 10
 	_obj_box.add_theme_stylebox_override("panel", ob)
 	_obj_box.visible = false
 	add_child(_obj_box)
@@ -139,6 +153,7 @@ func _build() -> void:
 	tag.add_theme_font_override("font", K.body())
 	tag.add_theme_font_size_override("font_size", 13)
 	tag.add_theme_color_override("font_color", K.BRASS)
+	tag.visible = false
 	ov.add_child(tag)
 	_obj_text = Label.new()
 	_obj_text.add_theme_font_override("font", K.display())
@@ -182,10 +197,9 @@ func _process(dt: float) -> void:
 	_bar_bot.size = Vector2(vp.x, h)
 	_fade.position = Vector2.ZERO
 	_fade.size = vp
-	if _prompt.visible:
-		_prompt.modulate.a = 0.75 + sin(_t * 5.0) * 0.25
-	if _waiting:
-		_more.modulate.a = 0.5 + sin(_t * 6.0) * 0.5
+	_obj_flash = maxf(_obj_flash - dt * 1.2, 0.0)
+	_prompt_a = move_toward(_prompt_a, 1.0 if _prompt.visible else 0.0, dt * 8.0)
+	_deco.queue_redraw()
 
 
 func _input(e: InputEvent) -> void:
@@ -282,19 +296,84 @@ func letterbox(on: bool) -> void:
 
 
 func set_objective(text: String) -> void:
+	if text != "" and text != _obj_text.text:
+		_obj_flash = 1.0
+		MenuScreen.tick()
 	_obj_box.visible = text != ""
 	_obj_text.text = text
 
 
 func show_prompt(text: String) -> void:
-	if touch_mode and text.begins_with("E   "):
-		text = "TAP  " + text.trim_prefix("E   ")
 	_prompt.text = text
 	_prompt.visible = text != ""
+	if text == "":
+		return
+	var parts := text.split("   ", false, 1)
+	_prompt_key = parts[0] if parts.size() > 1 else ""
+	_prompt_label = parts[parts.size() - 1]
+	if touch_mode and _prompt_key == "E":
+		_prompt_key = "TAP"
 
 
 func prompt_rect() -> Rect2:
-	return _prompt.get_global_rect().grow(36.0)
+	return _prompt_r.grow(30.0)
+
+
+# ------------------------------------------------------------------ drawn parts
+
+func _draw_deco() -> void:
+	var vp := _deco.get_viewport_rect().size
+	# Dialogue plate with the speaker's name on a tab
+	if _panel.visible:
+		var r := Rect2(_panel.position + Vector2(0, 22), _panel.size - Vector2(0, 22))
+		var col: Color = SPEAKER_COLORS.get(_speaker.text, K.VIOLET)
+		K.plate(_deco, K.cut_rect(r, [18, 4, 18, 4]), Color(K.MIDNIGHT_HI, 0.95), Color(K.MIDNIGHT, 0.97), col.darkened(0.2), 4.0, 3.0)
+		K.scratches(_deco, r, 41, 4)
+		K.bolt(_deco, r.position + Vector2(14, 14), 2.6)
+		K.bolt(_deco, Vector2(r.end.x - 14, r.end.y - 14), 2.6)
+		var nw := K.text_w(K.display(), _speaker.text, 30) + 56.0
+		var tab := K.skew_rect(Rect2(_panel.position + Vector2(28, 0), Vector2(nw, 46)), 12.0)
+		K.plate(_deco, tab, col.darkened(0.15), col.darkened(0.6), col.lightened(0.3), 4.0, 2.5)
+		K.text(_deco, K.display(), _panel.position + Vector2(28 + nw * 0.5, 35), _speaker.text, 30, K.WHITE, HORIZONTAL_ALIGNMENT_CENTER, -1)
+		if _waiting:
+			var cx := r.end.x - 40.0
+			var cy := r.end.y - 22.0 + sin(_t * 7.0) * 3.0
+			_deco.draw_colored_polygon(PackedVector2Array([Vector2(cx - 10, cy - 6), Vector2(cx + 10, cy - 6), Vector2(cx, cy + 6)]), K.INK)
+			_deco.draw_colored_polygon(PackedVector2Array([Vector2(cx - 7, cy - 4), Vector2(cx + 7, cy - 4), Vector2(cx, cy + 4)]), col.lightened(0.3))
+			K.text(_deco, K.body(), Vector2(cx - 18, cy + 5), "TAP" if touch_mode else "E / CLICK", 11, Color(K.BRASS.lightened(0.3), 0.85), HORIZONTAL_ALIGNMENT_RIGHT, 2)
+	# Objective tracker
+	if _obj_box.visible:
+		var r := Rect2(_obj_box.position, _obj_box.size)
+		var fl := _obj_flash
+		var rim := K.BRASS.darkened(0.2).lerp(K.WHITE, fl)
+		if fl > 0.0:
+			_deco.draw_colored_polygon(K.grow(K.cut_rect(r, [12, 0, 12, 0]), 6.0 + fl * 8.0), Color(K.CYAN, 0.3 * fl))
+		K.plate(_deco, K.cut_rect(r, [12, 0, 12, 0]), Color(K.MIDNIGHT_HI, 0.86), Color(K.MIDNIGHT, 0.88), rim, 3.0, 2.0)
+		K.icon(_deco, "objective", r.position + Vector2(24, r.size.y * 0.5), 22, K.CYAN.lerp(K.WHITE, fl))
+		var tag := "NEW OBJECTIVE" if fl > 0.2 else "OBJECTIVE"
+		var tw := K.text_w(K.body(), tag, 11) + 22.0
+		var tr := K.skew_rect(Rect2(r.position + Vector2(36, -11), Vector2(tw, 18)), 6.0)
+		K.plate(_deco, tr, K.BRASS, K.BRASS_DK, K.INK, 2.0, 0.0)
+		K.text(_deco, K.body(), r.position + Vector2(36 + tw * 0.5, 3), tag, 11, K.INK, HORIZONTAL_ALIGNMENT_CENTER, 0)
+	# Use prompt: [E] Change outfit
+	if _prompt_a > 0.01:
+		var a := _prompt_a
+		var fs := 24
+		var lw := K.text_w(K.display(), _prompt_label.to_upper(), fs)
+		var kw := maxf(36.0, K.text_w(K.display(), _prompt_key, 20) + 20.0) if _prompt_key != "" else 0.0
+		var w := lw + kw + 46.0
+		var c := Vector2(vp.x * 0.5, vp.y * 0.64)
+		var r := Rect2(c - Vector2(w * 0.5, 22) + Vector2(0, (1.0 - a) * 10.0), Vector2(w, 44))
+		_prompt_r = r
+		var pulse := 0.5 + 0.5 * sin(_t * 5.0)
+		K.plate(_deco, K.skew_rect(r, 10.0), Color(K.INK, 0.78), Color(K.INK, 0.78), K.AMBER.darkened(0.3).lerp(K.AMBER, pulse), 3.0, 2.0, a)
+		var x := r.position.x + 18.0
+		if _prompt_key != "":
+			var kr := Rect2(Vector2(x, r.position.y + 6), Vector2(kw, 32))
+			K.plate(_deco, K.cut_rect(kr, [5, 5, 5, 5]), K.AMBER, K.AMBER.darkened(0.35), K.INK, 2.5, 0.0, a)
+			K.text(_deco, K.display(), kr.get_center() + Vector2(0, 7), _prompt_key, 20, K.INK, HORIZONTAL_ALIGNMENT_CENTER, 0, a)
+			x += kw + 12.0
+		K.text(_deco, K.display(), Vector2(x, r.position.y + 31), _prompt_label.to_upper(), fs, K.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1, a)
 
 
 func dialogue_open() -> bool:

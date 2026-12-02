@@ -47,7 +47,7 @@ func setup(m: Node) -> void:
 	ui = StoryUI.new()
 	ui.touch_mode = not main.pc_mode
 	add_child(ui)
-	ui.set_fade(1.0)
+	ui.set_fade(0.0)
 	wardrobe = Wardrobe.new()
 	add_child(wardrobe)
 	cut_cam = Camera3D.new()
@@ -89,6 +89,7 @@ func save() -> void:
 # ------------------------------------------------------------------ flow
 
 func run(skip_to_hub: bool = false) -> void:
+	ui.set_fade(1.0)
 	var p: Player = main.player
 	p.armed = false
 	p.frozen = true
@@ -210,6 +211,10 @@ func _i_ryder() -> void:
 
 func _wake_and_tutorial() -> void:
 	var p: Player = main.player
+	var start_ms := Time.get_ticks_msec()
+	main.shots_fired = 0
+	main.shots_hit = 0
+	main.knockouts = 0
 	_cutscene = false
 	_to_home(home.bed_pos + Vector3(1.9, 0, 0.2), PI * 0.5)
 	p.cam.make_current()
@@ -274,7 +279,16 @@ func _wake_and_tutorial() -> void:
 	])
 	done = true
 	save()
-	main.hud.banner("TUTORIAL COMPLETE", "Home is yours. The woods are waiting.", "victory", 3.6)
+	var secs := (Time.get_ticks_msec() - start_ms) / 1000
+	var acc := "--" if main.shots_fired == 0 else "%d%%" % roundi(100.0 * main.shots_hit / main.shots_fired)
+	ui.set_objective("")
+	await main.show_results("TUTORIAL COMPLETE", "Home is yours. The woods are waiting.", [
+		["TIME", "%d:%02d" % [secs / 60, secs % 60]],
+		["RAIDER", "DEFEATED"],
+		["LOOT STASHED", "%d / %d" % [LOOT.size(), LOOT.size()]],
+		["GUPPY ACCURACY", acc],
+		["KNOCKOUTS", str(main.knockouts)],
+	])
 	main.player.frozen = false
 	ui.set_objective("")
 	main.hud.set_hint("Explore, stash loot, change your fit. Head out when you're ready.")
