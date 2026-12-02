@@ -143,6 +143,34 @@ func _run() -> void:
 	if only == "rigged":
 		await _rigged("raider", 2.05)
 		return
+	if only == "wardrobe":
+		var w := Wardrobe.new()
+		add_child(w)
+		w.open("default")
+		await get_tree().create_timer(1.2).timeout
+		await _snap("wd_default")
+		w._step(1)
+		await get_tree().create_timer(1.2).timeout
+		await _snap("wd_next")
+		w._step(3)
+		await get_tree().create_timer(1.6).timeout
+		await _snap("wd_next2")
+		return
+	if only == "pmodel":
+		for o in ["default", "ember", "violet"]:
+			await _clear()
+			var m := PlayerModel.build(turntable, o)
+			for a in [0.0, 35.0, 90.0, 180.0]:
+				turntable.rotation_degrees.y = a
+				_look(Vector3(0, 1.55, -8.4), Vector3(0, 1.35, 0), 22)
+				await _snap("pm_%s_%d" % [o, int(a)])
+			turntable.rotation_degrees.y = 30
+			_look(Vector3(-0.4, 2.25, -2.6), Vector3(0, 2.15, 0), 26)
+			await _snap("pm_%s_close" % o)
+			turntable.rotation_degrees.y = -20
+			_look(Vector3(0.3, 2.3, -2.4), Vector3(-0.2, 2.15, 0), 26)
+			await _snap("pm_%s_close2" % o)
+		return
 	if only == "player":
 		await _player_sheet()
 		return

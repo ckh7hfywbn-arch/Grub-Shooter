@@ -39,17 +39,17 @@ var _shadow: MeshInstance3D
 ## Makes a Guppy `length` long (nose to tail club) under `parent`.
 ## pivot "ground": feet on y = 0. pivot "center": matches the old GrubModel
 ## placement (body centered a little above the origin).
-static func make(parent: Node, length: float = 0.77, anim: String = "idle", pivot: String = "center") -> GuppyRig:
+static func make(parent: Node, length: float = 0.77, anim: String = "idle", pivot: String = "center", outline: float = 1.8) -> GuppyRig:
 	var g := GuppyRig.new()
 	g.name = "Guppy"
-	g._build(length, pivot)
+	g._build(length, pivot, outline)
 	if parent:
 		parent.add_child(g)
 	g.play(anim, 0.0)
 	return g
 
 
-func _build(length: float, pivot: String) -> void:
+func _build(length: float, pivot: String, outline: float = 1.8) -> void:
 	size = length
 	var scene := ModelLoader._load_path(PATH)
 	if scene == null:
@@ -79,7 +79,7 @@ func _build(length: float, pivot: String) -> void:
 		y -= box.size.y * s * 0.42
 	# after the half turn, x and z flip sign
 	scene.position = Vector3(c.x * s, y, c.z * s)
-	mats = CharMat.apply(scene, 1.8)
+	mats = CharMat.apply(scene, outline)
 	ap = ModelLoader.find_player(scene)
 	if ap:
 		CharMat.set_loops(ap, LOOPS)

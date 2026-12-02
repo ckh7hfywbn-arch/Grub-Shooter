@@ -72,6 +72,7 @@ func _build() -> void:
 	_vp.own_world_3d = true
 	_vp.transparent_bg = true
 	_vp.size = Vector2i(520, 500)
+	_vp.msaa_3d = Viewport.MSAA_4X
 	svc.add_child(_vp)
 	_model_root = Node3D.new()
 	_vp.add_child(_model_root)
@@ -152,7 +153,7 @@ func _show_outfit() -> void:
 	_name.text = PlayerArt.OUTFIT_NAMES[outfit]
 	if _model:
 		_model.queue_free()
-	_model = PlayerArt.build(_model_root, outfit)
+	_model = PlayerModel.build(_model_root, outfit, true, "pose", 1.3)
 
 
 func _process(dt: float) -> void:
