@@ -28,6 +28,13 @@ var _mats: Array[StandardMaterial3D] = []
 var _flash := 0.0
 var _knock := Vector3.ZERO
 var _stagger := 0.0
+# Rigged model (models/raider.glb), when present
+var _real: Node3D
+var _anim: AnimationPlayer
+var _char_mats := {}
+var _one_shot := ""      # "shoot" / "hit" playing over the base loop
+var _moving := false
+var mask := ""
 
 
 func _ready() -> void:
@@ -71,14 +78,21 @@ func _build_hurtbox() -> void:
 
 ## If raider.glb is in the models folder, it replaces the built-in stand-in body.
 func _try_real_model() -> void:
-	var glb := ModelLoader.load_model("raider", 1.95)
+	var glb := ModelLoader.load_model("raider", 2.05)
 	if glb == null:
 		return
 	for c in _model.get_children():
 		if c is Node3D and not (c is Light3D):
 			(c as Node3D).visible = false
 	_model.add_child(glb)
-	ModelLoader.play_any(glb, ["idle"])
+	_real = glb
+	_char_mats = CharMat.apply(glb)
+	mask = CharMat.pick_variant(glb, "Mask_")
+	_anim = ModelLoader.find_player(glb)
+	if _anim:
+		CharMat.set_loops(_anim, ["idle", "aim_idle", "walk", "aim_walk", "run"])
+		_anim.animation_finished.connect(func(_n): _one_shot = "")
+		_anim.play("idle")
 
 
 func _m(c: Color, rough: float = 0.8, metal: float = 0.0) -> StandardMaterial3D:
@@ -209,6 +223,7 @@ func _physics_process(dt: float) -> void:
 	_knock = _knock.move_toward(Vector3.ZERO, dt * 14.0)
 	_stagger = maxf(_stagger - dt, 0.0)
 	move_and_slide()
+	_moving = moving
 	if moving:
 		_walk += dt * 9.0
 	_leg_l.rotation.x = sin(_walk) * 0.5 if moving else 0.0
@@ -217,6 +232,9 @@ func _physics_process(dt: float) -> void:
 
 func _process(dt: float) -> void:
 	_flash = maxf(_flash - dt * 4.0, 0.0)
+	if _real:
+		CharMat.set_flash(_char_mats, _flash * 0.7)
+		_drive_anim()
 	for m in _mats:
 		m.emission_enabled = _flash > 0.0
 		m.emission = Color(1, 0.2, 0.2)
@@ -226,6 +244,28 @@ func _process(dt: float) -> void:
 		# recoil back from a hit, then straighten up
 		_model.rotation.x = lerpf(_model.rotation.x, 0.0, minf(dt * 7.0, 1.0))
 		_model.rotation.z = lerpf(_model.rotation.z, 0.0, minf(dt * 7.0, 1.0))
+
+
+## Picks the looping clip for what he's doing; one-shots (shoot, hit,
+## death) play over it and hand back when they finish.
+func _drive_anim() -> void:
+	if _anim == null or not alive or _one_shot != "":
+		return
+	var want := "idle"
+	if state == "fight":
+		want = "aim_walk" if _moving else "aim_idle"
+	elif _moving:
+		want = "walk"
+	if _anim.current_animation != want:
+		_anim.play(want, 0.2)
+
+
+func _play_once(n: String, blend: float = 0.08) -> void:
+	if _anim and _anim.has_animation(n):
+		_one_shot = n
+		_anim.play(n, blend)
+		if n != "death":
+			_anim.queue("aim_idle")
 
 
 func _engage() -> void:
@@ -241,6 +281,7 @@ func _shoot() -> void:
 			randf_range(-1, 1), randf_range(-0.4, 0.8), randf_range(-1, 1)) * 0.9
 	main.spawn_shot(from, (target - from).normalized(), 24.0, false, 8.0, false, self)
 	_arm.rotation.x = 0.45
+	_play_once("shoot")
 
 
 func take_damage(d: float) -> void:
@@ -256,7 +297,9 @@ func take_damage(d: float) -> void:
 		away.y = 0
 		_knock = away.normalized() * (9.0 if big else 3.5)
 	_stagger = 0.5 if big else 0.18
-	_model.rotation.x = 0.35 if big else 0.16
+	_model.rotation.x = (0.35 if big else 0.16) * (0.4 if _real else 1.0)
+	if _real and health > 0.0 and (big or _one_shot == ""):
+		_play_once("hit")
 	_model.rotation.z = randf_range(-0.12, 0.12)
 	if main and main.sfx:
 		main.sfx.play_at("raider_hit", global_position + Vector3(0, 1.3, 0), 0.0)
@@ -283,6 +326,10 @@ func blast(from: Vector3, dmg: float) -> void:
 
 func _die() -> void:
 	alive = false
+	if _real:
+		_play_once("death", 0.05)
+		defeated.emit()
+		return
 	var tw := create_tween().set_parallel(true)
 	tw.tween_property(_model, "rotation_degrees:x", 85.0, 0.6).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 	tw.tween_property(_model, "position:y", 0.25, 0.6)
@@ -309,5 +356,8 @@ func reset_to(pos: Vector3) -> void:
 	health = max_health
 	alive = true
 	state = "idle"
+	_one_shot = ""
+	if _anim:
+		_anim.play("idle")
 	_model.rotation_degrees = Vector3.ZERO
 	_model.position = Vector3.ZERO

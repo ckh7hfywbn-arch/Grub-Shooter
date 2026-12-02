@@ -140,6 +140,9 @@ func _turn(name: String, h: float, dist: float) -> void:
 
 
 func _run() -> void:
+	if only == "rigged":
+		await _rigged("raider", 2.05)
+		return
 	if only == "" or only == "guppy":
 		await _clear()
 		var g := GuppyArt.build(turntable, false)
@@ -212,3 +215,30 @@ func _run() -> void:
 		await _snap("colorways")
 		turntable.rotation_degrees.y = 180
 		await _snap("colorways_back")
+
+
+## Rigged GLB characters: turnaround, each mask variant, and a frame from
+## every animation.
+func _rigged(name: String, h: float) -> void:
+	await _clear()
+	var m := ModelLoader.load_model(name, h)
+	turntable.add_child(m)
+	CharMat.apply(m)
+	var ap := ModelLoader.find_player(m)
+	ap.play("idle")
+	ap.seek(0.0, true)
+	ap.pause()
+	_look(Vector3(0, 1.05, -6.6), Vector3(0, 1.0, 0), 22)
+	await _turn(name + "_rig", 1.0, 6.0)
+	turntable.rotation_degrees.y = -25
+	for i in 3:
+		var mk := CharMat.pick_variant(m, "Mask_", i)
+		_look(Vector3(-0.3, 1.9, -2.0), Vector3(0, 1.75, 0), 26)
+		await _snap(name + "_mask_" + mk)
+	turntable.rotation_degrees.y = -35
+	_look(Vector3(0, 1.05, -6.6), Vector3(0, 0.95, 0), 24)
+	for an in ["aim_idle", "aim_walk", "run", "shoot", "hit", "death"]:
+		ap.play(an)
+		ap.seek(ap.get_animation(an).length * (0.25 if an != "death" else 0.99), true)
+		ap.pause()
+		await _snap(name + "_anim_" + an)
