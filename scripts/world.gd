@@ -69,6 +69,7 @@ var env: Environment
 var sun: DirectionalLight3D
 var fill: DirectionalLight3D
 var mood := "day"
+var interior := false
 var _dome: MeshInstance3D
 var _dome_day: ShaderMaterial
 var _dome_night: Material
@@ -1007,3 +1008,50 @@ func attach_spores(target: Node3D) -> void:
 	p.mesh = m
 	p.add_to_group("scaled_particles")
 	target.add_child(p)
+
+
+
+## Rooms (Ryder's home, the lab) sit far from the outdoor map, so the sun's
+## shadows never reach them and it would light them as if there were no roof.
+## Inside, the sun and haze switch off and a soft, bright room light takes
+## over; the rooms' own lamps add the warm pools.
+var room := ""
+
+
+func set_interior(on: bool, which := "home") -> void:
+	if on == interior and which == room:
+		return
+	interior = on
+	room = which
+	if not on:
+		sun.visible = true
+		fill.visible = true
+		set_mood(mood)
+		return
+	sun.visible = false
+	fill.visible = false
+	env.fog_enabled = false
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	if which == "lab":
+		# clean, bright workshop light so the stone and gear read clearly
+		env.ambient_light_color = Color(0.9, 0.94, 1.0)
+		env.ambient_light_energy = 1.7
+	else:
+		env.ambient_light_color = Color(1.0, 0.93, 0.86)
+		env.ambient_light_energy = 1.05
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.1
+	env.tonemap_white = 1.5
+	env.glow_intensity = 0.4
+	env.glow_bloom = 0.02
+	env.glow_hdr_threshold = 1.2
+	env.adjustment_saturation = 1.18
+	env.adjustment_contrast = 1.06
+
+
+## Interior lighting follows whichever camera is on screen (player or cutscene).
+func _process(_dt: float) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam:
+		var x := cam.global_position.x
+		set_interior(x > 1500.0, "lab" if x > 2500.0 else "home")

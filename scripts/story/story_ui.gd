@@ -177,6 +177,8 @@ func _build() -> void:
 	# Fade sits on top of everything
 	_fade = _rect(Color.BLACK)
 	_fade.modulate.a = 0.0
+	# title cards must draw over the black fade, or they never show
+	move_child(_card, -1)
 
 
 func _rect(c: Color) -> ColorRect:
