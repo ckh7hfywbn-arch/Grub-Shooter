@@ -554,6 +554,23 @@ func _box_col(center: Vector3, size: Vector3) -> void:
 	_static.add_child(cs)
 
 
+## Collision that matches a stretched sphere (the camera and you can't sink into it).
+func _ellipsoid_col(center: Vector3, scale: Vector3, rot_deg: Vector3) -> void:
+	var b := Basis.from_euler(rot_deg * PI / 180.0)
+	var pts := PackedVector3Array()
+	for i in 10:
+		var lat := lerpf(-PI / 2, PI / 2, i / 9.0)
+		for j in 14:
+			var lon := TAU * j / 14.0
+			pts.append(b * (Vector3(cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon)) * scale))
+	var shp := ConvexPolygonShape3D.new()
+	shp.points = pts
+	var cs := CollisionShape3D.new()
+	cs.shape = shp
+	cs.position = center
+	_static.add_child(cs)
+
+
 func _sphere_col(center: Vector3, r: float) -> void:
 	var cs := CollisionShape3D.new()
 	var s := SphereShape3D.new()
@@ -575,7 +592,7 @@ func _cabin() -> void:
 		var c: Vector3 = r[0]
 		var s: Vector3 = r[1]
 		Mat.mesh(root, Mat.sphere(1.0, 12, 8), rock_mat, c, Vector3(0, 20, 0), s)
-		_sphere_col(c, minf(s.x, minf(s.y, s.z)) * 0.95)
+		_ellipsoid_col(c, s, Vector3(0, 20, 0))
 
 	# --- Giant mushroom
 	var stem_mat := Mat.std(Color(0.42, 0.4, 0.6), 0.8)

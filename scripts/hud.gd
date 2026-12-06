@@ -449,7 +449,7 @@ func _chamber_center() -> Vector2:
 func _draw_rig(r: Rect2) -> void:
 	# ------- reactor plate
 	var ready := power >= 1.0
-	var plate_r := Rect2(r.position + Vector2(56, 12), Vector2(r.size.x - 56, 50))
+	var plate_r := Rect2(r.position + Vector2(56, 10), Vector2(r.size.x - 56, 56))
 	var pp := K.cut_rect(plate_r, [0, 14, 4, 0])
 	if ready or _burst > 0.0:
 		var glow := (0.35 + 0.25 * sin(_t * 8.0)) if ready else _burst
@@ -467,7 +467,7 @@ func _draw_rig(r: Rect2) -> void:
 		status = "OBSIDIAN FORM..."
 		scol = K.VIOLET_HOT.lerp(K.WHITE, 0.5 + 0.5 * sin(_t * 30.0))
 	elif player and player.carried:
-		status = "CARRYING  /  CLICK THROWS"
+		status = "CLICK TO THROW"
 		scol = K.AMBER
 	elif player and not player.drawn:
 		status = "ON YOUR SHOULDER"
@@ -484,8 +484,8 @@ func _draw_rig(r: Rect2) -> void:
 		scol = K.WHITE
 	var tx := plate_r.position.x + 30
 	K.icon(self, "ammo", Vector2(tx + 4, plate_r.position.y + 13), 22, K.GUNMETAL.lightened(0.4))
-	K.text(self, K.body(), Vector2(tx + 16, plate_r.position.y + 18), status, 12, scol,
-			HORIZONTAL_ALIGNMENT_LEFT, 3)
+	K.text(self, K.body(), Vector2(tx + 16, plate_r.position.y + 21), status, 16, scol,
+			HORIZONTAL_ALIGNMENT_LEFT, 4)
 	var pct := "%d%%" % int(floor(_power_shown * 100.0 + 0.001))
 	var rlabel := "OBSIDIAN " + pct
 	var locked := player != null and not player.burst_unlocked
@@ -495,11 +495,14 @@ func _draw_rig(r: Rect2) -> void:
 		rlabel = "OBSIDIAN FORM!"
 	elif ready:
 		rlabel = "BURST READY"
+	if status.length() > 13 and _burst <= 0.3:
+		# long status on the left: keep the right label short so they never touch
+		rlabel = "LOCKED" if locked else ("READY" if ready else pct)
 	var rcol := K.VIOLET_HOT if ready else Color(0.75, 0.68, 0.95)
 	if locked:
 		rcol = Color(0.55, 0.52, 0.62)
-	K.text(self, K.body(), Vector2(plate_r.end.x - 34, plate_r.position.y + 18), rlabel, 12, rcol,
-			HORIZONTAL_ALIGNMENT_RIGHT, 3)
+	K.text(self, K.body(), Vector2(plate_r.end.x - 34, plate_r.position.y + 21), rlabel, 16, rcol,
+			HORIZONTAL_ALIGNMENT_RIGHT, 4)
 	K.icon(self, "power", Vector2(plate_r.end.x - 20, plate_r.position.y + 12), 18,
 			K.VIOLET_HOT if ready else K.GUNMETAL.lightened(0.4))
 
@@ -508,7 +511,7 @@ func _draw_rig(r: Rect2) -> void:
 	var cx0 := plate_r.position.x + 28.0
 	var cells_w := plate_r.size.x - 44.0
 	var cw := cells_w / n - 2.0
-	var cy := plate_r.position.y + 25.0
+	var cy := plate_r.position.y + 29.0
 	var v := _power_shown * n
 	for i in n:
 		var cr := Rect2(Vector2(cx0 + i * (cw + 2.0), cy), Vector2(cw, 15))

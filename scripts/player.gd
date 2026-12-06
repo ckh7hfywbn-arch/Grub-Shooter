@@ -57,7 +57,10 @@ var _body_sk: Skeleton3D
 var _aim_bones: Array[int] = []
 var _aim_bend := 0.0
 var _look := PlayerLook.defaults()
-const TP_OFFSET := Vector3(0.5, 0.12, 2.15)   # camera over the right shoulder
+const TP_OFFSET := Vector3(0.62, 0.16, 2.3)   # camera over the right shoulder
+const TP_CLOSE := 0.85      # closer than this behind the shoulder: hide your body so it never blocks the aim
+var _tp_probe := SphereShape3D.new()
+var _tp_close := false
 const EYE_STAND := 1.62
 const EYE_CROUCH := 1.15
 var carried: Prop
@@ -861,7 +864,7 @@ func _apply_view() -> void:
 	if _tp_fill:
 		_tp_fill.visible = third_person
 	if body:
-		var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if third_person \
+		var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if third_person and not _tp_close \
 				else GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		for gi in body.find_children("*", "GeometryInstance3D", true, false):
 			(gi as GeometryInstance3D).cast_shadow = mode
@@ -888,16 +891,32 @@ func shot_origin() -> Vector3:
 func _third_person_offset() -> Vector3:
 	if not third_person:
 		return Vector3.ZERO
-	var want := TP_OFFSET
+	# Two sweeps with a small ball: head out to the shoulder, then shoulder back.
+	# Walls and rocks push the camera in toward the shoulder (never into your
+	# head), so the crosshair stays clear.
+	_tp_probe.radius = 0.24
 	var from := head.global_position
-	var to := head.to_global(want)
-	var q := PhysicsRayQueryParameters3D.create(from, to, 1)
+	var side := head.to_global(Vector3(TP_OFFSET.x, TP_OFFSET.y, 0.0))
+	var shoulder := from.lerp(side, _tp_sweep(from, side))
+	var back := shoulder + (head.to_global(TP_OFFSET) - side)
+	var end := shoulder.lerp(back, _tp_sweep(shoulder, back))
+	var close := end.distance_to(shoulder) < TP_CLOSE
+	if close != _tp_close:
+		_tp_close = close
+		_apply_view()
+	return head.to_local(end)
+
+
+## How far (0..1) a ball can move from a to b before touching the world.
+func _tp_sweep(a: Vector3, b: Vector3) -> float:
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = _tp_probe
+	q.transform = Transform3D(Basis(), a)
+	q.motion = b - a
+	q.collision_mask = 1
 	q.exclude = [get_rid()]
-	var hit := get_world_3d().direct_space_state.intersect_ray(q)
-	if not hit.is_empty():
-		var d := maxf(from.distance_to(hit.position) - 0.25, 0.35)
-		want = want.normalized() * d
-	return want
+	var res := get_world_3d().direct_space_state.cast_motion(q)
+	return res[0] if res.size() > 0 else 1.0
 
 
 func _body_oneshot(anim: String, hold: float = -1.0) -> void:
