@@ -76,6 +76,10 @@ func _ready() -> void:
 	touch.player = player
 	player.died.connect(_on_player_died)
 
+	var music := Music.new()
+	music.name = "Music"
+	music.main = self
+	add_child(music)
 	raider = Raider.new()
 	raider.main = self
 	raider.player = player

@@ -12,6 +12,9 @@ const NAMES := [
 	"power_ready", "alert", "victory", "ui_tick", "charge", "muzzle", "obsidian",
 	"guppy_launch_0", "guppy_launch_1", "guppy_launch_2", "guppy_happy_0", "guppy_happy_1",
 	"guppy_hurt", "guppy_lockin", "guppy_power", "guppy_cheer",
+	"step_grass_0", "step_grass_1", "step_grass_2", "step_grass_3",
+	"step_wood_0", "step_wood_1", "step_wood_2", "step_wood_3",
+	"step_stone_0", "step_stone_1", "step_stone_2", "step_stone_3",
 ]
 
 var _streams := {}

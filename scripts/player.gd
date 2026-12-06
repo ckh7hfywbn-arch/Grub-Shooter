@@ -89,6 +89,7 @@ var guppy_ready: bool:
 		return _guppy_ready
 var _shake := 0.0
 var _bob := 0.0
+var _last_step := 0
 var _vm_base := Vector3(0.3, -0.29, -0.6)
 var _recoil := 0.0
 var _t := 0.0
@@ -441,6 +442,14 @@ func _process(dt: float) -> void:
 		carried.rotation.y += dt * 0.6
 	var hs := Vector2(velocity.x, velocity.z).length()
 	_bob += dt * hs * 1.7
+	# footsteps on the view bob's down-beats; the surface follows where you are
+	var step_i := int(floor(_bob / PI))
+	if step_i != _last_step:
+		_last_step = step_i
+		if is_on_floor() and hs > 1.0 and main != null and "sfx" in main:
+			var x := global_position.x
+			var surf := "stone" if x > 2500.0 else ("wood" if x > 1500.0 else "grass")
+			main.sfx.play("step_%s_%d" % [surf, randi() % 4], -15.0 + minf(hs / (SPEED * SPRINT), 1.0) * 4.0, 0.08)
 	var amt := minf(hs / SPEED, 1.0)
 	_recoil = maxf(_recoil - dt * 5.0, 0.0)
 	# Sway: the blaster lags behind your look and leans into strafes
