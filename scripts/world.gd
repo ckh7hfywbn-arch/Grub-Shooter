@@ -585,14 +585,14 @@ func _cabin() -> void:
 	add_child(root)
 
 	# --- The rock the cabin is built into
-	var rock_mat := Mat.std(Color(0.5, 0.49, 0.55), 0.95)
+	var rock_mat := RockGen.material()
 	var rocks := [[Vector3(10, 2, 9), Vector3(7, 5.5, 6)], [Vector3(14.5, 1, 4.5), Vector3(4.5, 3.6, 4.5)],
 			[Vector3(7, 1, 13.5), Vector3(5, 3.6, 4)], [Vector3(15, 4, 11), Vector3(4, 6, 4.5)]]
 	for r in rocks:
 		var c: Vector3 = r[0]
 		var s: Vector3 = r[1]
-		Mat.mesh(root, Mat.sphere(1.0, 12, 8), rock_mat, c, Vector3(0, 20, 0), s)
-		_ellipsoid_col(c, s, Vector3(0, 20, 0))
+		Mat.mesh(root, RockGen.mesh(int(c.x * 31 + c.z * 7)), rock_mat, c, Vector3(0, 20, 0), s)
+		_ellipsoid_col(c, s * 0.97, Vector3(0, 20, 0))
 
 	# --- Giant mushroom
 	var stem_mat := Mat.std(Color(0.42, 0.4, 0.6), 0.8)
@@ -814,17 +814,18 @@ func _rocks() -> void:
 			var pz := z + _rng.randf_range(-1.4, 1.4)
 			var b := Basis(Vector3(_rng.randf(), _rng.randf(), _rng.randf()).normalized(), _rng.randf() * TAU)
 			xs.append(Transform3D(b.scaled(Vector3(r * 1.3, r * 0.8, r)), Vector3(px, height_at(px, pz) - r * 0.25, pz)))
-			cs.append(Color(0.16, 0.16, 0.25).lerp(Color(0.22, 0.18, 0.3), _rng.randf()))
+			cs.append(Color(0.82, 0.82, 0.86).lerp(Color(1.0, 0.97, 1.0), _rng.randf()))
 			if k == 0 and r > 1.2:
 				_sphere_col(Vector3(px, height_at(px, pz), pz), r * 0.8)
-	var m := Mat.std(Color.WHITE, 0.9)
-	m.vertex_color_use_as_albedo = true
-	var rock := SphereMesh.new()
-	rock.radial_segments = 7
-	rock.rings = 4
-	rock.radius = 1.0
-	rock.height = 2.0
-	_mm(rock, m, xs, cs)
+	# faceted rocks in three shapes so neighbours don't look stamped
+	var m := RockGen.material()
+	var groups := [[], [], []]
+	var gcols := [[], [], []]
+	for i in xs.size():
+		groups[i % 3].append(xs[i])
+		gcols[i % 3].append(cs[i])
+	for k in 3:
+		_mm(RockGen.mesh(100 + k).duplicate(), m, groups[k], gcols[k])
 
 
 ## Small glowing plants: bulb stalks and curly ferns.
@@ -932,18 +933,17 @@ func _landmarks() -> void:
 	# Rock arch over the trail before the Raider's clearing
 	var arch := Vector3(-2.0, 0, -34.0)
 	arch.y = height_at(arch.x, arch.z)
-	var am := Mat.std(Color(0.52, 0.5, 0.58), 0.9)
-	am.rim_enabled = true
-	am.rim = 0.4
+	var am := Mat.std(RockGen.SLATE, 0.92)
+	var rock_m := RockGen.material()
 	for sx: float in [-4.2, 4.2]:
 		for k in 4:
 			var r := 1.5 - k * 0.18
-			Mat.mesh(self, Mat.sphere(1.0, 8, 5), am, arch + Vector3(sx + _rng.randf_range(-0.3, 0.3), 0.9 + k * 1.5, _rng.randf_range(-0.3, 0.3)), Vector3(_rng.randf() * 90, _rng.randf() * 90, 0), Vector3(r * 1.1, 1.0, r))
+			Mat.mesh(self, RockGen.mesh(40 + k + int(sx)), rock_m, arch + Vector3(sx + _rng.randf_range(-0.3, 0.3), 0.9 + k * 1.5, _rng.randf_range(-0.3, 0.3)), Vector3(0, _rng.randf() * 360, 0), Vector3(r * 1.1, 1.05, r))
 		_box_col(arch + Vector3(sx, 3.0, 0), Vector3(2.2, 6.0, 2.2))
 	for k in 7:
 		var t := float(k) / 6.0
 		var px := lerpf(-4.0, 4.0, t)
-		Mat.mesh(self, Mat.sphere(1.0, 8, 5), am, arch + Vector3(px, 6.4 + sin(t * PI) * 1.4, 0), Vector3(0, _rng.randf() * 90, 0), Vector3(1.3, 1.0, 1.2))
+		Mat.mesh(self, RockGen.mesh(60 + k), rock_m, arch + Vector3(px, 6.4 + sin(t * PI) * 1.4, 0), Vector3(0, _rng.randf() * 360, 0), Vector3(1.3, 1.05, 1.2))
 	for k in 5:
 		var c: Color = [Color(0.3, 0.9, 1.0), Color(0.8, 0.4, 1.0)][k % 2]
 		Mat.mesh(self, Mat.cyl(0.0, 0.18, 0.8, 5), Mat.glow(c * 0.5, c, 2.5), arch + Vector3(-3.0 + k * 1.5, 5.6 + sin(float(k) / 4.0 * PI) * 1.4, 0.6), Vector3(160, 0, _rng.randf_range(-20, 20)))
