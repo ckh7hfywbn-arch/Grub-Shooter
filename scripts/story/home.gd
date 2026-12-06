@@ -46,13 +46,17 @@ func build() -> void:
 	_wall(Vector3(-7.5, CEIL * 0.5, 0), Vector3(0.3, CEIL, 11), plank)
 	_wall(Vector3(7.5, CEIL * 0.5, 0), Vector3(0.3, CEIL, 11), plank)
 	# North wall with a door gap around x = 2.6
-	_wall(Vector3(-2.45, CEIL * 0.5, -5.5), Vector3(10.1, CEIL, 0.3), plank)
-	_wall(Vector3(5.55, CEIL * 0.5, -5.5), Vector3(3.9, CEIL, 0.3), plank)
+	# (the gap matches the brass frame, 1.78 .. 3.42)
+	_wall(Vector3(-2.86, CEIL * 0.5, -5.5), Vector3(9.28, CEIL, 0.3), plank)
+	_wall(Vector3(5.46, CEIL * 0.5, -5.5), Vector3(4.08, CEIL, 0.3), plank)
 	Mat.mesh(self, Mat.box(Vector3(1.6, 0.9, 0.3)), plank, Vector3(2.6, CEIL - 0.45, -5.5))
 	# Door frame and glow in the doorway so the exit reads from inside
 	Mat.mesh(self, Mat.box(Vector3(0.15, 2.4, 0.35)), brass, Vector3(1.78, 1.2, -5.45))
 	Mat.mesh(self, Mat.box(Vector3(0.15, 2.4, 0.35)), brass, Vector3(3.42, 1.2, -5.45))
 	Mat.mesh(self, Mat.box(Vector3(1.8, 0.15, 0.35)), brass, Vector3(2.6, 2.42, -5.45))
+	# a real wooden door fills the doorway (the gap used to show empty sky)
+	PropArt.place(self, "door", Vector3(2.6, 0.0, -5.5))
+	_col(Vector3(2.6, 1.2, -5.5), Vector3(1.64, 2.4, 0.2))
 	var dl := OmniLight3D.new()
 	dl.light_color = Color(0.4, 0.6, 1.0)
 	dl.light_energy = 1.1
@@ -72,10 +76,11 @@ func build() -> void:
 	Mat.mesh(self, Mat.cyl(1.2, 1.2, 0.035, 24), Mat.std(Color(0.15, 0.45, 0.45), 0.95), Vector3(-4.6, 0.025, 0.6))
 	# Bed
 	var frame := Mat.std(Color(0.22, 0.14, 0.1), 0.85)
-	Mat.mesh(self, Mat.box(Vector3(2.3, 0.4, 1.5)), frame, bed_pos + Vector3(0, 0.2, 0))
-	Mat.mesh(self, Mat.box(Vector3(2.2, 0.22, 1.4)), Mat.std(Color(0.3, 0.2, 0.5), 0.95), bed_pos + Vector3(0, 0.5, 0))
-	Mat.mesh(self, Mat.box(Vector3(0.6, 0.15, 1.1)), Mat.std(Color(0.85, 0.82, 0.9), 0.95), bed_pos + Vector3(-0.8, 0.68, 0))
-	Mat.mesh(self, Mat.box(Vector3(0.15, 1.1, 1.5)), frame, bed_pos + Vector3(-1.2, 0.55, 0))
+	if PropArt.place(self, "bed", bed_pos) == null:
+		Mat.mesh(self, Mat.box(Vector3(2.3, 0.4, 1.5)), frame, bed_pos + Vector3(0, 0.2, 0))
+		Mat.mesh(self, Mat.box(Vector3(2.2, 0.22, 1.4)), Mat.std(Color(0.3, 0.2, 0.5), 0.95), bed_pos + Vector3(0, 0.5, 0))
+		Mat.mesh(self, Mat.box(Vector3(0.6, 0.15, 1.1)), Mat.std(Color(0.85, 0.82, 0.9), 0.95), bed_pos + Vector3(-0.8, 0.68, 0))
+		Mat.mesh(self, Mat.box(Vector3(0.15, 1.1, 1.5)), frame, bed_pos + Vector3(-1.2, 0.55, 0))
 	_col(bed_pos + Vector3(0, 0.3, 0), Vector3(2.3, 0.6, 1.5))
 	# Window with night glow
 	var win := Mat.glow(Color(0.15, 0.3, 0.7), Color(0.25, 0.45, 1.0), 1.6)
@@ -109,7 +114,7 @@ func build() -> void:
 	add_child(lamp)
 	# Wall art: hand-drawn Grub sketches (little colored cards)
 	var sketch_cols := [Color(0.7, 0.3, 1.0), Color(1.0, 0.55, 0.2), Color(0.3, 0.8, 0.5), Color(0.3, 0.7, 1.0)]
-	for i in 4:
+	for i in (0 if PropArt.place(self, "sketches", Vector3(-4.55, 2.0, -5.3)) else 4):
 		Mat.mesh(self, Mat.box(Vector3(0.5, 0.65, 0.03)), Mat.glow(sketch_cols[i] * 0.55, sketch_cols[i], 0.6),
 				Vector3(-5.6 + i * 0.7, 2.0, -5.32), Vector3(0, 0, (i - 1.5) * 4.0))
 	# Wardrobe
@@ -255,12 +260,13 @@ func _decor() -> void:
 
 	# Shelves on the bedroom wall with jars, books and a plant
 	var jar_cols := [Color(1.0, 0.65, 0.2), Color(0.4, 0.8, 1.0), Color(0.7, 0.35, 1.0), Color(0.4, 1.0, 0.6)]
-	for row in 2:
+	var built_shelves := PropArt.place(self, "shelves", Vector3(-7.3, 0.0, 3.9)) != null
+	for row in (0 if built_shelves else 2):
 		Mat.mesh(self, Mat.box(Vector3(0.3, 0.06, 2.0)), wood, Vector3(-7.3, 1.5 + row * 0.75, 3.9))
 		for i in 4:
 			var c: Color = jar_cols[(i + row) % 4]
 			Mat.mesh(self, Mat.cyl(0.08, 0.08, 0.22, 10), Mat.glow(c * 0.4, c, 1.3), Vector3(-7.3, 1.64 + row * 0.75, 3.1 + i * 0.4))
-	for i in 5:
+	for i in (0 if built_shelves else 5):
 		Mat.mesh(self, Mat.box(Vector3(0.05, 0.28, 0.2)), Mat.std(jar_cols[i % 4] * 0.5, 0.8), Vector3(-7.3, 2.38, 3.15 + i * 0.07))
 	_plant(Vector3(-6.8, 0.0, -4.7))
 	_plant(Vector3(6.6, 0.0, 4.6))

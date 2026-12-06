@@ -1292,4 +1292,15 @@ func _run_roomlook(dir: String) -> void:
 				ry.rotate_y(deg_to_rad(-20.0))
 			await _wait(0.6)
 			await _snap(dir, "%s_%s" % [room[0], sp[0]])
+	# set pieces in the home: [name, camera, look-at] (home coordinates)
+	pl.visible = false
+	for sp in [["home_bed", Vector3(-2.9, 1.7, 1.2), Vector3(-5.6, 0.8, 3.2)],
+			["home_shelves", Vector3(-4.8, 1.7, 2.4), Vector3(-7.3, 1.9, 3.9)],
+			["home_door", Vector3(2.4, 1.6, -1.6), Vector3(2.6, 1.3, -5.5)],
+			["home_sketches", Vector3(-4.3, 1.7, -2.6), Vector3(-4.55, 1.9, -5.3)],
+			["home_wake", Vector3(-5.0, 1.3, 3.0), Vector3(-7.0, 1.6, 0.6)]]:
+		dc.global_position = Story.HOME_OFF + sp[1]
+		dc.look_at(Story.HOME_OFF + sp[2], Vector3.UP)
+		await _wait(0.4)
+		await _snap(dir, sp[0])
 	get_tree().quit()
