@@ -133,9 +133,14 @@ func build() -> void:
 	back.position = Vector3(0, 4.0, -7.0)
 	add_child(back)
 
-	mom = _person(Color(0.4, 0.13, 0.2), Color(0.62, 0.42, 0.3), Color(0.12, 0.06, 0.05), 1.68, true)
+	# the rigged, hooded parents (old built-in figures as a fallback)
+	mom = ParentModel.make(self, "mom", 1.7)
+	if mom == null:
+		mom = _person(Color(0.4, 0.13, 0.2), Color(0.62, 0.42, 0.3), Color(0.12, 0.06, 0.05), 1.68, true)
 	mom.position = Vector3(-0.7, 0, 0.2)
-	dad = _person(Color(0.18, 0.28, 0.42), Color(0.7, 0.5, 0.36), Color(0.08, 0.06, 0.05), 1.82, false)
+	dad = ParentModel.make(self, "dad", 1.84)
+	if dad == null:
+		dad = _person(Color(0.18, 0.28, 0.42), Color(0.7, 0.5, 0.36), Color(0.08, 0.06, 0.05), 1.82, false)
 	dad.position = Vector3(0.8, 0, 0.0)
 
 	# Ryder shows up later with his own lantern

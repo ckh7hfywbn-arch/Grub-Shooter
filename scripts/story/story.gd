@@ -197,6 +197,11 @@ func _i_parents() -> void:
 	await ui.title_card("Eight years old. The edge of the glow woods.", 2.8)
 	await ui.fade_to(0.0, 1.8)
 	await _wait(0.8)
+	# mom kneels down to his height; dad talks with his hands
+	if intro.mom is ParentModel:
+		(intro.mom as ParentModel).pose = "kneel"
+	if intro.dad is ParentModel:
+		(intro.dad as ParentModel).talking = true
 	await ui.say_lines([
 		["MOM", "Look at me, sweetheart. You're going to wait right here."],
 		["DAD", "This is Guppy. He's yours now. You two take care of each other."],
@@ -210,6 +215,11 @@ func _i_parents() -> void:
 
 func _i_leave() -> void:
 	var o := INTRO_OFF
+	for who: Node3D in [intro.mom, intro.dad]:
+		if who is ParentModel:
+			(who as ParentModel).pose = "idle"
+			(who as ParentModel).talking = false
+	await _wait(0.9)    # mom stands back up
 	var tw := create_tween().set_parallel(true)
 	for who: Node3D in [intro.mom, intro.dad]:
 		who.rotation.y = -PI * 0.5
