@@ -231,11 +231,15 @@ func _decor() -> void:
 	rack_blaster = Node3D.new()
 	rack_blaster.position = rack_pos + Vector3(0, 0.0, 0.14)
 	add_child(rack_blaster)
-	Mat.mesh(rack_blaster, Mat.box(Vector3(0.46, 0.15, 0.13)), metal, Vector3.ZERO)
-	Mat.mesh(rack_blaster, Mat.cyl(0.042, 0.048, 0.32, 12), dark, Vector3(-0.38, 0.01, 0), Vector3(0, 0, 90))
-	Mat.mesh(rack_blaster, Mat.box(Vector3(0.14, 0.065, 0.065)), Mat.std(Color(0.5, 0.24, 0.12), 0.7, 0.4), Vector3(0.14, 0.04, 0))
-	Mat.mesh(rack_blaster, Mat.box(Vector3(0.09, 0.18, 0.075)), dark, Vector3(0.14, -0.14, 0), Vector3(0, 0, 18))
-	Mat.mesh(rack_blaster, Mat.torus(0.04, 0.066, 16), Mat.glow(Color(0.1, 0.8, 0.9), Color(0.1, 0.9, 1.0), 3.0), Vector3(-0.54, 0.01, 0), Vector3(0, 0, 90))
+	var rack_model := BlasterArt.build(rack_blaster)
+	if rack_model:
+		rack_model.rotation.y = PI * 0.5    # barrel along -X on the rack
+	else:
+		Mat.mesh(rack_blaster, Mat.box(Vector3(0.46, 0.15, 0.13)), metal, Vector3.ZERO)
+		Mat.mesh(rack_blaster, Mat.cyl(0.042, 0.048, 0.32, 12), dark, Vector3(-0.38, 0.01, 0), Vector3(0, 0, 90))
+		Mat.mesh(rack_blaster, Mat.box(Vector3(0.14, 0.065, 0.065)), Mat.std(Color(0.5, 0.24, 0.12), 0.7, 0.4), Vector3(0.14, 0.04, 0))
+		Mat.mesh(rack_blaster, Mat.box(Vector3(0.09, 0.18, 0.075)), dark, Vector3(0.14, -0.14, 0), Vector3(0, 0, 18))
+		Mat.mesh(rack_blaster, Mat.torus(0.04, 0.066, 16), Mat.glow(Color(0.1, 0.8, 0.9), Color(0.1, 0.9, 1.0), 3.0), Vector3(-0.54, 0.01, 0), Vector3(0, 0, 90))
 	var rl := OmniLight3D.new()
 	rl.light_color = Color(0.3, 0.9, 1.0)
 	rl.light_energy = 0.7

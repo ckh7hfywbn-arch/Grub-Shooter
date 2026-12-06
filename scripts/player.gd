@@ -145,6 +145,13 @@ func _build_viewmodel() -> void:
 
 ## The Grub Blaster's body under `vm`; returns its muzzle point.
 func _blaster_meshes(vm: Node3D) -> Node3D:
+	# the modeled Grub Blaster (tools/blender/build_blaster.py) when it's there
+	var model := BlasterArt.build(vm)
+	if model:
+		var mz0 := Node3D.new()
+		mz0.position = BlasterArt.MUZZLE
+		vm.add_child(mz0)
+		return mz0
 	var viewmodel := vm
 	var metal := Mat.std(Color(0.22, 0.32, 0.35), 0.35, 0.75)
 	var dark := Mat.std(Color(0.07, 0.08, 0.11), 0.5, 0.5)
@@ -173,10 +180,11 @@ func _build_cradle(brass: StandardMaterial3D) -> void:
 	var holder := Node3D.new()
 	holder.position = Vector3(0, 0.12, -0.04)
 	viewmodel.add_child(holder)
-	for x: float in [-0.055, 0.055]:
-		Mat.mesh(holder, Mat.box(Vector3(0.022, 0.03, 0.3)), brass, Vector3(x, -0.035, 0.0))
-	for z: float in [-0.12, 0.12]:
-		Mat.mesh(holder, Mat.box(Vector3(0.13, 0.03, 0.022)), brass, Vector3(0, -0.035, z))
+	if not BlasterArt.available():
+		for x: float in [-0.055, 0.055]:
+			Mat.mesh(holder, Mat.box(Vector3(0.022, 0.03, 0.3)), brass, Vector3(x, -0.035, 0.0))
+		for z: float in [-0.12, 0.12]:
+			Mat.mesh(holder, Mat.box(Vector3(0.13, 0.03, 0.022)), brass, Vector3(0, -0.035, z))
 	chamber_guppy = GuppyRig.make(holder, 0.77, "chamber")
 	chamber_guppy.scale = Vector3.ONE * 0.45
 	chamber_guppy.position = Vector3(0, 0.035, -0.02)
@@ -834,8 +842,9 @@ func _build_body() -> void:
 		holder.position = Vector3(0, 0.12, -0.04)
 		_tp_blaster.add_child(holder)
 		var brass := Mat.std(Color(0.8, 0.55, 0.22), 0.3, 0.9)
-		for x: float in [-0.055, 0.055]:
-			Mat.mesh(holder, Mat.box(Vector3(0.022, 0.03, 0.3)), brass, Vector3(x, -0.035, 0.0))
+		if not BlasterArt.available():
+			for x: float in [-0.055, 0.055]:
+				Mat.mesh(holder, Mat.box(Vector3(0.022, 0.03, 0.3)), brass, Vector3(x, -0.035, 0.0))
 		_tp_chamber = GuppyRig.make(holder, 0.77, "chamber")
 		_tp_chamber.scale = Vector3.ONE * 0.45
 		_tp_chamber.position = Vector3(0, 0.035, -0.02)
