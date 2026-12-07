@@ -15,6 +15,7 @@ const NAMES := [
 	"step_grass_0", "step_grass_1", "step_grass_2", "step_grass_3",
 	"step_wood_0", "step_wood_1", "step_wood_2", "step_wood_3",
 	"step_stone_0", "step_stone_1", "step_stone_2", "step_stone_3",
+	"mask_breath", "clip_chirp", "memory_flash", "lamp_on", "guppy_alarm",
 ]
 
 var _streams := {}

@@ -20,6 +20,7 @@ OUT = sys.argv[2] if len(sys.argv) > 2 else "/tmp/%s.glb" % WHO
 kit.reset()
 kit.LIFT = True
 MOM = WHO == "mom"
+HUNTER = WHO == "hunter"
 
 SKIN = (0.66, 0.46, 0.34)
 SHADOW = (0.03, 0.025, 0.04)
@@ -35,6 +36,13 @@ if MOM:
     UNDER = (0.16, 0.17, 0.22)      # fitted dark jacket
     PANTS = (0.14, 0.14, 0.18)
     WRAP = (0.48, 0.4, 0.32)
+elif HUNTER:
+    CLOAK = (0.07, 0.075, 0.09)     # near-black field coat
+    CLOAK_DK = (0.04, 0.04, 0.05)
+    TRIM = (0.2, 0.21, 0.24)
+    UNDER = (0.1, 0.1, 0.12)
+    PANTS = (0.08, 0.08, 0.1)
+    WRAP = (0.16, 0.16, 0.18)
 else:
     CLOAK = (0.14, 0.19, 0.29)      # slate
     CLOAK_DK = (0.09, 0.12, 0.19)
@@ -92,7 +100,7 @@ def legs(s, side):
 mirror(legs)
 
 # ---------------------------------------------------------------- cloak (travel-worn, hem band, open front)
-hem = 0.42 if MOM else 0.72
+hem = 0.42 if (MOM or HUNTER) else 0.72
 
 
 def cloak_col(u, v):
@@ -136,16 +144,30 @@ def hood(u, v):
 
 sheet(hood, 40, 10, lambda u, v: CLOAK_DK if v < 0.12 else CLOAK, lambda p: [("head", 1.0)], thick=0.02, name="hood")
 ball(0.16, (0, 0.03, 1.86), CLOAK, H, scale=(1.05, 1.1, 0.95))                    # rounded hood crown
-# face wrap: a scarf over the nose and mouth
-torus(0.12, 0.04, (0, -0.02, 1.72), WRAP, H, scale=(1.0, 1.08, 0.9))
-ball(0.08, (0, -0.12, 1.72), WRAP, H, scale=(1.2, 0.6, 0.9))
-# just a glint of eyes in the shadow, catching the lantern
-mirror(lambda s, side: ball(0.009, (0.045 * s, -0.155, 1.8), EYE, H, glow=True))
+if HUNTER:
+    # a smooth, featureless pale mask: no mouth, two narrow dark slits
+    MASK = (0.74, 0.76, 0.78, 1.0)
+    ball(0.13, (0, -0.07, 1.78), MASK, H, scale=(0.98, 0.58, 1.0))
+    mirror(lambda s, side: box((0.05, 0.02, 0.013), (0.047 * s, -0.142, 1.805), (0.02, 0.02, 0.025), H, rot=(0, 10 * s, -8 * s), bevel=0.4))
+    torus(0.13, 0.03, (0, 0.0, 1.64), CLOAK_DK, "chest", scale=(1.0, 1.05, 0.8))
+else:
+    # face wrap: a scarf over the nose and mouth
+    torus(0.12, 0.04, (0, -0.02, 1.72), WRAP, H, scale=(1.0, 1.08, 0.9))
+    ball(0.08, (0, -0.12, 1.72), WRAP, H, scale=(1.2, 0.6, 0.9))
+    # just a glint of eyes in the shadow, catching the lantern
+    mirror(lambda s, side: ball(0.009, (0.045 * s, -0.155, 1.8), EYE, H, glow=True))
 
 # ---------------------------------------------------------------- belts and story details
 torus(0.2, 0.024, (0, -0.01, 1.0), LEATHER, "hips", scale=(1.05, 0.85, 1))
 box((0.06, 0.025, 0.05), (0, -0.2, 1.0), STEEL if MOM else BRASS, "hips", bevel=0.3)
-if MOM:
+if HUNTER:
+    # chest lamp housing (the light itself is added in Godot), straps and a long baton
+    box((0.13, 0.07, 0.11), (0, -0.2, 1.38), (0.2, 0.21, 0.23, 1.0), "chest", bevel=0.35)
+    cyl(0.045, 0.03, (0, -0.24, 1.38), (1.0, 1.0, 0.95), "chest", rot=(90, 0, 0), glow=True)
+    mirror(lambda s, side: tube([(0.13 * s, -0.17, 1.56), (0.07 * s, -0.2, 1.44)], 0.014, LEATHER_DK, "chest"))
+    box((0.05, 0.12, 0.12), (0.2, -0.06, 0.92), LEATHER_DK, "hips", bevel=0.4)
+    cyl(0.018, 0.5, (-0.22, -0.02, 0.82), (0.15, 0.15, 0.17, 1.0), "hips", rot=(8, 0, 0))
+elif MOM:
     # silver clasp at the throat and a slim holster-like pouch on the hip
     box((0.05, 0.02, 0.05), (0, -0.19, 1.56), STEEL, "chest", rot=(0, 45, 0), bevel=0.3)
     ball(0.012, (0, -0.205, 1.56), (0.9, 0.95, 1.0, 1.0), "chest")
@@ -208,4 +230,18 @@ act("talk", 60, [
     (20, m(REST, {"upper_arm_R": (-36, 0, 16), "forearm_R": (-62, 0, 0), "head": (2, -4, 0)})),
     (40, m(REST, {"upper_arm_R": (-28, 0, 8), "forearm_R": (-44, 0, 0), "head": (8, 3, 0)})),
 ])
+# dad: lamp held high in the right hand
+RAISE = {"upper_arm_R": (-150, 0, -14), "forearm_R": (-18, 0, 0), "head": (-2, 0, 0), "chest": (-3, 0, 0)}
+act("raise", 60, [(0, m(REST, RAISE)), (30, m(REST, RAISE, {"upper_arm_R": (-146, 0, -12), "chest": (-4, 0, 0)}))])
+act("raise_walk", 36, [
+    (0, m(REST, RAISE, {"thigh_L": (-24, 0, 0), "shin_L": (6, 0, 0), "thigh_R": (18, 0, 0), "shin_R": (24, 0, 0), "upper_arm_L": (16, 0, 6)})),
+    (q, m(REST, RAISE, {"thigh_R": (-4, 0, 0), "shin_R": (42, 0, 0), "hips_loc": (0, 0.025, 0)})),
+    (2 * q, m(REST, RAISE, {"thigh_R": (-24, 0, 0), "shin_R": (6, 0, 0), "thigh_L": (18, 0, 0), "shin_L": (24, 0, 0), "upper_arm_L": (-16, 0, 6)})),
+    (3 * q, m(REST, RAISE, {"thigh_L": (-4, 0, 0), "shin_L": (42, 0, 0), "hips_loc": (0, 0.025, 0)})),
+])
+# mom: kneeling, both hands lift a necklace over the kid's head
+GIVE = {"upper_arm_L": (-82, 0, -14), "forearm_L": (-40, 0, 0), "upper_arm_R": (-82, 0, 14), "forearm_R": (-40, 0, 0), "head": (20, 0, 0)}
+act("kneel_give", 60, [(0, m(REST, KNEEL)), (24, m(REST, KNEEL, GIVE)), (60, m(REST, KNEEL, GIVE))], loop=False)
+# hunter: slow search, chest (and lamp) sweeping side to side
+act("search", 120, [(0, m(REST, {"chest": (2, 22, 0), "head": (6, 10, 0)})), (60, m(REST, {"chest": (2, -22, 0), "head": (6, -10, 0)}))])
 kit.export(OUT)

@@ -10,6 +10,26 @@ var ryder: Node3D
 var ryder_light: OmniLight3D
 var guppy: Node3D
 var lantern_light: OmniLight3D
+var lantern_glow: StandardMaterial3D
+var lantern_root: Node3D
+var kid: Node3D               # the player at eight
+var kid_guppy: GuppyRig       # Guppy riding the kid's shoulder
+var kid_light: OmniLight3D    # Guppy's faint purple on the locket
+var hunters: Array[Node3D] = []
+var beams: Array[SpotLight3D] = []
+var beam_cones: Array[MeshInstance3D] = []
+var holders: Array[Node3D] = []
+var flares: Array[MeshInstance3D] = []
+var _flare: StandardMaterial3D
+var _t := 0.0
+var dad_lamp: Node3D
+var dad_lamp_light: OmniLight3D
+var clip: Node3D              # Ryder's Grub when it flies off as a decoy
+var clip_light: OmniLight3D
+var ryder_head_light: OmniLight3D
+var rock: MeshInstance3D      # cover for the memory at fourteen
+const STUMP := Vector3(0.75, 0, 2.05)
+const KID := Vector3(0.05, 0, 2.5)
 var _rng := RandomNumberGenerator.new()
 
 
@@ -103,27 +123,42 @@ func build() -> void:
 			l.position = p + Vector3(0, 0.7, 0)
 			add_child(l)
 
-	# Parents' lantern, set on the ground by the kid
+	# Parents' lantern, set on an old stump by the kid
 	var brass := Mat.std(Color(0.8, 0.55, 0.22), 0.3, 0.9)
 	var warm := Mat.glow(Color(1.0, 0.75, 0.4), Color(1.0, 0.65, 0.3), 3.0)
-	Mat.mesh(self, Mat.cyl(0.11, 0.13, 0.04, 10), brass, Vector3(0.55, 0.02, 2.2))
-	Mat.mesh(self, Mat.cyl(0.08, 0.08, 0.22, 10), warm, Vector3(0.55, 0.15, 2.2))
-	Mat.mesh(self, Mat.cyl(0.02, 0.1, 0.06, 10), brass, Vector3(0.55, 0.29, 2.2))
+	lantern_glow = warm.duplicate()
+	var bark_s := Mat.std(Color(0.26, 0.17, 0.12), 0.95)
+	Mat.mesh(self, Mat.cyl(0.32, 0.4, 0.46, 12), bark_s, STUMP + Vector3(0, 0.23, 0))
+	Mat.mesh(self, Mat.cyl(0.3, 0.3, 0.02, 12), Mat.std(Color(0.55, 0.4, 0.26), 0.9), STUMP + Vector3(0, 0.465, 0))
+	lantern_root = Node3D.new()
+	lantern_root.position = STUMP + Vector3(0.05, 0.47, 0.02)
+	add_child(lantern_root)
+	Mat.mesh(lantern_root, Mat.cyl(0.11, 0.13, 0.04, 10), brass, Vector3(0, 0.02, 0))
+	Mat.mesh(lantern_root, Mat.cyl(0.08, 0.08, 0.22, 10), lantern_glow, Vector3(0, 0.15, 0))
+	Mat.mesh(lantern_root, Mat.cyl(0.02, 0.1, 0.06, 10), brass, Vector3(0, 0.29, 0))
+	Mat.mesh(lantern_root, Mat.torus(0.05, 0.065), brass, Vector3(0, 0.36, 0), Vector3(90, 0, 0))
 	lantern_light = OmniLight3D.new()
 	lantern_light.light_color = Color(1.0, 0.68, 0.36)
 	lantern_light.light_energy = 3.2
 	lantern_light.omni_range = 9.0
 	lantern_light.shadow_enabled = true
-	lantern_light.position = Vector3(0.55, 0.6, 2.0)
+	lantern_light.position = STUMP + Vector3(0, 0.95, 0.1)
 	add_child(lantern_light)
 
-	# Guppy, left with the kid
-	var gr := GuppyRig.make(self, 0.8, "idle", "ground")
-	gr.personality = true
-	gr.add_shadow()
+	# Guppy, left with the kid: on his shoulder, and a ground Guppy for when
+	# he slides down onto the lantern
+	var gr := GuppyRig.make(self, 0.34, "idle", "ground")
+	gr.personality = false
 	guppy = gr
-	guppy.position = Vector3(-0.15, 0, 2.55)
-	guppy.rotation.y = PI
+	guppy.visible = false
+	kid = PlayerModel.build_kid(self, 8, "idle", true)
+	kid.position = KID
+	kid_guppy = PlayerModel.shoulder_guppy(kid)
+	kid_light = OmniLight3D.new()
+	kid_light.light_color = Color(0.78, 0.62, 1.0)
+	kid_light.light_energy = 0.0
+	kid_light.omni_range = 1.4
+	add_child(kid_light)
 
 	# Faint moonlight rim from behind the tunnel so parents read as shapes
 	var back := OmniLight3D.new()
@@ -155,7 +190,179 @@ func build() -> void:
 	ryder_light.position = Vector3(0.55, 0.85, -0.35)
 	ryder_light.visible = false
 	ryder.add_child(ryder_light)
-	Mat.mesh(ryder_light, Mat.sphere(0.12, 8, 4), warm)
+	# Clip's glow on Ryder's head (lights the walk home)
+	ryder_head_light = OmniLight3D.new()
+	ryder_head_light.light_color = Color(0.45, 1.0, 0.85)
+	ryder_head_light.light_energy = 0.0
+	ryder_head_light.omni_range = 5.0
+	ryder_head_light.position = Vector3(0, 2.15, 0)
+	ryder.add_child(ryder_head_light)
+
+	# Clip as a decoy: a bright little glow flying through the trees
+	clip = Node3D.new()
+	add_child(clip)
+	var cg := Mat.glow(Color(0.5, 1.0, 0.85), Color(0.55, 1.0, 0.85), 4.0)
+	Mat.mesh(clip, Mat.sphere(0.07, 10, 6), cg)
+	Mat.mesh(clip, Mat.sphere(0.16, 10, 6), Mat.additive(Color(0.25, 0.7, 0.55, 0.35)))
+	clip_light = OmniLight3D.new()
+	clip_light.light_color = Color(0.5, 1.0, 0.85)
+	clip_light.light_energy = 2.4
+	clip_light.omni_range = 6.0
+	clip.add_child(clip_light)
+	clip.visible = false
+
+	# Dad's hand lamp
+	if dad is ParentModel:
+		var att := (dad as ParentModel).attach("hand.R")
+		if att:
+			dad_lamp = Node3D.new()
+			att.add_child(dad_lamp)
+			dad_lamp.position = Vector3(0, 0.12, 0.0)
+			Mat.mesh(dad_lamp, Mat.cyl(0.07, 0.08, 0.16, 10), warm, Vector3(0, -0.12, 0))
+			Mat.mesh(dad_lamp, Mat.cyl(0.02, 0.08, 0.05, 10), brass, Vector3(0, -0.02, 0))
+			Mat.mesh(dad_lamp, Mat.torus(0.03, 0.04), brass, Vector3(0, 0.02, 0), Vector3(90, 0, 0))
+			dad_lamp_light = OmniLight3D.new()
+			dad_lamp_light.light_color = Color(1.0, 0.7, 0.4)
+			dad_lamp_light.light_energy = 0.0
+			dad_lamp_light.omni_range = 9.0
+			dad_lamp_light.position = Vector3(0, -0.1, 0)
+			dad_lamp.add_child(dad_lamp_light)
+			dad_lamp.visible = false
+
+	# The hunters: masked, silent, a cold white lamp on every chest
+	for i in 4:
+		var h := ParentModel.make(self, "hunter", 1.92)
+		if h == null:
+			break
+		h.pose = "search"
+		h.ap.seek(i * 0.9, true)
+		var sp := SpotLight3D.new()
+		sp.light_color = Color(0.85, 0.92, 1.0)
+		sp.light_energy = 0.0
+		sp.spot_range = 22.0
+		sp.spot_angle = 16.0
+		sp.spot_attenuation = 0.6
+		sp.shadow_enabled = i == 0
+		var cone := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.07
+		cm.bottom_radius = 1.5
+		cm.height = 12.0
+		cm.radial_segments = 16
+		cm.cap_top = false
+		cm.cap_bottom = false
+		cone.mesh = cm
+		var bm := StandardMaterial3D.new()
+		bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		bm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		bm.albedo_color = Color(0.62, 0.7, 0.85, 0.0)
+		bm.albedo_texture = _fade_tex()
+		bm.proximity_fade_enabled = true
+		bm.proximity_fade_distance = 1.0
+		cone.material_override = bm
+		cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# on the hunter's body at the chest lamp (model faces +Z), aimed ahead and
+		# a little down; _process sweeps it side to side
+		var holder := Node3D.new()
+		h.add_child(holder)
+		holder.position = Vector3(0, 1.38, 0.24)
+		holder.basis = Basis.looking_at(Vector3(0, -0.22, 1.0))
+		holders.append(holder)
+		holder.add_child(sp)
+		var fl := MeshInstance3D.new()
+		var fq := QuadMesh.new()
+		fq.size = Vector2(0.9, 0.9)
+		fl.mesh = fq
+		fl.material_override = _flare_mat()
+		fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fl.position = Vector3(0, 0, -0.08)
+		holder.add_child(fl)
+		flares.append(fl)
+		cone.position = Vector3(0, 0, -6.1)
+		cone.rotation_degrees = Vector3(90, 0, 0)
+		holder.add_child(cone)
+		hunters.append(h)
+		beams.append(sp)
+		beam_cones.append(cone)
+		h.position = Vector3(-26.0 - i * 1.5, 0, -6.0 + i * 2.6)
+		h.rotation.y = PI * 0.5
+
+	# a boulder for cover (the memory at fourteen)
+	rock = MeshInstance3D.new()
+	rock.mesh = RockGen.mesh(5)
+	rock.material_override = RockGen.material()
+	rock.position = Vector3(5.5, 0.3, 6.5)
+	rock.scale = Vector3(1.4, 1.0, 1.2)
+	rock.visible = false
+	add_child(rock)
+
+	# more trees on the left, where the lights come from
+	var leaf2 := Mat.glow(Color(0.08, 0.1, 0.36), Color(0.2, 0.2, 0.5), 0.2)
+	var bark2 := Mat.std(Color(0.07, 0.07, 0.15), 0.9)
+	for i in 16:
+		var p := Vector3(_rng.randf_range(-30.0, -6.0), 0, _rng.randf_range(-12.0, 14.0))
+		if p.distance_to(KID) < 5.0:
+			continue
+		var th := _rng.randf_range(6.0, 10.0)
+		Mat.mesh(self, Mat.cyl(0.22, 0.4, th, 7), bark2, p + Vector3(0, th * 0.5, 0))
+		Mat.mesh(self, Mat.sphere(1.0, 10, 7), leaf2, p + Vector3(0, th * 0.85, 0), Vector3(0, _rng.randf() * 90, 0), Vector3(2.2, 1.5, 2.2))
+
+
+func _process(dt: float) -> void:
+	_t += dt
+	for i in holders.size():
+		var yaw := sin(_t * 0.55 + i * 1.7) * 0.42
+		holders[i].basis = Basis(Vector3.UP, yaw) * Basis.looking_at(Vector3(0, -0.22, 1.0))
+
+
+## Beam strength for every hunter (0 = off).
+func set_beams(v: float) -> void:
+	for i in beams.size():
+		beams[i].light_energy = 5.0 * v
+		(beam_cones[i].material_override as StandardMaterial3D).albedo_color.a = 0.2 * v
+		flares[i].visible = v > 0.02
+		flares[i].transparency = 1.0 - clampf(v, 0.0, 1.0)
+
+
+## Bright at the lamp, fading out along the beam (CylinderMesh v runs top -> bottom).
+func _fade_tex() -> GradientTexture2D:
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	g.add_point(0.35, Color(1, 1, 1, 0.45))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill_from = Vector2(0, 0)
+	gt.fill_to = Vector2(0, 1)
+	gt.width = 4
+	gt.height = 64
+	return gt
+
+
+func _flare_mat() -> StandardMaterial3D:
+	if _flare:
+		return _flare
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(0.7, 0.8, 1.0, 0.0))
+	g.add_point(0.18, Color(0.95, 0.97, 1.0, 0.9))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(0.5, 0.0)
+	gt.width = 64
+	gt.height = 64
+	_flare = StandardMaterial3D.new()
+	_flare.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_flare.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_flare.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_flare.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_flare.albedo_texture = gt
+	_flare.no_depth_test = false
+	return _flare
 
 
 ## A simple standing person; faces +Z (toward the kid camera).

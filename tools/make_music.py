@@ -467,6 +467,98 @@ def steps():
     print("STEPS ok")
 
 
+# ================================================================ OPENING (Dec 2026)
+def piano(f, dur):
+    """A soft felt piano: a few decaying partials, a quick hammer, slight detune."""
+    x = t(dur)
+    sig = np.zeros_like(x)
+    for k, (a, dk) in enumerate([(1.0, 1.6), (0.45, 2.6), (0.22, 3.8), (0.1, 5.0), (0.05, 6.5)]):
+        fk = f * (k + 1) * (1 + 0.0004 * k * k)
+        sig += a * np.sin(2 * np.pi * fk * x) * np.exp(-x * dk * (0.6 + f / 900))
+    sig += 0.3 * np.sin(2 * np.pi * f * 1.002 * x) * np.exp(-x * 1.4)
+    ham = lp(rng.uniform(-1, 1, len(x)), 2500, 2) * np.exp(-x * 90) * 0.15
+    a = np.minimum(x / 0.006, 1.0)
+    return lp((sig + ham) * a * 0.35, 5200, 2)
+
+
+def memory():
+    """The home theme, slowed to a single piano: for the ten-year memories."""
+    T = Track(62, 16)
+    prog = [["F3", "A3", "C4", "E4"], ["A2", "C4", "E4", "G4"], ["D3", "F3", "A3", "C4"], ["Bb2", "D4", "F4", "A4"]]
+    roots = ["F2", "A2", "D2", "Bb1"]
+    for bar in range(16):
+        ch = prog[bar % 4]
+        b0 = bar * 4
+        T.add(piano(hz(roots[bar % 4]), 5.0), b0, 0.6, pan=-0.15, verb=0.5)
+        for k, n in enumerate(ch):
+            T.add(piano(hz(n), 4.0), b0 + 0.5 + k * 0.5, 0.32, pan=-0.1 + 0.08 * k, verb=0.55)
+    mel = [("C5", 0, 1), ("A4", 1, 0.5), ("G4", 1.5, 0.5), ("A4", 2, 2), ("E5", 4, 1), ("D5", 5, 0.5), ("C5", 5.5, 0.5),
+           ("D5", 6, 2), ("F5", 8, 1), ("E5", 9, 0.5), ("D5", 9.5, 0.5), ("C5", 10, 1.5), ("A4", 11.5, 0.5),
+           ("Bb4", 12, 1), ("C5", 13, 1), ("A4", 14, 2)]
+    for start in (16, 48):
+        for n, b, d in mel:
+            T.add(piano(hz(n), 3.5), start + b, 0.55, pan=0.15, verb=0.6)
+    return T.render(3.2, 0.55, warmth=8000)
+
+
+def hunt():
+    """The hunters: a low hum, a slow pulse, a cold shimmer. No melody."""
+    T = Track(54, 8)
+    n = T.N + SR * 6
+    x = np.arange(n) / SR
+    hum = (np.sin(2 * np.pi * 55 * x) * 0.5 + np.sin(2 * np.pi * 55.6 * x) * 0.4 + np.sin(2 * np.pi * 82.5 * x) * 0.18)
+    hum *= 0.7 + 0.3 * np.sin(2 * np.pi * x / (T.length / 2))
+    T.L[:n] += hum * 0.35
+    T.R[:n] += hum * 0.35
+    for bar in range(8):
+        b0 = bar * 4
+        T.add(kick(0.9, 0.3), b0, 0.5, verb=0.4)
+        T.add(kick(0.7, 0.2), b0 + 0.7, 0.3, verb=0.4)
+        # a high glassy cluster now and then
+        if bar % 2 == 1:
+            for k, nn in enumerate(["F#5", "G5", "C6"]):
+                T.add(bell(hz(nn), 5.0), b0 + 1.5 + k * 0.15, 0.12, pan=-0.5 + k * 0.5, verb=0.9)
+    return T.render(4.5, 0.6, warmth=5000)
+
+
+def opening_sfx():
+    from scipy.io import wavfile
+
+    def w(name, s):
+        s = s / np.max(np.abs(s)) * 0.8
+        wavfile.write(os.path.join(SFX, name + ".wav"), SR, (s * 32767).astype(np.int16))
+
+    # breathing through a mask: in, out
+    xx = t(2.6)
+    env_ = np.sin(np.clip(xx / 1.0, 0, 1) * np.pi) * (xx < 1.0) + np.sin(np.clip((xx - 1.2) / 1.3, 0, 1) * np.pi) * (xx >= 1.2) * 0.9
+    br = bp(rng.uniform(-1, 1, len(xx)), 300, 1800, 2) * env_
+    br += bp(rng.uniform(-1, 1, len(xx)), 2500, 4500, 2) * env_ * 0.25
+    w("mask_breath", br)
+    # Clip's chirp: a bright rising trill
+    xx = t(0.42)
+    f = 2200 + 1600 * np.sin(np.pi * xx / 0.42) + 220 * np.sin(2 * np.pi * 30 * xx)
+    ch = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.sin(np.pi * xx / 0.42) ** 0.6
+    w("clip_chirp", ch)
+    # memory flash: soft white whoosh with a shimmer
+    xx = t(1.6)
+    wh = bp(rng.uniform(-1, 1, len(xx)), 600, 7000, 2) * np.sin(np.pi * np.clip(xx / 1.6, 0, 1)) ** 2 * 0.4
+    for k, nn in enumerate(["A5", "E6", "C#6"]):
+        wh += np.sin(2 * np.pi * hz(nn) * xx) * np.exp(-np.clip(xx - 0.5 - k * 0.07, 0, None) * 3) * (xx > 0.5 + k * 0.07) * 0.12
+    w("memory_flash", wh)
+    # lamp lit: a click and a soft whoomp
+    xx = t(0.8)
+    lmp = bp(rng.uniform(-1, 1, len(xx)), 2000, 8000) * np.exp(-xx * 120) * 0.6
+    lmp += lp(rng.uniform(-1, 1, len(xx)), 500, 2) * np.exp(-((xx - 0.12) * 9) ** 2) * 0.8
+    w("lamp_on", lmp)
+    # Guppy's alarm: a tight low warble
+    xx = t(0.7)
+    f = 420 + 60 * np.sin(2 * np.pi * 14 * xx)
+    al = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.sin(np.pi * xx / 0.7) * 0.7
+    al += np.sin(2 * np.pi * np.cumsum(f * 2) / SR) * np.sin(np.pi * xx / 0.7) * 0.2
+    w("guppy_alarm", al)
+    print("OPENING SFX ok")
+
+
 if __name__ == "__main__":
     import sys
     want = sys.argv[1:] or ["woods", "home", "lab", "combat", "intro", "amb", "steps"]
@@ -480,3 +572,6 @@ if __name__ == "__main__":
         save_ogg("amb_home", amb_home(), 3)
         save_ogg("amb_lab", amb_lab(), 3)
     if "steps" in want: steps()
+    if "memory" in want: save_ogg("memory", memory())
+    if "hunt" in want: save_ogg("hunt", hunt())
+    if "opening" in want: opening_sfx()

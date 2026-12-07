@@ -28,7 +28,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var testing := false
 	for a in args:
-		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--tptest="):
+		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a.begins_with("--beamlook=") or a.begins_with("--tptest="):
 			testing = true
 	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
 	pc_mode = (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) and not ("--touch" in args)
@@ -98,7 +98,7 @@ func _ready() -> void:
 
 	var story_on := not testing or "--story" in args
 	for a in args:
-		if a.begins_with("--storytest="):
+		if a.begins_with("--storytest=") or a.begins_with("--introtest="):
 			story_on = true
 	if "--nostory" in args:
 		story_on = false
@@ -152,10 +152,16 @@ func _ready() -> void:
 			_run_ryderlook(a.trim_prefix("--ryderlook="))
 		elif a.begins_with("--roomlook="):
 			_run_roomlook(a.trim_prefix("--roomlook="))
+		elif a.begins_with("--kidlook="):
+			_run_kidlook(a.trim_prefix("--kidlook="))
 		elif a.begins_with("--tptest="):
 			_run_tptest(a.trim_prefix("--tptest="))
 		elif a.begins_with("--storytest="):
 			_run_storytest(a.trim_prefix("--storytest="))
+		elif a.begins_with("--beamlook="):
+			_run_beamlook(a.trim_prefix("--beamlook="))
+		elif a.begins_with("--introtest="):
+			_run_introtest(a.trim_prefix("--introtest="))
 
 
 func _show_title() -> void:
@@ -645,7 +651,7 @@ func _run_storytest(dir: String) -> void:
 		await _wait(2.2)
 		await _snap(dir, "a%02d_intro" % n)
 		n += 1
-		if n > 40:
+		if n > 140:
 			print("TEST FAIL intro never ended")
 			get_tree().quit(1)
 			return
@@ -1094,6 +1100,7 @@ func _run_titletest(dir: String) -> void:
 	story.ui.auto_advance = false
 	await _wait(9.0)
 	await _snap(dir, "u06_dialogue")
+	story.ui.skip_all = true
 	story.ui.skipping = true
 	story.ui.auto_advance = true
 	while story.ui._obj_text.text == "":
@@ -1307,4 +1314,119 @@ func _run_roomlook(dir: String) -> void:
 		dc.look_at(Story.HOME_OFF + sp[2], Vector3.UP)
 		await _wait(0.4)
 		await _snap(dir, sp[0])
+	get_tree().quit()
+
+
+
+## Dev: the kid at each age, the hunter and the locket, in the home's light.
+func _run_kidlook(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().msaa_3d = Viewport.MSAA_4X
+	var home := Home.new()
+	home.position = Story.HOME_OFF
+	add_child(home)
+	home.build()
+	home.ryder.visible = false
+	raider.set_physics_process(false)
+	player.set_physics_process(false)
+	hud.visible = false
+	player.set_drawn(false)
+	for n in [player.chamber_guppy, player.shoulder_guppy]:
+		if n:
+			n.visible = false
+	var dc := Camera3D.new()
+	dc.fov = 45.0
+	dc.near = 0.02
+	add_child(dc)
+	Look.add_outline(dc)
+	dc.make_current()
+	var at := Story.HOME_OFF + home.ryder_pos
+	var stage := Node3D.new()
+	add_child(stage)
+	var x := -1.8
+	for age in [8, 11, 14, 17]:
+		var k := PlayerModel.build_kid(stage, age, "idle")
+		k.global_position = at + Vector3(x, 0, 0)
+		x += 0.75
+	var adult := PlayerModel.build(stage, "default", true, "idle")
+	adult.global_position = at + Vector3(x, 0, 0)
+	var hunter := ParentModel.make(stage, "hunter", 1.92)
+	hunter.global_position = at + Vector3(x + 0.9, 0, 0)
+	hunter.pose = "search"
+	var dad := ParentModel.make(stage, "dad", 1.84)
+	dad.global_position = at + Vector3(x + 1.8, 0, 0)
+	dad.pose = "raise"
+	for c in stage.get_children():
+		(c as Node3D).rotation.y = PI if c is ParentModel else 0.0
+	dc.global_position = at + Vector3(0.1, 1.2, -4.2)
+	dc.look_at(at + Vector3(0.1, 0.9, 0), Vector3.UP)
+	await _wait(1.6)
+	await _snap(dir, "k1_lineup")
+	dc.global_position = at + Vector3(-1.8, 0.85, -1.3)
+	dc.look_at(at + Vector3(-1.8, 0.75, 0), Vector3.UP)
+	await _wait(0.3)
+	await _snap(dir, "k2_kid8")
+	dc.global_position = at + Vector3(-1.8, 0.78, -0.45)
+	dc.look_at(at + Vector3(-1.8, 0.74, 0), Vector3.UP)
+	await _wait(0.3)
+	await _snap(dir, "k3_locket")
+	dc.global_position = at + Vector3(x, 1.5, -0.9)
+	dc.look_at(at + Vector3(x, 1.4, 0), Vector3.UP)
+	await _wait(0.3)
+	await _snap(dir, "k4_adult_locket")
+	dc.global_position = at + Vector3(x + 0.9, 1.7, -1.4)
+	dc.look_at(at + Vector3(x + 0.9, 1.6, 0), Vector3.UP)
+	await _wait(0.3)
+	await _snap(dir, "k5_hunter")
+	get_tree().quit()
+
+
+
+## Dev: just the opening, a frame every 1.2 s, then quit.
+func _run_introtest(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	story.done = false
+	story.ui.auto_advance = true
+	var n := 0
+	var t0 := Time.get_ticks_msec()
+	while story.ui._obj_text.text == "" and n < 260:
+		await _wait(1.2)
+		await _snap(dir, "i%03d" % n)
+		n += 1
+	print("INTRO TEST done frames=", n, " secs=", (Time.get_ticks_msec() - t0) / 1000.0)
+	get_tree().quit()
+
+
+
+## Dev: the hunters' lamps in the opening set.
+func _run_beamlook(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	world.set_mood("night")
+	raider.set_physics_process(false)
+	player.set_physics_process(false)
+	hud.visible = false
+	var o := Story.INTRO_OFF
+	var s := IntroSet.new()
+	s.position = o
+	add_child(s)
+	s.build()
+	s.set_beams(1.0)
+	var dc := Camera3D.new()
+	dc.fov = 62.0
+	add_child(dc)
+	Look.add_outline(dc)
+	dc.make_current()
+	for i in s.hunters.size():
+		s.hunters[i].position = Vector3(-6.0 - i * 2.0, 0, -2.0 + i * 2.2)
+		s.hunters[i].rotation.y = PI * 0.5
+	dc.global_position = o + Vector3(0.4, 1.0, 3.3)
+	dc.look_at(o + Vector3(-8.0, 1.2, 0.0))
+	await _wait(1.5)
+	await _snap(dir, "b1_near")
+	for i in s.hunters.size():
+		s.hunters[i].position = Vector3(-17.0 - i * 2.5, 0, -9.0 + i * 1.2)
+		s.hunters[i].rotation.y = 0.5
+	dc.look_at(o + Vector3(-18.0, 1.4, -2.0))
+	await _wait(0.6)
+	await _snap(dir, "b2_far")
 	get_tree().quit()

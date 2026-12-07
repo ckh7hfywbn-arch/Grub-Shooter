@@ -29,6 +29,8 @@ static func build(parent: Node3D, look: Variant = "default", guppy: bool = true,
 		CharMat.set_loops(ap, LOOPS)
 		ap.play(anim)
 		m.set_meta("ap", ap)
+	if height >= 1.95:
+		add_locket(m, Vector3(-0.015, 0.165, 0.19))
 	if guppy:
 		var att := attach(m, "chest")
 		if att:
@@ -84,3 +86,68 @@ static func jacket_color(c: Color) -> Color:
 	if c.get_luminance() < 0.18:
 		return c.lerp(Color(0.24, 0.24, 0.27), 0.45)
 	return c
+
+
+## The kid in the opening and the ten-year memories: the player rig at a
+## younger size, a bigger head, no field gear. `age` 8 to 17.
+static func build_kid(parent: Node3D, age: int, anim: String = "idle", guppy: bool = false) -> Node3D:
+	var m := build(parent, "default", guppy, anim, 2.2, kid_height(age))
+	var ks := KidScale.on(m)
+	if ks:
+		ks.scales = {"head": lerpf(1.4, 1.05, clampf((age - 8) / 9.0, 0.0, 1.0))}
+	var gear := ["Goggles", "Shoulder", "Knees", "Bandolier", "Bag"]
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		if String(mi.name) in gear:
+			(mi as Node3D).visible = false
+	add_locket(m)
+	return m
+
+
+## How tall he was at each age (the doorframe marks in the cabin match).
+static func kid_height(age: int) -> float:
+	if age >= 18:
+		return 1.78
+	return lerpf(1.22, 1.72, clampf((age - 8) / 9.0, 0.0, 1.0))
+
+
+static func locket(m: Node3D) -> Node3D:
+	var n := m.find_child("Locket", true, false)
+	return n.get_child(0) as Node3D if n and n.get_child_count() > 0 else null
+
+
+## Mom's locket on its cord, resting on his chest. Everyone who wears the
+## player model has it: he never takes it off.
+static func add_locket(m: Node3D, at: Vector3 = LOCKET_POS) -> Node3D:
+	var att := attach(m, "chest")
+	if att == null:
+		return null
+	att.name = "Locket"
+	var root := Node3D.new()
+	att.add_child(root)
+	root.position = at
+	var brass := Mat.std(Color(0.78, 0.56, 0.26), 0.35, 0.85)
+	var cord := Mat.std(Color(0.12, 0.08, 0.06), 0.9)
+	# cord from both sides of the neck down to the pendant
+	for sx: float in [-1.0, 1.0]:
+		var a := Vector3(sx * 0.07, 0.19, -0.1)
+		var b := Vector3(sx * 0.008, 0.012, 0.0)
+		var mi := Mat.mesh(root, Mat.cyl(0.004, 0.004, a.distance_to(b), 5), cord, (a + b) * 0.5)
+		mi.basis = Basis(Quaternion(Vector3.UP, (b - a).normalized()))
+	Mat.mesh(root, Mat.cyl(0.036, 0.036, 0.012, 20), brass, Vector3.ZERO, Vector3(90, 0, 0))
+	Mat.mesh(root, Mat.torus(0.006, 0.011), brass, Vector3(0, 0.04, 0), Vector3(0, 0, 90))
+	var face := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.07, 0.07)
+	face.mesh = q
+	var fm := StandardMaterial3D.new()
+	fm.albedo_texture = load("res://textures/locket_symbol.png")
+	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	fm.metallic = 0.6
+	fm.roughness = 0.35
+	face.material_override = fm
+	face.position = Vector3(0, 0, 0.0065)
+	root.add_child(face)
+	root.set_meta("face", face)
+	return root
+
+const LOCKET_POS := Vector3(0.0, 0.08, 0.2)

@@ -29,6 +29,9 @@ var _prompt: Label
 var _obj_box: PanelContainer
 var _obj_text: Label
 var _card: Label
+var _white: ColorRect
+var skip_all := false
+var _skip_armed := 0.0
 var _typing := false
 var _waiting := false
 var _advance := false
@@ -162,6 +165,10 @@ func _build() -> void:
 	_obj_text.add_theme_color_override("font_color", K.WHITE)
 	ov.add_child(_obj_text)
 
+	_white = _rect(Color(1, 1, 1))
+	_white.modulate.a = 0.0
+	_white.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_white)
 	_skip_label = Label.new()
 	_skip_label.text = "TAB  skip"
 	_skip_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -201,11 +208,20 @@ func _process(dt: float) -> void:
 	_fade.position = Vector2.ZERO
 	_fade.size = vp
 	_obj_flash = maxf(_obj_flash - dt * 1.2, 0.0)
+	if _skip_armed > 0.0:
+		_skip_armed -= dt
+		if _skip_armed <= 0.0 and skippable:
+			_skip_label.text = ("TAP  skip" if touch_mode else "TAB  skip")
 	_prompt_a = move_toward(_prompt_a, 1.0 if _prompt.visible else 0.0, dt * 8.0)
 	_deco.queue_redraw()
 
 
 func _input(e: InputEvent) -> void:
+	if skippable and e is InputEventScreenTouch and e.pressed \
+			and _skip_label.get_global_rect().grow(24).has_point((e as InputEventScreenTouch).position):
+		request_skip()
+		get_viewport().set_input_as_handled()
+		return
 	if not _panel.visible:
 		return
 	var go := false
@@ -274,6 +290,32 @@ func set_fade(alpha: float) -> void:
 func set_skippable(on: bool) -> void:
 	skippable = on
 	_skip_label.visible = on
+	_skip_armed = 0.0
+	_skip_label.text = ("TAP  skip" if touch_mode else "TAB  skip")
+	if not on:
+		skip_all = false
+
+
+## First press skips the current scene; pressing again right away skips them all.
+func request_skip() -> void:
+	if not skippable:
+		return
+	if _skip_armed > 0.0:
+		skip_all = true
+	skipping = true
+	_skip_armed = 2.5
+	_skip_label.text = "AGAIN  skip all"
+	_panel.visible = false
+
+
+## A soft white flash (the memories): fade the white overlay to `alpha`.
+func white(alpha: float, secs: float) -> void:
+	if skipping or secs <= 0.0:
+		_white.modulate.a = 0.0 if skipping else alpha
+		return
+	var tw := create_tween()
+	tw.tween_property(_white, "modulate:a", alpha, secs).set_trans(Tween.TRANS_SINE)
+	await tw.finished
 
 
 func fade_to(alpha: float, secs: float) -> void:

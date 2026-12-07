@@ -168,9 +168,8 @@ func _run_intro() -> void:
 	intro.position = INTRO_OFF
 	main.add_child(intro)
 	intro.build()
-	var o := INTRO_OFF
-	cut_cam.position = o + Vector3(0.2, 0.95, 3.4)
-	_look = o + Vector3(0, 1.45, 0)
+	cut_cam.position = INTRO_OFF + Vector3(3.5, 1.1, 6.5)
+	_look = INTRO_OFF + Vector3(0, 1.0, 1.0)
 	cut_cam.look_at(_look)
 	cut_cam.make_current()
 	_cutscene = true
@@ -178,95 +177,711 @@ func _run_intro() -> void:
 	ui.letterbox(true)
 	ui.set_skippable(true)
 
-	var steps: Array[Callable] = [_i_parents, _i_leave, _i_wait, _i_ryder]
-	for s in steps:
-		if ui.skipping:
+	# Each scene sets up its own actors, so skipping one (TAB / tap) just moves
+	# on to the next; skipping twice in a row skips the whole opening.
+	var steps: Array[Callable] = [_s1_lantern, _s2_lights, _s3_ryder, _s4_years]
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--introfrom="):
+			var k := clampi(int(a.trim_prefix("--introfrom=")) - 1, 0, 3)
+			_intro_reset()
+			if k >= 1:
+				var lk0 := PlayerModel.locket(intro.kid)
+				if lk0:
+					lk0.visible = true
+			steps = steps.slice(k)
+	for st in steps:
+		if ui.skip_all:
 			break
-		await s.call()
+		ui.skipping = false
+		await st.call()
+		if ui.skipping and not ui.skip_all:
+			ui.set_fade(1.0)
+			ui.white(0.0, 0.0)
 
-	await ui.fade_to(1.0, 0.9)
+	ui.skipping = true
+	await ui.fade_to(1.0, 0.0)
+	ui.white(0.0, 0.0)
+	_montage_clear()
 	ui.letterbox(false)
 	ui.set_skippable(false)
 	ui.skipping = false
+	_music("", "")
 	intro.queue_free()
 	intro = null
 	await ui.title_card("TEN YEARS LATER", 2.6)
 
 
-func _i_parents() -> void:
-	await ui.title_card("Eight years old. The edge of the glow woods.", 2.8)
-	await ui.fade_to(0.0, 1.8)
-	await _wait(0.8)
-	# mom kneels down to his height; dad talks with his hands
-	if intro.mom is ParentModel:
-		(intro.mom as ParentModel).pose = "kneel"
-	if intro.dad is ParentModel:
-		(intro.dad as ParentModel).talking = true
-	await ui.say_lines([
-		["MOM", "Look at me, sweetheart. You're going to wait right here."],
-		["DAD", "This is Guppy. He's yours now. You two take care of each other."],
-		["DAD", "Stay by the lantern. Whatever you hear tonight, you stay put."],
-		["YOU", "Are you coming back?"],
-		["MOM", "We'll come back for you. I promise."],
-		["DAD", "They're getting close. They can't find you. Not you."],
-		["MOM", "We love you. Don't ever forget that."],
-	])
+# --------------------------------------------------------------- opening helpers
+
+func _music(track: String, amb: String) -> void:
+	var m := main.get_node_or_null("Music")
+	if m:
+		m.forced = track
+		m.forced_amb = amb
 
 
-func _i_leave() -> void:
+## Camera to `pos` looking at `look`, over `secs` (0 = cut). Returns the tween.
+func _cam(pos: Vector3, look: Vector3, secs: float = 0.0, trans := Tween.TRANS_SINE) -> Tween:
+	if secs <= 0.0 or ui.skipping:
+		cut_cam.position = pos
+		_look = look
+		cut_cam.look_at(_look)
+		return null
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(cut_cam, "position", pos, secs).set_trans(trans).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(self, "_look", look, secs).set_trans(trans).set_ease(Tween.EASE_IN_OUT)
+	return tw
+
+
+func _fov(v: float, secs: float = 0.0) -> void:
+	if secs <= 0.0 or ui.skipping:
+		cut_cam.fov = v
+		return
+	create_tween().tween_property(cut_cam, "fov", v, secs).set_trans(Tween.TRANS_SINE)
+
+
+func _cam_wait(pos: Vector3, look: Vector3, secs: float) -> void:
+	var tw := _cam(pos, look, secs)
+	if tw:
+		await _tw(tw)
+
+
+## Turn a figure toward a point. Parents/hunters face +Z, Ryder and the kid face -Z.
+func _face(n: Node3D, target: Vector3, secs: float = 0.0) -> void:
+	var d := target - n.global_position
+	var yaw := atan2(d.x, d.z)
+	if not (n is ParentModel):
+		yaw += PI
+	if secs <= 0.0 or ui.skipping:
+		n.rotation.y = yaw
+		return
+	var cur := n.rotation.y
+	yaw = cur + wrapf(yaw - cur, -PI, PI)
+	create_tween().tween_property(n, "rotation:y", yaw, secs).set_trans(Tween.TRANS_SINE)
+
+
+func _move(n: Node3D, to: Vector3, secs: float) -> Tween:
+	if ui.skipping:
+		n.position = to
+		return null
+	var tw := create_tween()
+	tw.tween_property(n, "position", to, secs).set_trans(Tween.TRANS_LINEAR)
+	return tw
+
+
+func _kid_anim(clip: String) -> void:
+	var ap := PlayerModel.anim_player(intro.kid)
+	if ap and ap.has_animation(clip):
+		ap.play(clip, 0.35)
+
+
+func _sfx(n: String, at: Variant = null, db: float = 0.0) -> void:
+	if ui.skipping or main.sfx == null:
+		return
+	if at is Vector3:
+		main.sfx.play_at(n, at, db)
+	else:
+		main.sfx.play(n, db)
+
+
+## Everything in the opening set back to where Scene 1 starts.
+func _intro_reset() -> void:
 	var o := INTRO_OFF
 	for who: Node3D in [intro.mom, intro.dad]:
+		who.visible = true
 		if who is ParentModel:
 			(who as ParentModel).pose = "idle"
 			(who as ParentModel).talking = false
-	await _wait(0.9)    # mom stands back up
+	intro.mom.position = Vector3(-0.7, 0, 0.2)
+	intro.dad.position = Vector3(0.8, 0, 0.0)
+	intro.mom.rotation.y = 0.0
+	intro.dad.rotation.y = 0.0
+	intro.kid.visible = true
+	intro.kid.position = IntroSet.KID
+	intro.kid.rotation.y = 0.0
+	_kid_anim("idle")
+	if intro.kid_guppy:
+		intro.kid_guppy.visible = true
+		intro.kid_guppy.rotation.y = PI
+	intro.guppy.visible = false
+	var lk := PlayerModel.locket(intro.kid)
+	if lk:
+		lk.visible = false
+	intro.lantern_root.visible = true
+	intro.lantern_light.light_energy = 2.4
+	intro.lantern_glow.emission_energy_multiplier = 3.0
+	intro.kid_light.light_energy = 0.0
+	if intro.dad_lamp:
+		intro.dad_lamp.visible = false
+	intro.set_beams(0.0)
+	for i in intro.hunters.size():
+		var h := intro.hunters[i]
+		h.visible = true
+		h.position = Vector3(-13.0 - i * 2.4, 0, -11.0 + i * 1.1)
+		h.rotation.y = -0.25
+	intro.rock.visible = false
+	cut_cam.fov = 62.0
+	intro.ryder.visible = false
+	intro.clip.visible = false
+	intro.ryder_head_light.light_energy = 0.0
+	var ks := KidScale.on(intro.ryder)
+	if ks:
+		ks.scales = {"grub": 1.0}
+	cut_cam.position = o + Vector3(3.5, 1.1, 6.5)
+
+
+# --------------------------------------------------------------- scene 1: the lantern
+
+func _s1_lantern() -> void:
+	var o := INTRO_OFF
+	_intro_reset()
+	_music("intro", "amb_woods")
+	await ui.title_card("Eight years old. The edge of the Glow Woods.", 2.8)
+	# slow push through the glow-caps toward the lantern, at a kid's height
+	var push := _cam(o + Vector3(1.3, 1.0, 4.9), o + Vector3(0.0, 1.05, 1.2), 7.0)
+	ui.fade_to(0.0, 2.2)
+	await _wait(3.6)
+	# Guppy goes stiff and stares into the woods; the critters go quiet
+	if intro.kid_guppy:
+		intro.kid_guppy.one_shot("anticipate", true)
+		create_tween().tween_property(intro.kid_guppy, "rotation:y", PI + 1.1, 0.25)
+	_sfx("guppy_alarm", null, -4.0)
+	_music("intro", "none")
+	if push:
+		push.kill()
+	await _cam_wait(o + Vector3(-0.55, 1.05, 1.45), o + Vector3(0.0, 1.0, 2.5), 0.0)
+	await _wait(1.8)
+	# far off between the trees: a line of white lamps, sweeping
+	_music("hunt", "none")
 	var tw := create_tween().set_parallel(true)
-	for who: Node3D in [intro.mom, intro.dad]:
-		who.rotation.y = -PI * 0.5
-		tw.tween_property(who, "position", Vector3(-15.0, 0, who.position.z - 0.4), 7.0).set_trans(Tween.TRANS_SINE)
-	tw.tween_property(self, "_look", o + Vector3(-6.0, 1.2, 0), 5.5).set_trans(Tween.TRANS_SINE)
-	tw.tween_property(intro.lantern_light, "light_energy", 2.0, 7.0)
-	await _tw(tw)
+	tw.tween_method(intro.set_beams, 0.0, 1.0, 2.5)
+	for h in intro.hunters:
+		tw.tween_property(h, "position", h.position + Vector3(1.6, 0, 3.4), 10.0)
+	_fov(36.0)
+	_cam(o + Vector3(-0.7, 1.0, 3.3), o + Vector3(-15.0, 1.5, -7.5), 0.0)
+	await _cam_wait(o + Vector3(-0.8, 1.0, 3.0), o + Vector3(-14.0, 1.4, -6.0), 4.5)
+	_fov(62.0)
+	# Dad sees Guppy first, then the lights. Mom kneels.
+	_face(intro.dad, o + Vector3(-20, 0, -3), 0.8)
+	_cam(o + Vector3(0.5, 1.0, 3.7), o + Vector3(0.05, 1.15, 0.6))
+	await _wait(0.8)
+	await ui.say("DAD", "They're here. Sooner than we thought.")
+	if intro.mom is ParentModel:
+		(intro.mom as ParentModel).pose = "kneel"
+	_face(intro.dad, intro.kid.global_position, 0.6)
 	await _wait(1.0)
-	var tw2 := create_tween()
-	tw2.tween_property(self, "_look", o + Vector3(0.55, 0.3, 2.2), 2.6).set_trans(Tween.TRANS_SINE)
-	await _tw(tw2)
+	_cam(o + Vector3(-0.15, 0.95, 1.5), o + Vector3(-0.7, 0.85, 0.2))
+	await ui.say("MOM", "Hey. Look at me, sweetheart. Just me.")
+	if intro.kid_guppy:
+		intro.kid_guppy.release("ride")
+	_cam(o + Vector3(-0.55, 0.85, 1.05), o + Vector3(0.05, 0.95, 2.5))
+	await ui.say("YOU", "What are those lights?")
+	_cam(o + Vector3(-0.15, 0.95, 1.5), o + Vector3(-0.7, 0.85, 0.2))
+	await ui.say("MOM", "People who want something that isn't theirs.")
+	if intro.dad is ParentModel:
+		(intro.dad as ParentModel).pose = "kneel"
+	await _wait(0.8)
+	_cam(o + Vector3(0.65, 0.95, 3.4), o + Vector3(0.45, 0.85, 0.6))
+	await ui.say("DAD", "This is Guppy. He's yours now. You two look after each other.")
+	_cam(o + Vector3(-0.55, 0.85, 1.05), o + Vector3(0.05, 0.95, 2.5))
+	await ui.say("YOU", "Why can't I come with you?")
+	_cam(o + Vector3(0.1, 0.9, 1.9), o + Vector3(0.75, 0.9, 0.2))
+	await ui.say("DAD", "Because they can't find you. Not you.")
+	# Mom takes the locket off her own neck and puts it over his head
+	if intro.mom is ParentModel:
+		(intro.mom as ParentModel).pose = "give"
+	_cam(o + Vector3(1.4, 0.95, 2.9), o + Vector3(-0.3, 0.85, 1.4))
+	await _wait(1.4)
+	var lk := PlayerModel.locket(intro.kid)
+	if lk:
+		lk.visible = true
+		lk.scale = Vector3.ONE * 0.01
+		create_tween().tween_property(lk, "scale", Vector3.ONE, 0.5).set_trans(Tween.TRANS_BACK)
+		var lp := lk.global_position
+		_cam(lp + Vector3(0.14, 0.2, -0.62), lp + Vector3(0, 0.16, 0))
+		await _cam_wait(lp + Vector3(0.07, 0.12, -0.42), lp + Vector3(0, 0.1, 0), 2.6)
+	await ui.say("MOM", "Never take this off or give it to anyone.")
+	if intro.mom is ParentModel:
+		(intro.mom as ParentModel).pose = "kneel"
+	_cam(o + Vector3(-0.55, 0.85, 1.05), o + Vector3(0.05, 0.95, 2.5))
+	await ui.say("YOU", "What is it?")
+	_cam(o + Vector3(-0.15, 0.95, 1.5), o + Vector3(-0.7, 0.85, 0.2))
+	await ui.say("MOM", "Something you'll understand when you're older.")
+	_cam(o + Vector3(0.65, 0.95, 3.4), o + Vector3(0.45, 0.85, 0.6))
+	await ui.say("DAD", "Stay by the lantern. Whatever you hear tonight, you stay put.")
+	_cam(o + Vector3(-0.55, 0.85, 1.05), o + Vector3(0.05, 0.95, 2.5))
+	await ui.say("YOU", "Are you coming back?")
+	# she holds his face; a long pause; she doesn't promise
+	await _cam_wait(o + Vector3(0.35, 0.9, 1.75), o + Vector3(-0.65, 0.92, 0.3), 2.4)
 	await _wait(1.2)
-	await ui.fade_to(1.0, 1.4)
+	await ui.say("MOM", "We love you. Don't ever forget that.")
+
+
+# --------------------------------------------------------------- scene 2: the lights pass
+
+func _s2_lights() -> void:
+	var o := INTRO_OFF
+	if intro.kid_guppy:
+		intro.kid_guppy.visible = true
+	var lk := PlayerModel.locket(intro.kid)
+	if lk:
+		lk.visible = true
+		lk.scale = Vector3.ONE
+	intro.set_beams(1.0)
+	_music("hunt", "none")
+	ui.set_fade(0.0)
+	for who: Node3D in [intro.mom, intro.dad]:
+		if who is ParentModel:
+			(who as ParentModel).pose = "idle"
+	_cam(o + Vector3(0.9, 0.9, 4.4), o + Vector3(-0.6, 1.3, 0.2))
+	await _wait(1.3)
+	# Dad lights a hand lamp and holds it high, on purpose
+	if intro.dad_lamp:
+		intro.dad_lamp.visible = true
+		create_tween().tween_property(intro.dad_lamp_light, "light_energy", 3.5, 0.6)
+	if intro.dad is ParentModel:
+		(intro.dad as ParentModel).pose = "raise"
+	_sfx("lamp_on", intro.dad.global_position)
+	await _wait(1.0)
+	_face(intro.dad, intro.mom.global_position, 0.5)
+	await ui.say("DAD", "Let's give them something to chase.")
+	# they walk toward the white beams, side by side, without looking back
+	var dest := Vector3(-17.0, 0, -4.5)
+	for who: Node3D in [intro.mom, intro.dad]:
+		_face(who, o + dest, 0.5)
+	await _wait(0.5)
+	var walk := create_tween().set_parallel(true)
+	walk.tween_property(intro.mom, "position", dest + Vector3(0, 0, 0.6), 11.0)
+	walk.tween_property(intro.dad, "position", dest + Vector3(0, 0, -0.4), 11.0)
+	await _cam_wait(o + Vector3(0.7, 0.95, 4.2), o + Vector3(-7.0, 1.4, -1.2), 4.0)
+	# the beams swing toward the lamp and follow it away
+	for i in intro.hunters.size():
+		var h := intro.hunters[i]
+		_face(h, o + dest, 1.2)
+	await _wait(1.2)
+	var follow := create_tween().set_parallel(true)
+	for i in range(0, intro.hunters.size()):
+		var h := intro.hunters[i]
+		follow.tween_property(h, "position", Vector3(-32.0 - i * 2.0, 0, -8.0 + i), 12.0)
+	await _cam_wait(o + Vector3(0.6, 0.95, 4.0), o + Vector3(-14.0, 1.2, -3.5), 5.0)
+	intro.mom.visible = false
+	intro.dad.visible = false
+	walk.kill()
+	follow.kill()
+
+	# two lights drift back toward the clearing. Guppy slides down onto the
+	# lantern and wraps around it: the clearing goes dark but for his glow.
+	_kid_anim("crouch")
+	if intro.kid_guppy:
+		intro.kid_guppy.visible = false
+	intro.guppy.visible = true
+	intro.guppy.position = IntroSet.KID + Vector3(0.25, 0.9, 0.0)
+	var slide := create_tween().set_parallel(true)
+	slide.tween_property(intro.guppy, "position", intro.lantern_root.position + Vector3(0, 0.3, 0), 0.7).set_trans(Tween.TRANS_QUAD)
+	slide.tween_property(intro.lantern_light, "light_energy", 0.12, 1.6)
+	slide.tween_property(intro.lantern_glow, "emission_energy_multiplier", 0.15, 1.6)
+	slide.tween_property(intro.kid_light, "light_energy", 0.7, 1.6)
+	intro.guppy.want("idle")
+	_face(intro.guppy, o + Vector3(-6, 0, 0))
+	_cam(o + Vector3(1.9, 0.8, 3.6), o + Vector3(0.4, 0.6, 2.2))
+	await _wait(2.2)
+	var h0 := intro.hunters[0]
+	var h1 := intro.hunters[1]
+	h0.position = Vector3(-9.0, 0, -3.0)
+	h1.position = Vector3(-12.0, 0, 3.0)
+	_face(h0, o + Vector3(-3.5, 0, 6.0))
+	_face(h1, o + Vector3(-9.0, 0, 9.0))
+	var walk_by := create_tween().set_parallel(true)
+	walk_by.tween_property(h0, "position", Vector3(-3.4, 0, 6.5), 9.0)
+	walk_by.tween_property(h1, "position", Vector3(-9.5, 0, 10.0), 9.0)
+	await _cam_wait(o + Vector3(1.1, 0.7, 3.4), o + Vector3(-5.0, 1.2, 1.5), 3.0)
+	_sfx("mask_breath", h0.global_position + Vector3(0, 1.7, 0), 2.0)
+	await _wait(3.2)
+	_sfx("mask_breath", h0.global_position + Vector3(0, 1.7, 0), 0.0)
+	await _wait(3.0)
+	walk_by.kill()
+	h0.visible = false
+	h1.visible = false
+
+	# the shot to remember: the locket in Guppy's purple light
+	_music("none", "none")
+	if lk:
+		var lp := lk.global_position
+		intro.kid_light.global_position = lp + Vector3(0.25, 0.1, -0.3)
+		intro.kid_light.light_energy = 1.4
+		_cam(lp + Vector3(0.15, 0.25, -0.55), lp + Vector3(0, 0.14, 0))
+		await _cam_wait(lp + Vector3(0.02, 0.015, -0.12), lp, 4.5)
+	await _wait(0.6)
+	await ui.fade_to(1.0, 1.6)
+	for h in intro.hunters:
+		h.visible = false
 	await ui.title_card("Hours passed. The glow-caps dimmed.", 2.6)
 
 
-func _i_wait() -> void:
+# --------------------------------------------------------------- scene 3: Ryder
+
+func _s3_ryder() -> void:
+	var o := INTRO_OFF
 	intro.mom.visible = false
 	intro.dad.visible = false
-	var o := INTRO_OFF
-	_look = o + Vector3(8.0, 1.2, 1.0)
-	intro.ryder.visible = true
-	intro.ryder_light.visible = true
-	await ui.fade_to(0.0, 1.4)
+	for h in intro.hunters:
+		h.visible = false
+	intro.set_beams(1.0)
+	intro.kid.position = IntroSet.KID
+	_kid_anim("crouch")
+	if intro.kid_guppy:
+		intro.kid_guppy.visible = false
+	intro.guppy.visible = true
+	intro.guppy.position = intro.lantern_root.position + Vector3(0, 0.3, 0)
+	intro.lantern_light.light_energy = 0.12
+	intro.lantern_glow.emission_energy_multiplier = 0.15
+	intro.kid_light.light_energy = 0.6
+	intro.kid_light.position = IntroSet.KID + Vector3(0.3, 0.9, -0.3)
+	var lk := PlayerModel.locket(intro.kid)
+	if lk:
+		lk.visible = true
 	var r := intro.ryder
-	r.rotation.y = PI * 0.5
-	var tw := create_tween().set_parallel(true)
-	tw.tween_property(r, "position", Vector3(1.6, 0, 1.2), 7.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tw.tween_property(self, "_look", o + Vector3(1.6, 1.3, 1.2), 6.5).set_trans(Tween.TRANS_SINE)
-	await _tw(tw)
-
-
-func _i_ryder() -> void:
-	var r := intro.ryder
-	var tw := create_tween()
-	tw.tween_property(r, "rotation:y", PI * 0.85, 0.7)
-	await _tw(tw)
+	r.visible = false
+	var ks := KidScale.on(r)
+	if ks:
+		ks.scales = {"grub": 0.001}
+	_music("none", "amb_woods")
+	_cam(o + Vector3(2.4, 1.0, 5.2), o + Vector3(0.0, 0.7, 2.2))
+	await ui.fade_to(0.0, 1.8)
+	await _wait(1.0)
+	# one beam comes back, slow and searching, straight for the clearing
+	var h := intro.hunters[2]
+	h.visible = true
+	h.position = Vector3(-15.0, 0, -1.0)
+	_face(h, o + Vector3(-4.5, 0, 2.0))
+	_music("hunt", "none")
+	var come := _move(h, Vector3(-6.5, 0, 1.4), 7.0)
+	await _cam_wait(o + Vector3(1.2, 0.75, 3.5), o + Vector3(-7.0, 1.3, 1.0), 3.0)
+	await _wait(2.5)
+	# in the bushes behind the kid, a small light flickers on, then zips away
+	intro.clip.visible = true
+	intro.clip.position = Vector3(2.3, 0.6, 4.6)
+	_sfx("clip_chirp", o + intro.clip.position)
+	_cam(o + Vector3(-0.6, 0.9, 1.4), o + Vector3(1.8, 0.7, 4.2))
+	await _wait(1.0)
+	var fly := create_tween()
+	fly.tween_property(intro.clip, "position", Vector3(-3.0, 0.9, 7.5), 1.6).set_trans(Tween.TRANS_SINE)
+	fly.tween_property(intro.clip, "position", Vector3(-12.0, 0.8, 11.0), 2.0)
+	fly.tween_property(intro.clip, "position", Vector3(-26.0, 1.0, 15.0), 3.0)
+	_cam(o + Vector3(1.4, 0.8, 3.3), o + Vector3(-5.0, 1.0, 6.0), 0.0)
+	var follow_cam := _cam(o + Vector3(1.2, 0.8, 3.2), o + Vector3(-14.0, 1.0, 9.0), 4.0)
+	await _wait(1.0)
+	if come:
+		come.kill()
+	_face(h, o + Vector3(-12.0, 0, 11.0), 0.8)
+	_move(h, Vector3(-22.0, 0, 14.0), 6.0)
+	await _wait(3.4)
+	_music("none", "amb_woods")
+	# Ryder steps out of the dark behind the stump, watching the beam go
+	r.visible = true
+	r.position = Vector3(2.9, 0, 4.9)
+	_face(r, o + Vector3(-12, 0, 11))
+	intro.ryder_head_light.light_energy = 0.0
+	if follow_cam:
+		follow_cam.kill()
+	_move(r, Vector3(1.5, 0, 3.7), 1.8)
+	_cam(o + Vector3(-1.3, 1.2, 2.4), o + Vector3(1.8, 1.35, 4.0))
+	await _wait(2.0)
+	h.visible = false
+	intro.clip.visible = false
+	await ui.say("RYDER", "Follow the shiny thing. Every single time.")
+	# he turns. The kid is staring. Guppy flares up, ready to fight.
+	_face(r, intro.kid.global_position, 0.5)
+	_kid_anim("idle")
+	_face(intro.kid, o + r.position, 0.4)
+	intro.guppy.flash(1.0)
+	intro.guppy.one_shot("anticipate", true)
+	_face(intro.guppy, o + r.position)
+	_sfx("guppy_alarm")
+	create_tween().tween_method(func(v: float): intro.guppy.flash(v), 1.0, 0.0, 1.2)
+	_cam(o + Vector3(-0.75, 1.0, 2.95), o + Vector3(1.5, 1.45, 3.7))
+	await _wait(0.6)
 	_gesture(r, "wave")
-	_look = INTRO_OFF + Vector3(0.6, 1.0, 1.5)
-	await ui.say_lines([
-		["RYDER", "Well now. A little one, out here at this hour."],
-		["YOU", "My parents said to wait."],
-		["RYDER", "...Yeah. I bet they did."],
-		["RYDER", "Name's Ryder. Raiders sweep this path after dark, and I'm not leaving you for them."],
-		["RYDER", "My cabin's warm and the stew's hot. Come on, kid."],
-		["YOU", "...Okay."],
-	])
+	await ui.say("RYDER", "Easy, easy. I'm on your side. Also I'm very old and fragile.")
+	intro.guppy.release("idle")
+	_cam(o + Vector3(2.55, 1.15, 3.0), o + Vector3(0.05, 1.0, 2.5))
+	await ui.say("YOU", "My parents said to wait.")
+	_cam(o + Vector3(-0.75, 1.0, 2.95), o + Vector3(1.5, 1.45, 3.7))
+	await ui.say("RYDER", "...Yeah. I bet they did.")
+	# his eyes land on the locket; the joking stops; he tucks it away
+	if lk:
+		var lp := lk.global_position
+		_cam(lp + Vector3(0.35, 0.25, -0.5), lp + Vector3(0.3, 0.15, 0.3))
+	await _wait(1.6)
+	_gesture(r, "give")
+	await _wait(0.9)
+	if lk:
+		lk.visible = false
+	_cam(o + Vector3(-0.75, 1.0, 2.95), o + Vector3(1.5, 1.45, 3.7))
+	await ui.say("RYDER", "Keep that tucked in, kid. Shiny things get noticed.")
+	_gesture(r, "point")
+	await ui.say("RYDER", "Ask them.")
+	_cam(o + Vector3(2.55, 1.15, 3.0), o + Vector3(0.05, 1.0, 2.5))
+	await ui.say("YOU", "Do you know my mom and dad?")
+	_cam(o + Vector3(-0.75, 1.0, 2.95), o + Vector3(1.5, 1.45, 3.7))
+	_gesture(r, "laugh")
+	await ui.say("RYDER", "Know them? Kid, I barely know me. Name's Ryder.")
+	# a soft chirp; Clip zips back out of the trees and lands on his head
+	intro.clip.visible = true
+	intro.clip.position = Vector3(-8.0, 2.0, 9.0)
+	_sfx("clip_chirp", o + intro.clip.position)
+	var head := r.position + Vector3(0, 2.0, 0)
+	var back := create_tween()
+	back.tween_property(intro.clip, "position", head + Vector3(-0.8, 0.6, 0.6), 1.3).set_trans(Tween.TRANS_SINE)
+	back.tween_property(intro.clip, "position", head, 0.4)
+	_cam(o + Vector3(-1.2, 1.4, 2.0), o + Vector3(1.0, 1.7, 3.8))
+	await _tw(back)
+	intro.clip.visible = false
+	if ks:
+		ks.scales = {"grub": 1.0}
+	create_tween().tween_property(intro.ryder_head_light, "light_energy", 1.4, 0.5)
+	_sfx("clip_chirp", null, -6.0)
+	await ui.say("RYDER", "And this genius is Clip. Those lights will figure out they chased a bug.")
+	await ui.say("RYDER", "When they do, I'd like us to be somewhere with walls.")
+	await ui.say("RYDER", "My cabin's warm and the stew's hot. Your friend can come too. What's his name?")
+	_cam(o + Vector3(2.55, 1.15, 3.0), o + Vector3(0.05, 1.0, 2.5))
+	await ui.say("YOU", "Guppy.")
+	# Guppy looks at Clip. Clip chirps. Guppy unwinds and climbs back up.
+	_face(intro.guppy, o + head)
+	_cam(o + Vector3(1.9, 1.0, 1.4), o + Vector3(0.9, 1.1, 3.0))
+	await _wait(0.8)
+	_sfx("clip_chirp", null, -8.0)
+	await _wait(0.8)
+	intro.guppy.one_shot("happy")
+	await _wait(0.6)
+	var hop := create_tween()
+	hop.tween_property(intro.guppy, "position", IntroSet.KID + Vector3(0.2, 1.05, 0.0), 0.45).set_trans(Tween.TRANS_QUAD)
+	await _tw(hop)
+	intro.guppy.visible = false
+	if intro.kid_guppy:
+		intro.kid_guppy.visible = true
+	_cam(o + Vector3(-0.75, 1.0, 2.95), o + Vector3(1.5, 1.45, 3.7))
+	_gesture(r, "nod")
+	await ui.say("RYDER", "Guppy says yes. Guppy has good taste.")
+	_cam(o + Vector3(2.55, 1.15, 3.0), o + Vector3(0.05, 1.0, 2.5))
+	await ui.say("YOU", "...Okay.")
+	_cam(o + Vector3(-0.75, 1.0, 2.95), o + Vector3(1.5, 1.45, 3.7))
+	await ui.say("RYDER", "Stay close. Step where I step.")
+	# he blows out the lantern and carries it; they walk off together
+	_music("intro", "amb_woods")
+	var out := create_tween().set_parallel(true)
+	out.tween_property(intro.lantern_light, "light_energy", 0.0, 0.6)
+	out.tween_property(intro.lantern_glow, "emission_energy_multiplier", 0.0, 0.6)
+	out.tween_property(intro.kid_light, "light_energy", 0.0, 0.6)
+	await _wait(0.7)
+	intro.lantern_root.visible = false
+	var away := Vector3(13.0, 0, 7.5)
+	_face(r, o + away)
+	_face(intro.kid, o + away)
+	_kid_anim("walk")
+	var leave := create_tween().set_parallel(true)
+	leave.tween_property(r, "position", away, 8.0)
+	leave.tween_property(intro.kid, "position", away + Vector3(-0.6, 0, -0.5), 8.2)
+	_cam(o + Vector3(-1.5, 1.3, 0.8), o + Vector3(3.0, 1.0, 4.0))
+	await _cam_wait(o + Vector3(-1.8, 1.5, 0.6), o + Vector3(6.0, 1.0, 5.5), 5.0)
+	await _wait(1.5)
+	await ui.fade_to(1.0, 2.0)
+	leave.kill()
+
+
+# --------------------------------------------------------------- scene 4: ten years
+
+var _mont: Node3D
+var _mkid: Node3D
+var _saved_ryders := {}
+
+
+func _montage_clear() -> void:
+	if _mont and is_instance_valid(_mont):
+		_mont.queue_free()
+	_mont = null
+	for r: Node3D in _saved_ryders:
+		if is_instance_valid(r):
+			r.transform = _saved_ryders[r]
+			var ks := KidScale.on(r)
+			if ks:
+				ks.scales = {}
+			if r is RyderModel:
+				(r as RyderModel).hold = ""
+	_saved_ryders.clear()
+	if lab and lab.symbol_screen:
+		lab.symbol_screen.visible = false
+
+
+func _memory_kid(age: int, at: Vector3, anim: String = "idle", guppy: bool = true) -> Node3D:
+	if _mont and is_instance_valid(_mont):
+		_mont.queue_free()
+	_mont = Node3D.new()
+	main.add_child(_mont)
+	var k := PlayerModel.build_kid(_mont, age, anim, guppy)
+	k.global_position = at
+	return k
+
+
+func _memory_ryder(r: Node3D) -> Node3D:
+	if not _saved_ryders.has(r):
+		_saved_ryders[r] = r.transform
+	r.visible = true
+	return r
+
+
+## A soft white flash between memories; `setup` runs while the screen is white.
+func _flash_to(setup: Callable) -> void:
+	_sfx("memory_flash", null, -6.0)
+	await ui.white(1.0, 0.45)
+	ui.set_fade(0.0)
+	await setup.call()
+	await _wait(0.15)
+	await ui.white(0.0, 0.8)
+
+
+func _s4_years() -> void:
+	ui.set_fade(1.0)
+	_music("memory", "none")
+	await _wait(0.6)
+	var H := HOME_OFF
+	# 1. First night at the cabin (8): asleep at the table; Ryder, the blanket, the locket
+	var ry := _memory_ryder(home.ryder)
+	await _flash_to(func():
+		var bp := H + home.bed_pos
+		_mkid = _memory_kid(8, bp, "idle", false)
+		# lying on his back on the bed, head toward the pillow (-X)
+		_mkid.global_basis = Basis(Vector3(0, 0, 1), Vector3(-1, 0, 0), Vector3(0, -1, 0))
+		_mkid.global_position = bp + Vector3(0.62, 0.74, 0.0)
+		var gp := GuppyRig.make(_mont, 0.3, "idle", "ground")
+		gp.global_position = bp + Vector3(-0.35, 0.72, 0.38)
+		gp.rotation.y = -2.0
+		var bl := Mat.mesh(_mont, Mat.sphere(0.5, 16, 8), Mat.std(Color(0.36, 0.3, 0.4), 0.95),
+				bp + Vector3(0.4, 0.76, 0.0), Vector3.ZERO, Vector3(1.15, 0.16, 0.72))
+		bl.scale = Vector3(0.01, 0.01, 0.01)
+		_mont.set_meta("blanket", bl)
+		ry.global_position = bp + Vector3(0.3, 0, -1.15)
+		_face(ry, bp + Vector3(0.0, 0, 0.0))
+		_gesture(ry, "give")
+		_cam(bp + Vector3(1.9, 1.65, 1.55), bp + Vector3(-0.15, 0.75, -0.3))
+		await get_tree().process_frame)
+	var bl: Node3D = _mont.get_meta("blanket") if _mont and _mont.has_meta("blanket") else null
+	if bl:
+		create_tween().tween_property(bl, "scale", Vector3(1.15, 0.16, 0.72), 1.0).set_trans(Tween.TRANS_BACK).set_delay(0.5)
+	await _cam_wait(H + home.bed_pos + Vector3(1.6, 1.5, 1.3), H + home.bed_pos + Vector3(-0.15, 0.8, -0.3), 2.6)
+	_gesture(ry, "think")
+	# he looks at the locket a long time
+	var lk := PlayerModel.locket(_mkid)
+	if lk:
+		lk.visible = true
+		await _cam_wait(lk.global_position + Vector3(0.5, 0.7, -0.55), lk.global_position + Vector3(0.1, 0.25, -0.3), 2.6)
+	await _wait(0.8)
+
+	# 2. The secret lab (11): Ryder at a screen showing the same symbol
+	var L := LAB_OFF
+	var lry := _memory_ryder(lab.ryder)
+	await _flash_to(func():
+		_mkid = _memory_kid(11, L + lab.computer_pos + Vector3(1.5, 0, 3.4), "idle", true)
+		_face(_mkid, L + lab.computer_pos + Vector3(0, 0, 1.0))
+		lry.global_position = L + lab.computer_pos + Vector3(0.35, 0, 0.95)
+		_face(lry, L + lab.computer_pos + Vector3(0.35, 0, -1.0))
+		lab.symbol_screen.visible = true
+		var kp := _mkid.global_position
+		_cam(kp + Vector3(1.0, 1.55, 0.6), L + lab.computer_pos + Vector3(0.2, 1.2, 0.4))
+		await get_tree().process_frame)
+	await _cam_wait(_mkid.global_position + Vector3(0.85, 1.45, 0.2), L + lab.computer_pos + Vector3(0.2, 1.3, 0.4), 3.2)
+	await ui.say("RYDER", "Bed.")
+	lab.symbol_screen.visible = false
+	await _wait(1.2)
+
+	# 3. The lights again (14): Ryder pulls him behind a rock, a hand over Guppy's glow
+	var o := INTRO_OFF
+	var iry := intro.ryder
+	await _flash_to(func():
+		intro.lantern_root.visible = false
+		intro.lantern_light.light_energy = 0.0
+		intro.kid.visible = false
+		intro.guppy.visible = false
+		intro.rock.visible = true
+		_mkid = _memory_kid(14, o + Vector3(7.1, 0, 7.6), "crouch", true)
+		_face(_mkid, o + Vector3(-15, 0, -4))
+		iry.visible = true
+		iry.position = Vector3(7.7, 0, 7.0)
+		_face(iry, o + Vector3(-15, 0, -4))
+		_gesture(iry, "give")
+		intro.ryder_head_light.light_energy = 0.0
+		intro.set_beams(1.0)
+		for i in intro.hunters.size():
+			var hh := intro.hunters[i]
+			hh.visible = true
+			hh.position = Vector3(-16.0 - i * 2.2, 0, -7.0 + i * 1.4)
+			_face(hh, o + Vector3(10, 0, -12))
+		_cam(o + Vector3(9.2, 1.1, 10.6), o + Vector3(3.0, 1.0, 4.5))
+		await get_tree().process_frame)
+	for hh in intro.hunters:
+		_move(hh, hh.position + Vector3(5.0, 0, -2.0), 6.0)
+	await _cam_wait(o + Vector3(8.8, 1.0, 10.0), o + Vector3(2.0, 1.0, 4.0), 4.5)
+	await _wait(0.6)
+
+	# 4. Guppy on the shoulder (16): a ridge in daylight
+	await _flash_to(func():
+		main.world.set_mood("day")
+		intro.set_beams(0.0)
+		for hh in intro.hunters:
+			hh.visible = false
+		iry.visible = false
+		var gp: Vector3 = main.world.ground_point(1.0, -9.0)
+		_mkid = _memory_kid(16, gp, "idle", true)
+		_mkid.rotation.y = PI - 0.5
+		var sg := PlayerModel.shoulder_guppy(_mkid)
+		if sg:
+			sg.visible = false
+		var g2 := GuppyRig.make(_mont, 0.34, "idle", "ground")
+		g2.global_position = gp + Vector3(0.45, 0, -0.35)
+		_mont.set_meta("g2", g2)
+		_cam(gp + Vector3(1.3, 1.25, 2.3), gp + Vector3(0, 1.05, 0))
+		await get_tree().process_frame)
+	await _wait(1.2)
+	var g2: GuppyRig = _mont.get_meta("g2") if _mont and _mont.has_meta("g2") else null
+	if g2 and not ui.skipping:
+		g2.one_shot("happy")
+		var hop := create_tween()
+		hop.tween_property(g2, "global_position", _mkid.global_position + Vector3(-0.25, 1.55, 0.05), 0.5).set_trans(Tween.TRANS_QUAD)
+		await _tw(hop)
+		g2.visible = false
+		var sg := PlayerModel.shoulder_guppy(_mkid)
+		if sg:
+			sg.visible = true
+	await _cam_wait(_mkid.global_position + Vector3(0.9, 1.45, 1.6), _mkid.global_position + Vector3(0, 1.35, 0), 2.6)
+	await _wait(0.6)
+
+	# 5. Shoulder to shoulder (17): at the stove, both laughing
+	await _flash_to(func():
+		_mkid = _memory_kid(17, H + Vector3(6.05, 0, -0.25), "idle", true)
+		_face(_mkid, H + Vector3(5.6, 0.0, 1.2))
+		ry.global_position = H + Vector3(6.05, 0, 0.95)
+		_face(ry, H + Vector3(5.6, 0.0, -0.6))
+		_gesture(ry, "laugh")
+		_cam(H + Vector3(3.9, 1.5, 0.5), H + Vector3(6.1, 1.35, 0.35))
+		await get_tree().process_frame)
+	_sfx("clip_chirp", null, -10.0)
+	await _cam_wait(H + Vector3(4.3, 1.45, 0.45), H + Vector3(6.1, 1.35, 0.35), 3.4)
+	_gesture(ry, "laugh")
+	await _wait(0.6)
+
+	# 6. The doorframe: height marks from 8 to 18, the newest one fresh
+	await _flash_to(func():
+		if _mont and is_instance_valid(_mont):
+			_mont.queue_free()
+		_mont = null
+		ry.transform = _saved_ryders.get(ry, ry.transform)
+		var m := H + home.marks_pos
+		_cam(m + Vector3(-0.75, 1.0, 0.15), m + Vector3(0, 1.1, 0.1))
+		await get_tree().process_frame)
+	var m := H + home.marks_pos
+	await _cam_wait(m + Vector3(-0.7, 2.0, 0.15), m + Vector3(0, 2.05, 0.1), 5.5)
+	await ui.fade_to(1.0, 0.9)
+	main.world.set_mood("night")
 
 
 func _wake_and_tutorial() -> void:
@@ -849,7 +1464,7 @@ func _input(e: InputEvent) -> void:
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode == KEY_TAB and ui.skippable:
-			ui.skipping = true
+			ui.request_skip()
 		elif e.keycode == KEY_E and _prompt_id != "" and not _busy:
 			var id := _prompt_id
 			_prompt_id = ""

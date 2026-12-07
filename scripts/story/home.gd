@@ -69,6 +69,7 @@ func build() -> void:
 	_wall(Vector3(wx, CEIL * 0.5, -3.2), Vector3(0.25, CEIL, 4.6), plank)
 	_wall(Vector3(wx, CEIL * 0.5, 3.2), Vector3(0.25, CEIL, 4.6), plank)
 	Mat.mesh(self, Mat.box(Vector3(0.25, 0.9, 1.9)), plank, Vector3(wx, CEIL - 0.45, 0))
+	_height_marks(Vector3(wx - 0.13, 0, 1.12))
 
 	# ---- Bedroom
 	var rug := Mat.std(Color(0.38, 0.14, 0.4), 0.95)
@@ -318,3 +319,30 @@ func _plant(p: Vector3) -> void:
 	for i in 6:
 		var a := TAU * float(i) / 6.0
 		Mat.mesh(self, Mat.sphere(0.22, 8, 4), leaf, p + Vector3(cos(a) * 0.2, 0.7 + float(i % 2) * 0.2, sin(a) * 0.2), Vector3(0, 0, 0), Vector3(0.5, 1.6, 0.5))
+
+
+
+## Ryder carved the kid's height into the bedroom doorframe every year, 8 to 18.
+var marks_pos := Vector3.ZERO
+
+
+func _height_marks(at: Vector3) -> void:
+	marks_pos = at
+	var cut := Mat.std(Color(0.1, 0.06, 0.04), 0.95)
+	for age in range(8, 19):
+		var h := PlayerModel.kid_height(age)
+		var fresh := age == 18
+		var m := Mat.mesh(self, Mat.box(Vector3(0.012, 0.014, 0.16 if age % 2 == 0 else 0.12)),
+				Mat.std(Color(0.55, 0.38, 0.22), 0.9) if fresh else cut, at + Vector3(0, h, 0.0))
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var l := Label3D.new()
+		l.text = str(age)
+		l.font_size = 22
+		l.pixel_size = 0.0022
+		l.modulate = Color(0.55, 0.38, 0.22) if fresh else Color(0.16, 0.1, 0.06)
+		l.outline_size = 0
+		l.shaded = true
+		l.double_sided = false
+		l.position = at + Vector3(-0.004, h + 0.002, 0.13)
+		l.rotation.y = -PI * 0.5
+		add_child(l)

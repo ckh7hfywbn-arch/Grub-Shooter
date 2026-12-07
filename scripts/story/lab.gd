@@ -14,6 +14,7 @@ var train_pos := Vector3(0.6, 0, 2.6)
 var ryder_pos := Vector3(-3.4, 0, 0.6)
 var ryder: Node3D
 var computer_pos := Vector3(-5.6, 0, -6.1)
+var symbol_screen: MeshInstance3D
 var _static: StaticBody3D
 var _grubs: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
@@ -204,6 +205,21 @@ func build() -> void:
 		Mat.mesh(self, Mat.box(Vector3(0.32, 0.4, 0.02)), Mat.glow(Color(0.3, 0.2, 0.05), Color(1.0, 0.65, 0.2), 1.0), c + Vector3(sx, 1.3, -0.23), Vector3(-5, -sx * 20.0, 0))
 	Mat.mesh(self, Mat.box(Vector3(0.8, 0.04, 0.28)), Mat.std(Color(0.12, 0.12, 0.15), 0.6), c + Vector3(0, 0.96, 0.15))
 	Mat.mesh(self, Mat.cyl(0.03, 0.03, 1.2, 6), case_m, c + Vector3(0.75, 1.9, -0.32), Vector3(0, 0, 20))
+	# the symbol from the locket, only ever on screen in the kid's memory
+	symbol_screen = MeshInstance3D.new()
+	var sq := QuadMesh.new()
+	sq.size = Vector2(0.5, 0.5)
+	symbol_screen.mesh = sq
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.albedo_texture = load("res://textures/locket_symbol.png")
+	sm.albedo_color = Color(0.55, 1.6, 1.5)
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	symbol_screen.material_override = sm
+	symbol_screen.position = c + Vector3(0, 1.45, -0.172)
+	symbol_screen.rotation_degrees = Vector3(-8, 0, 0)
+	symbol_screen.visible = false
+	add_child(symbol_screen)
 	var cl := OmniLight3D.new()
 	cl.light_color = Color(0.3, 1.0, 0.9)
 	cl.light_energy = 1.6

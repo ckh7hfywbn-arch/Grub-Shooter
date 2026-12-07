@@ -20,12 +20,13 @@ var _amb_i := 0
 var _track := ""
 var _amb_track := ""
 var _combat_t := 0.0
-var forced := ""     # set to a track name to override (e.g. title screen)
+var forced := ""     # set to a track name to override (e.g. title screen); "none" = silence
+var forced_amb := "" # same for the ambience
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	for n in ["woods", "home", "lab", "combat", "intro", "amb_woods", "amb_home", "amb_lab"]:
+	for n in ["woods", "home", "lab", "combat", "intro", "memory", "hunt", "amb_woods", "amb_home", "amb_lab"]:
 		var p := "res://music/%s.ogg" % n
 		if ResourceLoader.exists(p):
 			var s := load(p) as AudioStreamOggVorbis
@@ -64,6 +65,8 @@ func _process(dt: float) -> void:
 			_combat_t -= dt
 			if _combat_t > 0.0:
 				want = "combat"
+	if forced_amb != "":
+		amb = forced_amb
 	_switch(_mus, want, MUSIC_DB, true)
 	_switch(_amb, amb, AMB_DB.get(amb, -15.0), false)
 
@@ -77,7 +80,21 @@ func _fighting() -> bool:
 
 func _switch(pair: Array[AudioStreamPlayer], name: String, db: float, is_music: bool) -> void:
 	var cur := _track if is_music else _amb_track
-	if name == cur or not _streams.has(name):
+	if name == cur:
+		return
+	if name == "none":
+		# fade whatever is playing down to silence
+		for a in pair:
+			if a.playing:
+				var tf := create_tween()
+				tf.tween_property(a, "volume_db", -60.0, FADE * 0.8).set_trans(Tween.TRANS_SINE)
+				tf.tween_callback(a.stop)
+		if is_music:
+			_track = name
+		else:
+			_amb_track = name
+		return
+	if not _streams.has(name):
 		return
 	var i := (_mus_i if is_music else _amb_i)
 	var old := pair[i]
