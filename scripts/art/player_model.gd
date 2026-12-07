@@ -15,9 +15,11 @@ const LOOPS := ["idle", "pose", "walk", "run", "sprint", "aim_idle", "aim_walk",
 ## old outfit id), playing `anim`. With `guppy` on, Guppy rides his right
 ## shoulder (reach him with shoulder_guppy()).
 static func build(parent: Node3D, look: Variant = "default", guppy: bool = true, anim: String = "pose",
-		outline: float = 2.2, height: float = HEIGHT) -> Node3D:
+		outline: float = 2.2, height: float = HEIGHT, model: String = "player") -> Node3D:
 	var lk := PlayerLook.normalize(look)
-	var m := ModelLoader.load_model("player", height)
+	var m := ModelLoader.load_model(model, height)
+	if m == null and model != "player":
+		m = ModelLoader.load_model("player", height)
 	if m == null:
 		return PlayerArt.build(parent, lk.color)
 	parent.add_child(m)
@@ -91,7 +93,9 @@ static func jacket_color(c: Color) -> Color:
 ## The kid in the opening and the ten-year memories: the player rig at a
 ## younger size, a bigger head, no field gear. `age` 8 to 17.
 static func build_kid(parent: Node3D, age: int, anim: String = "idle", guppy: bool = false) -> Node3D:
-	var m := build(parent, "default", guppy, anim, 2.2, kid_height(age))
+	# his own clothes at that age: pajamas and Dad's jacket (8-11), Ryder's
+	# scarf and goggles (14-17); the adult model is the fallback
+	var m := build(parent, "default", guppy, anim, 2.2, kid_height(age), "kid8" if age < 13 else "kid14")
 	var ks := KidScale.on(m)
 	if ks:
 		ks.scales = {"head": lerpf(1.4, 1.05, clampf((age - 8) / 9.0, 0.0, 1.0))}

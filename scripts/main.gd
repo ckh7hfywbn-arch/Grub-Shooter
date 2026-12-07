@@ -1378,6 +1378,10 @@ func _run_kidlook(dir: String) -> void:
 	dc.look_at(at + Vector3(x + 0.9, 1.6, 0), Vector3.UP)
 	await _wait(0.3)
 	await _snap(dir, "k5_hunter")
+	dc.global_position = at + Vector3(-1.8 + 1.5, 1.35, -1.6)
+	dc.look_at(at + Vector3(-1.8 + 1.5, 1.2, 0), Vector3.UP)
+	await _wait(0.3)
+	await _snap(dir, "k6_kid14")
 	get_tree().quit()
 
 
