@@ -169,7 +169,6 @@ func _build() -> void:
 	_white = _rect(Color(1, 1, 1))
 	_white.modulate.a = 0.0
 	_white.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_white)
 	_skip_label = Label.new()
 	_skip_label.text = "TAB  skip"
 	_skip_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)

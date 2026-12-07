@@ -317,6 +317,17 @@ act("aim_idle", 60, [
     (0, m(AIM, {"spine": (2, 0, 0), "thigh_L": (-6, 0, -3), "shin_L": (8, 0, 0), "thigh_R": (4, 0, 3)})),
     (30, m(AIM, {"spine": (3, 0, 0), "chest": (-1.5, -10, 0), "thigh_L": (-6, 0, -3), "shin_L": (8, 0, 0), "thigh_R": (4, 0, 3)})),
 ])
+# low ready: blaster held across the body, muzzle to the floor (for talking
+# to people without pointing it at them)
+READY = {"upper_arm_R": (-22, 0, -14), "forearm_R": (-46, 0, 0), "hand_R": (40, 0, 0),
+         "upper_arm_L": (-38, 0, 30), "forearm_L": (-62, 0, 0), "hand_L": (10, 0, 0),
+         "chest": (0, -14, 0), "head": (0, 12, 0)}
+act("ready", 72, [
+    (0, m(READY, {"spine": (1, 0, 0), "thigh_L": (-5, 0, -3), "shin_L": (7, 0, 0), "thigh_R": (3, 0, 3)})),
+    (36, m(READY, {"spine": (2.5, 0, 0), "chest": (-2, -14, 0), "upper_arm_R": (-24, 0, -14),
+                   "thigh_L": (-5, 0, -3), "shin_L": (7, 0, 0), "thigh_R": (3, 0, 3)})),
+])
+gait("ready_walk", 28, 24, 0, -0.022, arms=READY, lean=3)
 # shoot: a sharp kick back through the arms and chest
 act("shoot", 8, [
     (0, m(AIM, {"spine": (2, 0, 0)})),

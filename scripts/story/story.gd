@@ -147,6 +147,20 @@ func run(skip_to_hub: bool = false) -> void:
 	await _wake_and_tutorial()
 
 
+## Dev: just the hub cutscenes (handoff, lab tour, debrief), for a movie.
+func hub_movie() -> void:
+	await get_tree().create_timer(1.5).timeout
+	main.world.set_mood("day")
+	_to_home(home.bed_pos + Vector3(1.9, 0, 0.2), -0.27)
+	main.player.frozen = true
+	await _blaster_handoff()
+	await _lab_tour()
+	_to_home(home.ryder_pos + Vector3(-0.1, 0, -1.6), 0.0)
+	await _home_debrief()
+	await get_tree().create_timer(1.0).timeout
+	get_tree().quit()
+
+
 func _enter_home_free() -> void:
 	main.hud.visible = true
 	main.player.armed = true
@@ -1148,28 +1162,10 @@ func _wake_and_tutorial() -> void:
 	ui.set_objective("Go talk to Ryder")
 	await _hub_loop("ryder")
 
-	# Ryder talks, then takes the blaster off the wall
+	# Ryder talks, takes the blaster off the wall, then shows you the lab
 	p.frozen = true
-	await ui.say_lines([
-		["RYDER", "Morning. Nice fit. Now listen, because this part matters."],
-		["RYDER", "Grub Grabbers work these woods. They cage Grubs and sell them off like scrap."],
-		["RYDER", "Guppy's been at your side since you were eight. About time he rode with a real Shooter."],
-		["RYDER", "Hang on. I've been saving something."],
-	])
 	await _blaster_handoff()
-	await ui.say_lines([
-		["RYDER", "That's your blaster. Hold it right and your Grub does the rest."],
-		["RYDER", "Guppy rides your shoulder when the blaster's put away. Press H to holster or draw it. Click launches him."],
-		["RYDER", "Now come downstairs. There's something else you need to see."],
-	])
 	await _lab_tour()
-
-	# The lab computer: Ryder's training jobs
-	await ui.say_lines([
-		["RYDER", "One more thing down here. That computer is how you and Guppy train."],
-		["RYDER", "I post jobs on it. Every one you two finish grows your Grub Bond. The stronger the bond, the more he'll show you."],
-		["RYDER", "First job's already up. A Raider poking around the north woods. Go take it."],
-	])
 	p.frozen = false
 	door_open = true
 	ui.set_objective("Use the lab computer")
@@ -1190,11 +1186,7 @@ func _wake_and_tutorial() -> void:
 		if carried.is_empty() and not stash.is_empty():
 			break
 	main.player.frozen = true
-	await ui.say_lines([
-		["RYDER", "You're in one piece, and so's Guppy. Good."],
-		["RYDER", "I saw that flash from here. He's never trusted anyone like he trusts you."],
-		["RYDER", "The computer's got a new tab now. Grub Arsenal. Go take a look at your partner."],
-	])
+	await _home_debrief()
 	arsenal_unlocked = true
 	save()
 	main.player.frozen = false
@@ -1342,77 +1334,353 @@ func _shot(from: Vector3, look: Vector3) -> void:
 	cut_cam.look_at(look)
 
 
+## The 18-year-old on screen for a hub cutscene (in his current fit), facing
+## Ryder, with heads that follow the conversation.
+var _cast := {}
+var _me: Node3D
+var _me_armed := false
+
+
+func _cast_begin(ryder: Node3D, me_local_pos: Vector3, base: Vector3) -> Node3D:
+	_cast_end()
+	_me = PlayerModel.build(main, look, true, "idle")
+	_me.global_position = base + me_local_pos
+	Attention.add(_me, 0.8)
+	Attention.add(ryder, 0.75)
+	_cast = {"RYDER": ryder, "YOU": _me}
+	_face(_me, ryder.global_position)
+	_face(ryder, _me.global_position)
+	return _me
+
+
+func _cast_end() -> void:
+	if _me and is_instance_valid(_me):
+		_me.queue_free()
+	_me = null
+	_me_armed = false
+	_cast = {}
+	_gaze_over.clear()
+
+
+func _me_anim(clip: String, blend: float = 0.3) -> void:
+	var ap := PlayerModel.anim_player(_me) if _me else null
+	if ap and ap.has_animation(clip):
+		ap.play(clip, blend)
+
+
+## Walk someone (Ryder or the stand-in) to a spot at a natural pace, facing
+## where they go, and turn them to `then_face` when they arrive.
+func _walk_to(who: Node3D, to: Vector3, then_face: Variant = null, speed: float = 1.25) -> void:
+	var d := who.global_position.distance_to(to)
+	if d < 0.05:
+		return
+	if ui.skipping:
+		who.global_position = to
+		if then_face is Vector3:
+			_face(who, then_face)
+		elif then_face is Node3D:
+			_face(who, (then_face as Node3D).global_position)
+		return
+	_face(who, to, 0.3)
+	if who == _me:
+		_me_anim("ready_walk" if _me_armed else "walk")
+	var tw := create_tween()
+	tw.tween_property(who, "global_position", to, d / speed).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	await _tw(tw)
+	if who == _me:
+		_me_anim("ready" if _me_armed else "idle", 0.4)
+	if then_face is Vector3:
+		_face(who, then_face, 0.4)
+	elif then_face is Node3D:
+		_face(who, (then_face as Node3D).global_position, 0.4)
+
+
+## A close-up of `n` from whichever side keeps everyone else (and what
+## they're holding) out of the way.
+func _cu_clear(n: Node3D, dist: float = 2.4) -> void:
+	var h := _head(n)
+	var others: Array[Vector3] = []
+	for k in _cast:
+		var o: Node3D = _cast[k]
+		if o and o != n:
+			others.append(_head(o))
+			others.append(o.global_position + Vector3(0, 1.0, 0))
+			for b in o.find_children("*", "BoneAttachment3D", true, false):
+				others.append((b as Node3D).global_position)
+	var best := 40.0
+	var score := -1.0
+	for ang: float in [35.0, -35.0, 20.0, -20.0, 50.0, -50.0]:
+		var cam := h + _facing(n).rotated(Vector3.UP, deg_to_rad(ang)) * dist
+		var worst := 99.0
+		for o in others:
+			var t := clampf((o - cam).dot(h - cam) / (h - cam).length_squared(), 0.0, 1.0)
+			worst = minf(worst, (cam + (h - cam) * t).distance_to(o))
+		if worst > score + 0.02 and score < 0.45:
+			score = worst
+			best = ang
+	_cu(n, best, dist)
+
+
+## While people cross the room: a wide shot from the side of their path,
+## on the room's open side, so nobody walks through the lens.
+func _walk_cam(from: Vector3, to: Vector3, room_mid: Vector3, dist: float = 4.2, fov: float = 52.0) -> void:
+	var mid := (from + to) * 0.5
+	var line := to - from
+	line.y = 0.0
+	var perp := Vector3(line.z, 0, -line.x).normalized()
+	var toward := room_mid - mid
+	toward.y = 0.0
+	if perp.dot(toward) < 0.0:
+		perp = -perp
+	_cam(mid + perp * dist + Vector3(0, 1.75, 0), mid + Vector3(0, 0.95, 0), 0.0, Tween.TRANS_SINE, fov)
+
+
+## Seat a blaster in someone's right hand, the barrel along their front while
+## they play `clip` (measured once, like the third-person view does it).
+func _hold_blaster(model: Node3D, clip: String, at: float) -> Node3D:
+	var att := PlayerModel.attach(model, "hand.R")
+	if att == null:
+		return null
+	var sk := att.get_parent() as Skeleton3D
+	var a: AnimationPlayer = PlayerModel.anim_player(model)
+	if a == null:
+		for c in model.find_children("*", "AnimationPlayer", true, false):
+			if (c as AnimationPlayer).has_animation(clip):
+				a = c
+				break
+	var hb := sk.find_bone("hand.R")
+	var hand := sk.get_bone_global_pose(hb)
+	if a and a.has_animation(clip):
+		var was := a.current_animation
+		var pos := a.current_animation_position if was != "" else 0.0
+		a.play(clip, 0.0)
+		a.seek(at, true)
+		hand = sk.get_bone_global_pose(hb)
+		if was != "":
+			a.play(was, 0.0)
+			a.seek(pos, true)
+	var want := Basis(Vector3.UP, PI)
+	var orient := Node3D.new()
+	orient.transform = Transform3D(hand.basis.inverse() * want, hand.basis.inverse() * (want * Vector3(0.0, 0.03, -0.05)))
+	att.add_child(orient)
+	var b := Node3D.new()
+	b.scale = Vector3.ONE * 0.9
+	b.position = Vector3(0, 0.15, -0.13) * 0.9
+	orient.add_child(b)
+	if BlasterArt.available():
+		BlasterArt.build(b)
+	b.set_meta("root", att)
+	return b
+
+
+func _drop_blaster(b: Node3D) -> void:
+	if b and is_instance_valid(b) and b.has_meta("root"):
+		(b.get_meta("root") as Node).queue_free()
+
+
+## Ryder's morning talk, the blaster off the wall, and Guppy's first ride on it.
 func _blaster_handoff() -> void:
 	var p: Player = main.player
-	var h := HOME_OFF
+	var H := HOME_OFF
+	var r := home.ryder
+	var rm: RyderModel = r if r is RyderModel else null
 	_cutscene = true
 	ui.letterbox(true)
-	_shot(h + Vector3(2.0, 1.7, -1.2), h + home.rack_pos)
+	await ui.fade_to(1.0, 0.35)
+	r.position = home.ryder_pos
+	var me := _cast_begin(r, home.ryder_pos + Vector3(-0.1, 0, -1.45), H)
+	p.visible = false
 	cut_cam.make_current()
-	var r := home.ryder
-	var walk := create_tween()
-	r.rotation.y = 0.0
-	walk.tween_property(r, "position", Vector3(5.0, 0, -4.2), 2.0).set_trans(Tween.TRANS_SINE)
-	await _tw(walk)
-	await _wait(0.5)
-	home.rack_blaster.visible = false
-	main.sfx.play("alert", -8.0, 0.0)
-	await _wait(0.5)
-	var back := create_tween()
-	back.tween_property(r, "position", Vector3(3.2, 0, -1.8), 1.6).set_trans(Tween.TRANS_SINE)
-	await _tw(back)
-	var d := cut_cam.position - (r.position + HOME_OFF)
-	r.rotation.y = atan2(-d.x, -d.z)
+	_orbit(r, me, 1.0, 2.8, 0.15, 26.0, 13.0, 42.0)
+	ui.fade_to(0.0, 0.5)
+	await ui.say("RYDER", "Morning. Nice fit. Now listen, because this part matters.")
+	await ui.say("RYDER", "Grub Grabbers work these woods. They cage Grubs and sell them off like scrap.")
+	_cu_clear(r)
+	await ui.say("RYDER", "Guppy's been at your side since you were eight. About time he rode with a real Shooter.")
+	_gesture(r, "think")
+	_med(r, 30)
+	await ui.say("RYDER", "Hang on. I've been saving something.")
+	# over to the rack on the wall; you watch him go
+	var rack_spot := H + Vector3(5.0, 0, -4.1)
+	_gaze_set(me, r)
+	_walk_cam(r.global_position, rack_spot, H + Vector3(0, 0, 0.5), 3.6)
+	await _walk_to(r, rack_spot, H + home.rack_pos)
 	_gesture(r, "give")
-	await _wait(0.6)
+	_cam(H + Vector3(3.2, 1.6, -2.9), H + Vector3(5.2, 1.25, -4.6), 0.0, Tween.TRANS_SINE, 42.0)
+	await _wait(0.55)
+	home.rack_blaster.visible = false
+	var held := _hold_blaster(r, "give", 0.5)
+	_sfx("lockin", null, -8.0)
+	await _wait(0.8)
+	# he brings it over, both hands, like it matters
+	var give_spot := me.global_position + (r.global_position - me.global_position).normalized() * 0.95
+	give_spot.y = me.global_position.y
+	_face(me, give_spot, 0.8)
+	_gaze_set(me, null)
+	_walk_cam(r.global_position, give_spot, H + Vector3(0, 0, 0.5), 3.4)
+	await _walk_to(r, give_spot, me)
+	await _wait(0.2)
+	_two(r, me, 1.0, 1.9, 0.05)
+	_gesture(r, "give")
+	await _wait(0.65)
+	_drop_blaster(held)
+	var mine := _hold_blaster(me, "aim_idle", 0.0)
+	_me_armed = true
+	_me_anim("ready", 0.45)
+	_sfx("lockin", null, -4.0)
+	await _wait(0.4)
+	# Guppy hops off the shoulder and onto the blaster's cradle
+	var sg := PlayerModel.shoulder_guppy(me)
+	if sg and mine:
+		var hop := GuppyRig.make(main, 0.3, "bounce", "ground")
+		hop.global_position = sg.global_position
+		sg.visible = false
+		var seat := mine.global_position + mine.global_basis.y * 0.16
+		var to_r := r.global_position - me.global_position
+		to_r.y = 0.0
+		var perp := Vector3(to_r.z, 0, -to_r.x).normalized()
+		# side on, down at the blaster in your hands
+		_cam(seat + perp * 1.7 + Vector3(0, 0.5, 0), seat + Vector3(0, 0.1, 0), 0.0, Tween.TRANS_SINE, 38.0)
+		var arc := create_tween()
+		arc.tween_property(hop, "global_position", (hop.global_position + seat) * 0.5 + Vector3(0, 0.3, 0), 0.22).set_ease(Tween.EASE_OUT)
+		arc.tween_property(hop, "global_position", seat, 0.2).set_ease(Tween.EASE_IN)
+		main.sfx.guppy("happy", true, 0.0)
+		await _tw(arc)
+		hop.reparent(mine)
+		hop.play("happy")
+		_sfx("lockin", null, 0.0)
+		await _wait(0.6)
+	main.hud.banner("BLASTER ACQUIRED", "Guppy rides with you", "power", 3.2)
+	_orbit(r, me, -1.0, 2.6, 0.12, 24.0, 12.0, 42.0)
+	await ui.say("RYDER", "That's your blaster. Hold it right and your Grub does the rest.")
+	await ui.say("RYDER", "Guppy rides your shoulder when the blaster's put away. Press H to holster or draw it. Click launches him.")
+	_gesture(r, "point")
+	await ui.say("RYDER", "Now come downstairs. There's something else you need to see.")
+	await ui.fade_to(1.0, 0.4)
+	_cast_end()
+	p.visible = true
+	home.rack_blaster.visible = false
+	r.position = home.ryder_pos
 	p.armed = true
 	p.set_drawn(true)
 	main.hud.visible = true
-	main.hud.banner("BLASTER ACQUIRED", "Guppy rides with you", "power", 3.2)
-	main.sfx.guppy("happy", true, 0.0)
 	p.guppy_react("happy")
-	await _wait(1.4)
-	ui.letterbox(false)
-	_cutscene = false
-	p.cam.make_current()
 
 
+## Downstairs: Ryder walks you through the lab, then the computer.
 func _lab_tour() -> void:
 	var p: Player = main.player
-	await ui.fade_to(1.0, 0.5)
+	var L := LAB_OFF
 	home.ryder.visible = false
 	lab.ryder.visible = true
+	var r := lab.ryder
 	_to_lab(lab.arrive_pos, -PI * 0.5)
 	_cutscene = true
 	ui.letterbox(true)
-	var L := LAB_OFF
-	_shot(L + Vector3(-1.0, 2.1, 3.6), L + Vector3(4.6, 0.6, -2.2))
+	r.global_position = L + lab.arrive_pos + Vector3(1.6, 0, -0.9)
+	var me := _cast_begin(r, lab.arrive_pos, L)
+	p.visible = false
+	var guppy_seat := _hold_blaster(me, "aim_idle", 0.0)
+	_me_armed = true
+	_me_anim("ready", 0.0)
 	cut_cam.make_current()
-	await ui.fade_to(0.0, 0.7)
-	await ui.say_lines([
-		["RYDER", "Welcome to the lab. This whole place sits under the shack."],
-		["RYDER", "That's the play pen. Grubs you're not using hang out there. Safe, fed, and out of trouble."],
-	])
-	_shot(L + Vector3(-4.6, 1.8, 0.8), L + Vector3(-9.0, 1.2, -2.4))
-	_gesture(lab.ryder, "point")
-	await ui.say_lines([
-		["RYDER", "Capsules. Empty ones go in your bag. Grubs you find out in the wild ride in them till you get home."],
-		["RYDER", "Bring them back here and stow them in the pen, train them, or upgrade them."],
-	])
-	_shot(L + Vector3(0.0, 2.0, -1.0), L + Vector3(-2.6, 1.0, -5.9))
-	_gesture(lab.ryder, "point")
-	await ui.say_lines([
-		["RYDER", "Upgrade bench and training ring. That's where a good Grub turns into a great one."],
-		["RYDER", "Take a few capsules. You'll want them once you start finding wild Grubs."],
-	])
+	_cam(L + lab.arrive_pos + Vector3(2.6, 1.6, 2.4), L + lab.arrive_pos + Vector3(1.6, 1.0, -1.4), 0.0, Tween.TRANS_SINE, 56.0)
+	await ui.fade_to(0.0, 0.6)
+	await ui.say("RYDER", "Welcome to the lab. This whole place sits under the shack.")
+	_gesture(r, "point")
+	_cam(L + Vector3(-1.0, 2.1, 3.6), L + Vector3(3.2, 0.8, -1.6), 3.5, Tween.TRANS_SINE, 58.0)
+	_gaze_set(r, L + lab.pen_pos + Vector3(0, 0.8, 0))
+	_gaze_set(me, L + lab.pen_pos + Vector3(0, 0.6, 0))
+	await ui.say("RYDER", "That's the play pen. Grubs you're not using hang out there. Safe, fed, and out of trouble.")
+	_gaze_set(r, null)
+	_gaze_set(me, null)
+	# over to the capsule shelf
+	var cap_r := L + lab.capsule_pos + Vector3(1.3, 0, 0.6)
+	var cap_me := L + lab.capsule_pos + Vector3(2.4, 0, 1.6)
+	_walk_cam(r.global_position, cap_r, L + Vector3(0, 0, -1.0))
+	_walk_to(me, cap_me, cap_r)
+	await _walk_to(r, cap_r, me)
+	_orbit(r, me, 1.0, 2.5, 0.15, 22.0, 10.0, 44.0)
+	_gesture(r, "point")
+	await ui.say("RYDER", "Capsules. Empty ones go in your bag. Grubs you find out in the wild ride in them till you get home.")
+	await ui.say("RYDER", "Bring them back here and stow them in the pen, train them, or upgrade them.")
+	# the bench and the ring
+	var bench_r := L + lab.bench_pos + Vector3(0.7, 0, 1.3)
+	var bench_me := L + lab.bench_pos + Vector3(1.9, 0, 2.2)
+	_walk_cam(r.global_position, bench_r, L + Vector3(0, 0, -1.0))
+	_walk_to(me, bench_me, bench_r)
+	await _walk_to(r, bench_r, me)
+	_gesture(r, "point")
+	_orbit(r, me, -1.0, 2.5, 0.15, 22.0, 10.0, 44.0)
+	await ui.say("RYDER", "Upgrade bench and training ring. That's where a good Grub turns into a great one.")
+	await ui.say("RYDER", "Take a few capsules. You'll want them once you start finding wild Grubs.")
 	capsules = 3
 	main.hud.banner("3 CAPSULES", "Added to your bag", "zone", 2.2)
+	# and the computer
+	var pc_r := L + lab.computer_pos + Vector3(0.9, 0, 1.4)
+	var pc_me := L + lab.computer_pos + Vector3(1.9, 0, 2.4)
+	_walk_cam(r.global_position, pc_r, L + Vector3(0, 0, -1.0))
+	_walk_to(me, pc_me, pc_r)
+	await _walk_to(r, pc_r, me)
+	_gesture(r, "point")
+	_gaze_set(me, L + lab.computer_pos + Vector3(0, 1.3, 0))
+	await ui.say("RYDER", "One more thing down here. That computer is how you and Guppy train.")
+	_gaze_set(me, null)
+	_orbit(r, me, 1.0, 2.4, 0.15, 22.0, 12.0, 44.0)
+	await ui.say("RYDER", "I post jobs on it. Every one you two finish grows your Grub Bond. The stronger the bond, the more he'll show you.")
+	_cu_clear(r)
+	await ui.say("RYDER", "First job's already up. A Raider poking around the north woods. Go take it.")
+	await ui.fade_to(1.0, 0.4)
+	# hand control back right where the stand-in was standing
+	var stand := me.global_position
+	var yaw := me.rotation.y
+	_cast_end()
+	_drop_blaster(guppy_seat)
+	p.visible = true
 	ui.letterbox(false)
 	_cutscene = false
+	p.global_position = stand
+	p.yaw = yaw
+	p.rotation.y = yaw
 	p.cam.make_current()
+	r.global_position = L + lab.ryder_pos
 	home.ryder.visible = true
 	home.ryder.position = home.ryder_pos
 	lab.ryder.visible = false
+	await ui.fade_to(0.0, 0.5)
+
+
+## Back home after the first job: a short talk, on screen.
+func _home_debrief() -> void:
+	var H := HOME_OFF
+	var r := home.ryder
+	_cutscene = true
+	ui.letterbox(true)
+	await ui.fade_to(1.0, 0.35)
+	r.position = home.ryder_pos
+	var me := _cast_begin(r, home.ryder_pos + Vector3(-0.1, 0, -1.45), H)
+	var b := _hold_blaster(me, "aim_idle", 0.0)
+	main.player.visible = false
+	_me_armed = true
+	_me_anim("ready", 0.0)
+	cut_cam.make_current()
+	_orbit(r, me, 1.0, 2.7, 0.15, 24.0, 12.0, 42.0)
+	ui.fade_to(0.0, 0.5)
+	_gesture(r, "laugh")
+	await ui.say("RYDER", "You're in one piece, and so's Guppy. Good.")
+	_cu_clear(r)
+	await ui.say("RYDER", "I saw that flash from here. He's never trusted anyone like he trusts you.")
+	_gesture(r, "point")
+	_orbit(r, me, -1.0, 2.6, 0.12, 20.0, 9.0, 42.0)
+	await ui.say("RYDER", "The computer's got a new tab now. Grub Arsenal. Go take a look at your partner.")
+	await ui.fade_to(1.0, 0.35)
+	_drop_blaster(b)
+	_cast_end()
+	main.player.visible = true
+	ui.letterbox(false)
+	_cutscene = false
+	main.player.cam.make_current()
+	await ui.fade_to(0.0, 0.45)
 
 
 # ------------------------------------------------------------------ hub loop
@@ -1687,6 +1955,9 @@ var _kid_before_talk := ""
 
 
 func _gaze_update() -> void:
+	if not _cast.is_empty():
+		_gaze_cast(_cast)
+		return
 	if intro == null or not is_instance_valid(intro):
 		return
 	# the kid talks with his hands a little when it's his line
@@ -1698,9 +1969,13 @@ func _gaze_update() -> void:
 		elif StoryUI.speaking != "YOU" and kap.current_animation == "talk" and _kid_before_talk != "":
 			kap.play(_kid_before_talk, 0.45)
 			_kid_before_talk = ""
-	var cast := {"MOM": intro.mom, "DAD": intro.dad, "YOU": intro.kid, "RYDER": intro.ryder}
+	_gaze_cast({"MOM": intro.mom, "DAD": intro.dad, "YOU": intro.kid, "RYDER": intro.ryder})
+
+
+func _gaze_cast(cast: Dictionary) -> void:
+	var me: Node3D = cast.get("YOU", null)
 	var talker: Node3D = cast.get(StoryUI.speaking, null)
-	if talker and talker != intro.kid:
+	if talker and talker != me:
 		_last_talker = talker
 	for key: String in cast:
 		var who: Node3D = cast[key]
@@ -1713,7 +1988,7 @@ func _gaze_update() -> void:
 		elif talker and talker != who and talker.visible and talker.global_position.distance_to(who.global_position) < 5.0:
 			target = _head(talker)
 		elif talker == who:
-			var other: Node3D = intro.kid if who != intro.kid else _last_talker
+			var other: Node3D = me if who != me else _last_talker
 			if other and other.visible and other.global_position.distance_to(who.global_position) < 5.0:
 				target = _head(other)
 		if target == null:

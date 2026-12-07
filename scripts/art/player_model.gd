@@ -8,7 +8,7 @@ extends RefCounted
 
 const HEIGHT := 2.0   # wardrobe framing; in the world he's scaled to eye height
 const LOOPS := ["idle", "pose", "walk", "run", "sprint", "aim_idle", "aim_walk", "aim_run",
-		"fall", "crouch", "crouch_aim", "crouch_walk", "nervous", "clutch", "hug_guppy", "talk"]
+		"fall", "crouch", "crouch_aim", "crouch_walk", "nervous", "clutch", "hug_guppy", "talk", "ready", "ready_walk"]
 
 
 ## Builds the player under `parent` in a look (a PlayerLook dictionary or an

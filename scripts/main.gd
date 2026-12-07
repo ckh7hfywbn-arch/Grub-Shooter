@@ -28,7 +28,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var testing := false
 	for a in args:
-		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a == "--intromovie" or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest="):
+		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a == "--intromovie" or a == "--hubmovie" or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest="):
 			testing = true
 	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
 	pc_mode = (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) and not ("--touch" in args)
@@ -98,7 +98,7 @@ func _ready() -> void:
 
 	var story_on := not testing or "--story" in args
 	for a in args:
-		if a.begins_with("--storytest=") or a.begins_with("--introtest=") or a.begins_with("--shotlab=") or a == "--intromovie":
+		if a.begins_with("--storytest=") or a.begins_with("--introtest=") or a.begins_with("--shotlab=") or a == "--intromovie" or a == "--hubmovie":
 			story_on = true
 	if "--nostory" in args:
 		story_on = false
@@ -167,6 +167,10 @@ func _ready() -> void:
 			_run_introtest(a.trim_prefix("--introtest="))
 		elif a == "--intromovie":
 			_run_intromovie()
+		elif a == "--hubmovie":
+			story.ui.auto_advance = true
+			story.ui.auto_read = 1.2
+			story.hub_movie()
 
 
 func _show_title() -> void:
