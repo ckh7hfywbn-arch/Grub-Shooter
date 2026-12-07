@@ -286,6 +286,13 @@ act("talk", 72, [
                   "head": (8, 3, 2)})),
     (48, m(REST, {"upper_arm_R": (-34, 0, 14), "forearm_R": (-58, 0, 0), "head": (3, -2, -1), "chest": (-2, 2, 0)})),
 ])
+# talking while kneeling: one hand opens and closes, head and shoulders lean in
+act("kneel_talk", 96, [
+    (0, m(REST, KNEEL, {"upper_arm_R": (-40, 0, 12), "forearm_R": (-58, 0, 0), "head": (14, 0, 0)})),
+    (20, m(REST, KNEEL, {"upper_arm_R": (-50, 0, 18), "forearm_R": (-72, 0, 0), "hand_R": (-12, 0, 0), "head": (10, -6, 2), "chest": (10, -3, 0)})),
+    (44, m(REST, KNEEL, {"upper_arm_R": (-34, 0, 8), "forearm_R": (-46, 0, 0), "head": (16, 4, -2), "chest": (9, 2, 0)})),
+    (70, m(REST, KNEEL, {"upper_arm_R": (-46, 0, 16), "forearm_R": (-66, 0, 0), "hand_R": (8, 0, 0), "head": (12, -2, 3), "chest": (11, -1, 0)})),
+])
 # dad: lamp held high in the right hand
 RAISE = {"upper_arm_R": (-150, 0, -14), "forearm_R": (-18, 0, 0), "head": (-2, 0, 0), "chest": (-3, 0, 0)}
 act("raise", 90, [(0, m(REST, RAISE)), (45, m(REST, RAISE, {"upper_arm_R": (-146, 0, -12), "chest": (-4, 2, 0), "head": (-3, 4, 0)}))])

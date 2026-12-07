@@ -427,6 +427,13 @@ act("flinch", 40, [
                   "forearm_L": (-64, 0, 0), "forearm_R": (-64, 0, 0), "thigh_R": (8, 0, 0)})),
     (40, m(REST, NERV, {"head": (6, 0, 0)})),
 ], loop=False)
+# talking: small, unsure hand movements, head tipping as he asks
+act("talk", 90, [
+    (0, m(REST, NERV, {"head": (4, 0, 0)})),
+    (18, m(REST, NERV, {"upper_arm_R": (-20, 0, -4), "forearm_R": (-58, 0, 0), "hand_R": (-14, 0, 0), "head": (-2, -6, 4), "chest": (2, -3, 0)})),
+    (40, m(REST, NERV, {"upper_arm_R": (-12, 0, -6), "forearm_R": (-44, 0, 0), "head": (6, 3, -3)})),
+    (62, m(REST, NERV, {"upper_arm_L": (-18, 0, 4), "forearm_L": (-54, 0, 0), "hand_L": (-10, 0, 0), "head": (0, 5, 2), "chest": (2, 3, 0)})),
+])
 # both hands holding the locket to his chest, head down
 CLUTCH = {"upper_arm_L": (-34, 0, -16), "forearm_L": (-112, 0, 0), "hand_L": (10, 0, 0),
           "upper_arm_R": (-34, 0, 16), "forearm_R": (-112, 0, 0), "hand_R": (10, 0, 0),

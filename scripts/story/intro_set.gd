@@ -156,6 +156,7 @@ func build() -> void:
 	kid = PlayerModel.build_kid(self, 8, "idle", true)
 	kid.position = KID
 	kid_guppy = PlayerModel.shoulder_guppy(kid)
+	Attention.add(kid, 0.85)
 	kid_light = OmniLight3D.new()
 	kid_light.light_color = Color(0.78, 0.62, 1.0)
 	kid_light.light_energy = 0.0
@@ -192,6 +193,13 @@ func build() -> void:
 	ryder_light.position = Vector3(0.55, 0.85, -0.35)
 	ryder_light.visible = false
 	ryder.add_child(ryder_light)
+	Attention.add(mom, 0.8)
+	Attention.add(dad, 0.8)
+	if mom is ParentModel:
+		(mom as ParentModel).speaker_id = "MOM"
+	if dad is ParentModel:
+		(dad as ParentModel).speaker_id = "DAD"
+	Attention.add(ryder, 0.75)
 	# Clip's glow on Ryder's head (lights the walk home)
 	ryder_head_light = OmniLight3D.new()
 	ryder_head_light.light_color = Color(0.45, 1.0, 0.85)

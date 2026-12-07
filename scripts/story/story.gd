@@ -221,14 +221,26 @@ func _music(track: String, amb: String) -> void:
 
 
 ## Camera to `pos` looking at `look`, over `secs` (0 = cut). Returns the tween.
+var _drift: Tween
+
+
 func _cam(pos: Vector3, look: Vector3, secs: float = 0.0, trans := Tween.TRANS_SINE, fov: float = 62.0) -> Tween:
 	cut_cam.fov = fov
+	if _drift and _drift.is_valid():
+		_drift.kill()
 	if secs <= 0.0 or ui.skipping:
 		cut_cam.position = pos
 		_look = look
 		cut_cam.look_at(_look)
+		# no locked-off shots: every cut keeps creeping in, slowly, until the next one
+		if not ui.skipping:
+			var d := look - pos
+			var creep := pos + d.normalized() * minf(d.length() * 0.07, 0.35) + Vector3(0, 0.02, 0)
+			_drift = create_tween()
+			_drift.tween_property(cut_cam, "position", creep, 7.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		return null
 	var tw := create_tween().set_parallel(true)
+	_drift = tw
 	tw.tween_property(cut_cam, "position", pos, secs).set_trans(trans).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(self, "_look", look, secs).set_trans(trans).set_ease(Tween.EASE_IN_OUT)
 	return tw
@@ -285,6 +297,26 @@ func _two(a: Node3D, b: Node3D, side: float = 1.0, dist: float = 2.4, height: fl
 	line.y = 0.0
 	var perp := Vector3(line.z, 0, -line.x).normalized() * side
 	return _cam(mid + perp * dist + Vector3(0, height, 0), mid + Vector3(0, -0.15, 0), secs)
+
+
+## A slow arc around two characters for a whole exchange: one continuous
+## shot instead of a cut on every line. Not awaited; the next _cam ends it.
+func _orbit(a: Node3D, b: Node3D, side: float = 1.0, dist: float = 2.4, height: float = 0.1, arc: float = 24.0, secs: float = 10.0, fov: float = 44.0) -> void:
+	var ha := _head(a)
+	var hb := _head(b)
+	var mid := (ha + hb) * 0.5 + Vector3(0, -0.12, 0)
+	var line := hb - ha
+	line.y = 0.0
+	var perp := Vector3(line.z, 0, -line.x).normalized() * side
+	_cam(mid + perp.rotated(Vector3.UP, deg_to_rad(-arc * 0.5)) * dist + Vector3(0, height, 0), mid, 0.0, Tween.TRANS_SINE, fov)
+	if ui.skipping:
+		return
+	if _drift and _drift.is_valid():
+		_drift.kill()
+	_drift = create_tween()
+	_drift.tween_method(func(t: float):
+		cut_cam.position = mid + perp.rotated(Vector3.UP, deg_to_rad(-arc * 0.5 + arc * t)) * (dist - 0.25 * t) + Vector3(0, height, 0)
+		_look = mid, 0.0, 1.0, secs).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 
 func _cam_wait(pos: Vector3, look: Vector3, secs: float, fov: float = 62.0) -> void:
@@ -416,7 +448,7 @@ func _s1_lantern() -> void:
 	# Dad sees Guppy first, then the lights
 	_face(intro.dad, o + Vector3(-20, 0, -7), 0.5)
 	await _wait(0.6)
-	_cu(intro.dad, -50)
+	_med(intro.dad, -55, 1.6)
 	await ui.say("DAD", "They're here. Sooner than we thought.")
 	# Mom steps in close and kneels to his height
 	_face(intro.mom, K, 0.3)
@@ -426,13 +458,12 @@ func _s1_lantern() -> void:
 	if mom:
 		mom.pose = "kneel"
 	await _wait(1.3)
-	_cu(kid, -90)
+	# one slow arc around Mom and the kid for the whole exchange
+	_orbit(intro.mom, kid, -1.0, 2.5, 0.12, 28.0, 11.0)
 	await ui.say("MOM", "Hey. Look at me, sweetheart. Just me.")
 	if intro.kid_guppy:
 		intro.kid_guppy.release("ride")
-	_cu(kid, 90)
 	await ui.say("YOU", "What are those lights?")
-	_cu(kid, -90)
 	await ui.say("MOM", "People who want something that isn't theirs.")
 	# Dad comes in, kneels, a hand on the kid's shoulder
 	_face(intro.dad, K, 0.3)
@@ -442,11 +473,11 @@ func _s1_lantern() -> void:
 	if dad:
 		dad.pose = "shoulder"
 	await _wait(1.3)
-	_cu(intro.dad, -25)
+	_orbit(intro.dad, kid, 1.0, 2.6, 0.1, 22.0, 9.0)
 	await ui.say("DAD", "This is Guppy. He's yours now. You two look after each other.")
 	_kid_anim("hug_guppy")
-	_cu(kid, 90)
 	await ui.say("YOU", "Why can't I come with you?")
+	# the line that matters: in close
 	_cu(intro.dad, -25)
 	await ui.say("DAD", "Because they can't find you. Not you.")
 	# Dad gets up and steps back to keep watch on the lights
@@ -478,9 +509,8 @@ func _s1_lantern() -> void:
 		await _cam_wait(lp + f * 0.46 + Vector3(0, 0.1, 0), lp + Vector3(0, 0.12, 0), 2.0)
 	await ui.say("MOM", "Never take this off or give it to anyone.")
 	_kid_anim("clutch")
-	_cu(kid, 90)
+	_orbit(intro.mom, kid, -1.0, 2.1, 0.08, 20.0, 8.0)
 	await ui.say("YOU", "What is it?")
-	_cu(kid, -90)
 	await ui.say("MOM", "Something you'll understand when you're older.")
 	_face(intro.dad, K, 0.4)
 	await _wait(0.2)
@@ -575,7 +605,7 @@ func _s2_lights() -> void:
 	await _wait(0.7)
 	_face(intro.dad, intro.mom.global_position, 0.5)
 	await _wait(0.3)
-	_cu(intro.dad, -35, 2.4, 0.0, -0.08)
+	_orbit(intro.dad, intro.mom, 1.0, 2.6, 0.2, 16.0, 5.0, 40.0)
 	await ui.say("DAD", "Let's give them something to chase.")
 	# they walk toward the white beams, side by side
 	var dest := Vector3(-17.0, 0, -4.5)
@@ -593,7 +623,7 @@ func _s2_lights() -> void:
 	if mom:
 		mom.pose = "look_back"
 	# from where the kid stands: she stops, and turns back to look at him
-	_cam(K + Vector3(0.15, 1.05, -0.1), intro.mom.global_position + Vector3(0, 1.4, 0), 0.0, Tween.TRANS_SINE, 30.0)
+	_cam(K + Vector3(0.4, 1.4, 0.55), intro.mom.global_position + Vector3(0, 1.3, 0), 0.0, Tween.TRANS_SINE, 28.0)
 	await _wait(2.1)
 	if mom:
 		mom.pose = "idle"
@@ -650,7 +680,13 @@ func _s2_lights() -> void:
 	_move(h1, Vector3(-9.5, 0, 10.0), 9.0)
 	var step := _move(h0, Vector3(-4.2, 0, 3.6), 4.2)
 	# over the crouching kid, a longer lens on the hunter at the edge of the clearing
-	_cam(o + Vector3(1.5, 0.9, 3.1), o + Vector3(-4.2, 1.2, 3.5), 0.0, Tween.TRANS_SINE, 34.0)
+	_cam(o + Vector3(1.5, 0.9, 3.1), o + Vector3(-4.2, 1.1, 3.5), 0.0, Tween.TRANS_SINE, 22.0)
+	var rim := OmniLight3D.new()
+	rim.light_color = Color(0.6, 0.72, 1.0)
+	rim.light_energy = 1.6
+	rim.omni_range = 3.0
+	h0.add_child(rim)
+	rim.position = Vector3(0.4, 2.2, -0.9)
 	await _wait(2.6)
 	await _tw_or(step)
 	if p0:
@@ -804,9 +840,8 @@ func _s3_ryder() -> void:
 		rm.kneeling = true
 	_two(r, intro.kid, -1.0, 2.4, 0.0)
 	await _wait(1.4)
-	_cu(intro.kid, -40)
+	_orbit(r, intro.kid, -1.0, 2.4, 0.1, 24.0, 9.0)
 	await ui.say("YOU", "My parents said to wait.")
-	_cu(r, -40)
 	await ui.say("RYDER", "...Yeah. I bet they did.")
 	# his eyes land on the locket; the joking stops; he tucks it away
 	_two(r, intro.kid, -1.0, 1.5, 0.0)
@@ -840,9 +875,10 @@ func _s3_ryder() -> void:
 		ks.scales = {"grub": 1.0}
 	create_tween().tween_property(intro.ryder_head_light, "light_energy", 1.4, 0.5)
 	_sfx("clip_chirp", null, -6.0)
-	_cu(r, -40)
+	_orbit(r, intro.kid, -1.0, 2.6, 0.15, 30.0, 14.0)
 	await ui.say("RYDER", "And this genius is Clip. Those lights will figure out they chased a bug.")
 	await ui.say("RYDER", "When they do, I'd like us to be somewhere with walls.")
+	_cu(r, -40)
 	await ui.say("RYDER", "My cabin's warm and the stew's hot. Your friend can come too. What's his name?")
 	_cu(intro.kid, -40)
 	await ui.say("YOU", "Guppy.")
@@ -861,10 +897,9 @@ func _s3_ryder() -> void:
 	if intro.kid_guppy:
 		intro.kid_guppy.visible = true
 	_kid_anim("hug_guppy")
-	_cu(r, -40)
+	_orbit(r, intro.kid, -1.0, 2.3, 0.1, 20.0, 7.0)
 	_gesture(r, "nod")
 	await ui.say("RYDER", "Guppy says yes. Guppy has good taste.")
-	_cu(intro.kid, -40)
 	await ui.say("YOU", "...Okay.")
 	# he gets back up
 	if rm:
@@ -1634,10 +1669,65 @@ func _interactables() -> Array:
 	return list
 
 
+## Who looks where in the opening. By default everyone listening looks at
+## whoever is talking, and the speaker looks back at the kid (or, when the kid
+## talks, at whoever spoke to him last). _gaze_set() overrides one character.
+var _gaze_over := {}
+var _last_talker: Node3D
+
+
+func _gaze_set(who: Node3D, at: Variant) -> void:
+	if at == null:
+		_gaze_over.erase(who)
+	else:
+		_gaze_over[who] = at
+
+
+var _kid_before_talk := ""
+
+
+func _gaze_update() -> void:
+	if intro == null or not is_instance_valid(intro):
+		return
+	# the kid talks with his hands a little when it's his line
+	var kap := PlayerModel.anim_player(intro.kid)
+	if kap and kap.has_animation("talk"):
+		if StoryUI.speaking == "YOU" and kap.current_animation in ["idle", "nervous"]:
+			_kid_before_talk = kap.current_animation
+			kap.play("talk", 0.35)
+		elif StoryUI.speaking != "YOU" and kap.current_animation == "talk" and _kid_before_talk != "":
+			kap.play(_kid_before_talk, 0.45)
+			_kid_before_talk = ""
+	var cast := {"MOM": intro.mom, "DAD": intro.dad, "YOU": intro.kid, "RYDER": intro.ryder}
+	var talker: Node3D = cast.get(StoryUI.speaking, null)
+	if talker and talker != intro.kid:
+		_last_talker = talker
+	for key: String in cast:
+		var who: Node3D = cast[key]
+		if who == null or not who.visible:
+			continue
+		var target: Variant = null
+		if _gaze_over.has(who):
+			var o: Variant = _gaze_over[who]
+			target = _head(o) if o is Node3D else o
+		elif talker and talker != who and talker.visible and talker.global_position.distance_to(who.global_position) < 5.0:
+			target = _head(talker)
+		elif talker == who:
+			var other: Node3D = intro.kid if who != intro.kid else _last_talker
+			if other and other.visible and other.global_position.distance_to(who.global_position) < 5.0:
+				target = _head(other)
+		if target == null:
+			target = _head(who) + _facing(who) * 3.0
+		Attention.aim(who, target)
+
+
 func _process(dt: float) -> void:
 	_t += dt
 	if _cutscene:
-		cut_cam.look_at(_look)
+		_gaze_update()
+		# a camera operator's hands: a slow, tiny drift so no shot is ever frozen
+		var sway := Vector3(sin(_t * 0.53) * 0.012 + sin(_t * 1.31) * 0.004, sin(_t * 0.71) * 0.008 + sin(_t * 1.7) * 0.003, 0.0)
+		cut_cam.look_at(_look + cut_cam.global_basis * sway * maxf(0.4, cut_cam.global_position.distance_to(_look) * 0.35))
 		cut_cam.position.y += sin(_t * 0.8) * 0.0006
 	var p: Player = main.player
 	if _busy or _cutscene or ui.dialogue_open() or wardrobe.visible or not p.alive:
@@ -1731,12 +1821,11 @@ func shot_lab(dir: String) -> void:
 		lk.visible = true
 	await get_tree().create_timer(2.5).timeout
 	main.hud.visible = false
-	for spec in [["dad", 0], ["dad", 15], ["dad", 25], ["dad", -15], ["dad", -25], ["dad", 110], ["dad", 130], ["kid", -130]]:
-		var who: Node3D = {"mom": intro.mom, "dad": intro.dad, "kid": intro.kid}[spec[0]]
-		_cu(who, spec[1])
-		await get_tree().process_frame
-		await get_tree().process_frame
-		await main._snap(dir, "s1_%s_%d" % [spec[0], spec[1]])
+	_cam(o + Vector3(-0.2, 1.6, 4.2), o + Vector3(0.2, 1.0, 1.9), 0.0, Tween.TRANS_SINE, 40.0)
+	for who in ["DAD", "MOM", "YOU"]:
+		StoryUI.speaking = who
+		await get_tree().create_timer(1.2).timeout
+		await main._snap(dir, "gaze_%s" % who)
 	print("SHOTLAB s1 done")
 	get_tree().quit()
 	return

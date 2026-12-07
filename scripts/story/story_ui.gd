@@ -6,6 +6,7 @@ extends CanvasLayer
 const K := preload("res://scripts/ui/ui_kit.gd")
 
 var auto_advance := false   # used by the automatic tests
+var auto_read := 0.0        # movie capture: type lines out and hold them as a reader would
 static var speaking := ""   # who has a line on screen right now (characters gesture)
 var skipping := false
 var skippable := false
@@ -273,7 +274,7 @@ func say(speaker: String, text: String) -> void:
 	while _typing:
 		await get_tree().process_frame
 		shown += get_process_delta_time() * 58.0
-		if _advance or auto_advance:
+		if _advance or (auto_advance and auto_read <= 0.0):
 			shown = total
 			_advance = false
 		_text.visible_characters = int(shown)
@@ -286,7 +287,7 @@ func say(speaker: String, text: String) -> void:
 	while not _advance:
 		await get_tree().process_frame
 		waited += get_process_delta_time()
-		if auto_advance and waited > 0.25:
+		if auto_advance and waited > maxf(0.25, auto_read + total * 0.035 * signf(auto_read)):
 			break
 	_waiting = false
 	_advance = false

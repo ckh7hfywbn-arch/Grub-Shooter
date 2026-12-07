@@ -28,7 +28,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var testing := false
 	for a in args:
-		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest="):
+		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a == "--intromovie" or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest="):
 			testing = true
 	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
 	pc_mode = (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) and not ("--touch" in args)
@@ -98,7 +98,7 @@ func _ready() -> void:
 
 	var story_on := not testing or "--story" in args
 	for a in args:
-		if a.begins_with("--storytest=") or a.begins_with("--introtest=") or a.begins_with("--shotlab="):
+		if a.begins_with("--storytest=") or a.begins_with("--introtest=") or a.begins_with("--shotlab=") or a == "--intromovie":
 			story_on = true
 	if "--nostory" in args:
 		story_on = false
@@ -165,6 +165,8 @@ func _ready() -> void:
 			_run_beamlook(a.trim_prefix("--beamlook="))
 		elif a.begins_with("--introtest="):
 			_run_introtest(a.trim_prefix("--introtest="))
+		elif a == "--intromovie":
+			_run_intromovie()
 
 
 func _show_title() -> void:
@@ -1457,6 +1459,20 @@ func _run_introtest(dir: String) -> void:
 	print("INTRO TEST done frames=", n, " secs=", (Time.get_ticks_msec() - t0) / 1000.0)
 	get_tree().quit()
 
+
+
+## Dev: play the opening the way a player sees it (lines held long enough to
+## read) and quit at the wake-up. Run with --write-movie to get a video.
+func _run_intromovie() -> void:
+	story.done = false
+	story.ui.auto_advance = true
+	story.ui.auto_read = 1.2
+	var t := 0.0
+	while story.ui._obj_text.text == "" and t < 400.0:
+		await _wait(0.5)
+		t += 0.5
+	await _wait(2.5)
+	get_tree().quit()
 
 
 ## Dev: the hunters' lamps in the opening set.

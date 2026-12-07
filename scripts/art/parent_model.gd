@@ -33,7 +33,7 @@ static func make(parent: Node3D, who: String, height: float) -> ParentModel:
 	p.ap = ModelLoader.find_player(glb)
 	if p.ap:
 		CharMat.set_loops(p.ap, ["idle", "walk", "kneel_idle", "talk", "raise", "raise_walk", "search",
-				"search_walk", "still", "kneel_hug", "kneel_shoulder", "look_back", "kneel_scan"])
+				"search_walk", "still", "kneel_hug", "kneel_shoulder", "look_back", "kneel_scan", "kneel_talk"])
 		p.ap.play("idle")
 		p.ap.seek(randf() * 2.0, true)
 	return p
@@ -66,12 +66,14 @@ func _process(dt: float) -> void:
 			_play_shot("kneel")
 			return
 		want = {"kneel": "kneel_idle", "hug": "kneel_hug", "shoulder": "kneel_shoulder"}.get(pose, "kneel_idle")
+		if _is_talking() and pose == "kneel":
+			want = "kneel_talk"
 		if pose == "give":
 			_play_shot("kneel_give")
 			pose = "given"
 			return
 	elif pose == "given":
-		want = "kneel_idle"
+		want = "kneel_talk" if _is_talking() else "kneel_idle"
 	elif pose == "kneel_look":
 		if ap.current_animation != "kneel_scan" and ap.current_animation != "kneel_look":
 			_play_shot("kneel_look")
@@ -79,7 +81,7 @@ func _process(dt: float) -> void:
 		want = "kneel_scan"
 	elif pose in ["raise", "search", "still", "look_back"]:
 		want = pose
-	elif talking:
+	elif _is_talking():
 		want = "talk"
 	if not kneels and pose != "given" and _kneeled:
 		# get back up: the kneel, played in reverse
@@ -91,6 +93,14 @@ func _process(dt: float) -> void:
 	if ap.current_animation != want:
 		ap.play(want, 0.4)
 	ap.speed_scale = clampf(_speed / 1.3, 0.6, 1.6) if want.ends_with("walk") else 1.0
+
+
+## Talking when told to, or by itself whenever its own line is on screen.
+var speaker_id := ""
+
+
+func _is_talking() -> bool:
+	return talking or (speaker_id != "" and StoryUI.speaking == speaker_id)
 
 
 ## Plays a one-shot gesture (hunters: "signal"); the pose resumes after it.
