@@ -19,7 +19,8 @@ var hunters: Array[Node3D] = []
 var beams: Array[SpotLight3D] = []
 var beam_cones: Array[MeshInstance3D] = []
 var holders: Array[Node3D] = []
-var flares: Array[MeshInstance3D] = []
+var skels: Array = []
+var flares: Array[Node3D] = []
 var _flare: StandardMaterial3D
 var _t := 0.0
 var dad_lamp: Node3D
@@ -28,7 +29,8 @@ var clip: Node3D              # Ryder's Grub when it flies off as a decoy
 var clip_light: OmniLight3D
 var ryder_head_light: OmniLight3D
 var rock: MeshInstance3D      # cover for the memory at fourteen
-const STUMP := Vector3(0.75, 0, 2.05)
+const STUMP := Vector3(1.35, 0, 2.95)
+const HUNTER_LAYER := 2
 const KID := Vector3(0.05, 0, 2.5)
 var _rng := RandomNumberGenerator.new()
 
@@ -239,15 +241,17 @@ func build() -> void:
 		var sp := SpotLight3D.new()
 		sp.light_color = Color(0.85, 0.92, 1.0)
 		sp.light_energy = 0.0
-		sp.spot_range = 22.0
+		sp.spot_range = 14.0
 		sp.spot_angle = 16.0
 		sp.spot_attenuation = 0.6
 		sp.shadow_enabled = i == 0
+		sp.light_cull_mask = 0xFFFFF & ~HUNTER_LAYER   # a torch never lights the hunters themselves
+		sp.light_specular = 0.2
 		var cone := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
-		cm.top_radius = 0.07
-		cm.bottom_radius = 1.5
-		cm.height = 12.0
+		cm.top_radius = 0.05
+		cm.bottom_radius = 1.3
+		cm.height = 7.5
 		cm.radial_segments = 16
 		cm.cap_top = false
 		cm.cap_bottom = false
@@ -267,22 +271,29 @@ func build() -> void:
 		# a little down; _process sweeps it side to side
 		var holder := Node3D.new()
 		h.add_child(holder)
-		holder.position = Vector3(0, 1.38, 0.24)
-		holder.basis = Basis.looking_at(Vector3(0, -0.22, 1.0))
+		holder.top_level = true      # placed every frame at the torch in his hand
 		holders.append(holder)
+		var sks := h.find_children("*", "Skeleton3D", true, false)
+		skels.append(sks[0] if not sks.is_empty() else null)
 		holder.add_child(sp)
-		var fl := MeshInstance3D.new()
-		var fq := QuadMesh.new()
-		fq.size = Vector2(0.9, 0.9)
-		fl.mesh = fq
-		fl.material_override = _flare_mat()
-		fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		fl.position = Vector3(0, 0, -0.08)
+		# the lens glow: a hot core and a soft halo (no textures, so it reads the
+		# same on every renderer)
+		var fl := Node3D.new()
+		fl.position = Vector3(0, 0, 0.02)
 		holder.add_child(fl)
+		var core := StandardMaterial3D.new()
+		core.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		core.albedo_color = Color(1.0, 1.0, 0.97)
+		Mat.mesh(fl, Mat.sphere(0.045, 10, 6), core).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for k in 2:
+			var halo := Mat.mesh(fl, Mat.sphere(0.07 + k * 0.07, 12, 8), Mat.additive(Color(0.55, 0.62, 0.8, 0.16 - k * 0.08)))
+			halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		flares.append(fl)
-		cone.position = Vector3(0, 0, -6.1)
+		cone.position = Vector3(0, 0, -3.75)
 		cone.rotation_degrees = Vector3(90, 0, 0)
 		holder.add_child(cone)
+		for mi in h.find_children("*", "MeshInstance3D", true, false):
+			(mi as MeshInstance3D).layers = HUNTER_LAYER
 		hunters.append(h)
 		beams.append(sp)
 		beam_cones.append(cone)
@@ -313,17 +324,39 @@ func build() -> void:
 func _process(dt: float) -> void:
 	_t += dt
 	for i in holders.size():
-		var yaw := sin(_t * 0.55 + i * 1.7) * 0.42
-		holders[i].basis = Basis(Vector3.UP, yaw) * Basis.looking_at(Vector3(0, -0.22, 1.0))
+		var sk: Skeleton3D = skels[i]
+		var h := hunters[i]
+		if sk == null or not h.visible:
+			continue
+		# the torch points along the forearm, out past the fist
+		var fi := sk.find_bone("forearm.R")
+		var hi := sk.find_bone("hand.R")
+		if fi < 0 or hi < 0:
+			continue
+		var pf := sk.global_transform * sk.get_bone_global_pose(fi).origin
+		var ph := sk.global_transform * sk.get_bone_global_pose(hi).origin
+		var dir := (ph - pf).normalized()
+		# a hand is never perfectly steady
+		dir = (dir + Vector3(sin(_t * 2.3 + i), sin(_t * 1.7 + i * 2.0), cos(_t * 2.9 + i)) * 0.008).normalized()
+		var up := Vector3.UP if absf(dir.y) < 0.95 else Vector3.FORWARD
+		holders[i].global_transform = Transform3D(Basis.looking_at(dir, up), ph + dir * 0.3)
+		beams[i].light_energy = _beam_v * 5.0 * (1.0 + 0.04 * sin(_t * 13.0 + i * 3.0) * sin(_t * 7.0 + i))
 
 
 ## Beam strength for every hunter (0 = off).
+var _beam_v := 0.0
+
+
 func set_beams(v: float) -> void:
+	_beam_v = v
+	# no visible beam volumes: in clear air you see the lens and what it lights
+	for c in beam_cones:
+		c.visible = false
 	for i in beams.size():
 		beams[i].light_energy = 5.0 * v
-		(beam_cones[i].material_override as StandardMaterial3D).albedo_color.a = 0.2 * v
+		(beam_cones[i].material_override as StandardMaterial3D).albedo_color.a = 0.05 * v
 		flares[i].visible = v > 0.02
-		flares[i].transparency = 1.0 - clampf(v, 0.0, 1.0)
+		flares[i].scale = Vector3.ONE * clampf(v, 0.05, 1.0)
 
 
 ## Bright at the lamp, fading out along the beam (CylinderMesh v runs top -> bottom).
@@ -344,24 +377,13 @@ func _fade_tex() -> GradientTexture2D:
 func _flare_mat() -> StandardMaterial3D:
 	if _flare:
 		return _flare
-	var g := Gradient.new()
-	g.set_color(0, Color(1, 1, 1, 1))
-	g.set_color(1, Color(0.7, 0.8, 1.0, 0.0))
-	g.add_point(0.18, Color(0.95, 0.97, 1.0, 0.9))
-	var gt := GradientTexture2D.new()
-	gt.gradient = g
-	gt.fill = GradientTexture2D.FILL_RADIAL
-	gt.fill_from = Vector2(0.5, 0.5)
-	gt.fill_to = Vector2(0.5, 0.0)
-	gt.width = 64
-	gt.height = 64
 	_flare = StandardMaterial3D.new()
 	_flare.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_flare.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_flare.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	_flare.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	_flare.albedo_texture = gt
-	_flare.no_depth_test = false
+	_flare.albedo_texture = load("res://textures/flare.png")
+	_flare.albedo_color = Color(0.85, 0.9, 1.0, 0.9)
 	return _flare
 
 

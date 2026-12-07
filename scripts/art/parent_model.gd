@@ -5,7 +5,11 @@ extends Node3D
 ## its own when a cutscene moves it, and can kneel to the kid's height.
 
 var ap: AnimationPlayer
-var pose := "idle"          # "idle", "kneel", "give" (kneeling, hands up), "raise" (lamp held high), "search"
+## "idle", "kneel", "give" (kneeling, locket over his head), "hug", "shoulder"
+## (hand on his shoulder), "raise" (lamp held high), "look_back";
+## hunters: "search" (stop and scan), "still", "kneel_look"
+var pose := "idle"
+var _shot := ""
 var talking := false
 var _last := Vector3.INF
 var _speed := 0.0
@@ -28,7 +32,8 @@ static func make(parent: Node3D, who: String, height: float) -> ParentModel:
 	(mats.toon as ShaderMaterial).set_shader_parameter("tint", Color(0.72, 0.72, 0.76))
 	p.ap = ModelLoader.find_player(glb)
 	if p.ap:
-		CharMat.set_loops(p.ap, ["idle", "walk", "kneel_idle", "talk", "raise", "raise_walk", "search"])
+		CharMat.set_loops(p.ap, ["idle", "walk", "kneel_idle", "talk", "raise", "raise_walk", "search",
+				"search_walk", "still", "kneel_hug", "kneel_shoulder", "look_back", "kneel_scan"])
 		p.ap.play("idle")
 		p.ap.seek(randf() * 2.0, true)
 	return p
@@ -42,29 +47,61 @@ func _process(dt: float) -> void:
 	if _last != Vector3.INF and dt > 0.0:
 		_speed = lerpf(_speed, Vector2(gp.x - _last.x, gp.z - _last.z).length() / dt, minf(dt * 10.0, 1.0))
 	_last = gp
-	var want := "search" if pose == "search" else "idle"
+	if _shot != "":
+		if ap.current_animation == _shot and ap.is_playing():
+			return
+		_shot = ""
+	var kneels := pose in ["kneel", "give", "hug", "shoulder"]
+	var want := "idle"
 	if _speed > 0.25:
-		want = "raise_walk" if pose == "raise" else "walk"
-		_kneeled = false
-	elif pose == "raise":
-		want = "raise"
-	elif pose == "give":
-		want = "kneel_give"
-	elif pose == "kneel":
+		if pose == "raise":
+			want = "raise_walk"
+		elif pose in ["search", "still", "kneel_look"]:
+			want = "search_walk"
+		else:
+			want = "walk"
+	elif kneels:
 		if not _kneeled:
 			_kneeled = true
-			ap.play("kneel", 0.3)
+			_play_shot("kneel")
 			return
-		if ap.current_animation == "kneel" and ap.is_playing():
+		want = {"kneel": "kneel_idle", "hug": "kneel_hug", "shoulder": "kneel_shoulder"}.get(pose, "kneel_idle")
+		if pose == "give":
+			_play_shot("kneel_give")
+			pose = "given"
 			return
+	elif pose == "given":
 		want = "kneel_idle"
+	elif pose == "kneel_look":
+		if ap.current_animation != "kneel_scan" and ap.current_animation != "kneel_look":
+			_play_shot("kneel_look")
+			return
+		want = "kneel_scan"
+	elif pose in ["raise", "search", "still", "look_back"]:
+		want = pose
 	elif talking:
 		want = "talk"
-	if pose != "kneel":
+	if not kneels and pose != "given" and _kneeled:
+		# get back up: the kneel, played in reverse
 		_kneeled = false
+		if ap.has_animation("kneel"):
+			_shot = "kneel"
+			ap.play_backwards("kneel", 0.3)
+			return
 	if ap.current_animation != want:
-		ap.play(want, 0.35)
+		ap.play(want, 0.4)
 	ap.speed_scale = clampf(_speed / 1.3, 0.6, 1.6) if want.ends_with("walk") else 1.0
+
+
+## Plays a one-shot gesture (hunters: "signal"); the pose resumes after it.
+func gesture(clip: String) -> void:
+	_play_shot(clip)
+
+
+func _play_shot(clip: String) -> void:
+	if ap and ap.has_animation(clip):
+		_shot = clip
+		ap.play(clip, 0.3)
 
 
 ## A node that follows one of the model's bones (a lamp in a hand, a light on the chest).

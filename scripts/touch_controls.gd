@@ -24,6 +24,11 @@ var _joy_center := Vector2.ZERO
 var _joy_pos := Vector2.ZERO
 var _look_index := -1
 var _fire_index := -1
+## Last known position of every finger. Look deltas are worked out from these
+## per finger, and a sudden huge jump (a browser hiccup or a finger the
+## browser mixed up) is ignored instead of spinning the camera.
+var _last_pos := {}
+const MAX_STEP := 90.0
 
 var _t := 0.0
 var _fire_flash := 0.0
@@ -115,6 +120,10 @@ func _input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch:
 		var t := e as InputEventScreenTouch
 		if t.pressed:
+			_last_pos[t.index] = t.position
+		else:
+			_last_pos.erase(t.index)
+		if t.pressed and not t.canceled:
 			var p := t.position
 			var ks := _ks()
 			if p.distance_to(UiLayout.view_pos(size)) < (SMALL_R + 8) * ks and player:
@@ -160,7 +169,10 @@ func _input(e: InputEvent) -> void:
 				v = v.normalized()
 			move_vector = v
 		elif dr.index == _look_index or dr.index == _fire_index:
-			_look += dr.relative
+			var step: Vector2 = dr.position - _last_pos.get(dr.index, dr.position)
+			if step.length() < MAX_STEP * _ks():
+				_look += step
+		_last_pos[dr.index] = dr.position
 
 
 func _process(dt: float) -> void:

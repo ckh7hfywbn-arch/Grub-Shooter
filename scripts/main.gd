@@ -494,6 +494,34 @@ func _run_uitest() -> void:
 	await _wait(0.05)
 	_touch(1, lp + Vector2(80, 0), false)
 	_check("right side drag turns camera", absf(player.yaw - y0) > 0.1)
+	# both thumbs at once: walk with the left, look with the right, many small
+	# drags interleaved like a phone sends them; the camera turns smoothly
+	# (no jumps) and he keeps walking
+	await _wait(0.2)
+	var p1: Vector3 = player.global_position
+	var y1: float = player.yaw
+	_touch(0, jh, true)
+	_touch(1, lp, true)
+	var biggest := 0.0
+	var last_yaw: float = player.yaw
+	for k in 30:
+		_drag(0, jh + Vector2(0, -60), Vector2(0, -2))
+		_drag(1, lp + Vector2(4 * (k + 1), 0), Vector2(4, 0))
+		await get_tree().process_frame
+		biggest = maxf(biggest, absf(wrapf(player.yaw - last_yaw, -PI, PI)))
+		last_yaw = player.yaw
+	_check("walk + look together: moves", player.global_position.distance_to(p1) > 0.3)
+	_check("walk + look together: turns", absf(player.yaw - y1) > 0.1)
+	_check("walk + look together: no camera jumps (max %.3f rad/frame)" % biggest, biggest < 0.12)
+	# a bogus giant jump from the browser is ignored
+	var y2: float = player.yaw
+	_drag(1, lp + Vector2(900, 0), Vector2(780, 0))
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check("huge glitch drag ignored", absf(wrapf(player.yaw - y2, -PI, PI)) < 0.1)
+	_touch(0, jh, false)
+	_touch(1, lp + Vector2(900, 0), false)
+	await _wait(0.1)
 	# jump
 	await _wait(0.3)
 	_touch(2, touch.jump_pos(), true)
@@ -1428,9 +1456,17 @@ func _run_beamlook(dir: String) -> void:
 	await _wait(1.5)
 	await _snap(dir, "b1_near")
 	for i in s.hunters.size():
-		s.hunters[i].position = Vector3(-17.0 - i * 2.5, 0, -9.0 + i * 1.2)
-		s.hunters[i].rotation.y = 0.5
-	dc.look_at(o + Vector3(-18.0, 1.4, -2.0))
+		s.hunters[i].position = Vector3(-14.0 - i * 2.2, 0, -8.0 + i * 0.8)
+		s.hunters[i].rotation.y = 1.31
+	dc.fov = 36.0
+	dc.global_position = o + Vector3(-0.7, 1.0, 3.3)
+	dc.look_at(o + Vector3(-15.0, 1.5, -7.5))
 	await _wait(0.6)
 	await _snap(dir, "b2_far")
+	s.set_beams(0.0)
+	create_tween().tween_method(s.set_beams, 0.0, 1.0, 2.0)
+	await _wait(1.0)
+	await _snap(dir, "b3_fading")
+	await _wait(2.0)
+	await _snap(dir, "b4_after")
 	get_tree().quit()

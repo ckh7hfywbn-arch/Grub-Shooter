@@ -275,6 +275,18 @@ def clear_pose(rig):
         pb.location = (0, 0, 0)
 
 
+def _fcurves(act):
+    """All F-curves of an action (Blender 4.4+ keeps them in layered channelbags)."""
+    if hasattr(act, "fcurves"):
+        return list(act.fcurves)
+    out = []
+    for layer in act.layers:
+        for strip in layer.strips:
+            for bag in strip.channelbags:
+                out.extend(bag.fcurves)
+    return out
+
+
 def action(rig, name, frames, keys, loop=True):
     """keys: list of (frame, {bone: rot}). Every bone used anywhere gets keyed
     at every key frame (missing ones at rest) so clips don't leak poses."""
@@ -295,6 +307,20 @@ def action(rig, name, frames, keys, loop=True):
         full = {b: (0, 0, 0) for b in used}
         full.update(d0)
         pose(rig, frames, **full)
+    # Smooth motion: loops get continuous auto handles that wrap around the
+    # seam (a Cycles modifier makes Blender treat the curve as cyclic), so a
+    # walk or breath never eases to a stop at each key pose. One-shots keep
+    # clamped handles (they ease in and out of their holds without overshoot).
+    for fc in _fcurves(act):
+        for kp in fc.keyframe_points:
+            kp.interpolation = 'BEZIER'
+            kp.handle_left_type = kp.handle_right_type = ('AUTO' if loop else 'AUTO_CLAMPED')
+        if loop:
+            fc.modifiers.new('CYCLES')
+        fc.update()
+    act.use_frame_range = True
+    act.frame_start = 0
+    act.frame_end = frames if loop else max(f for f, _ in keys)
     track = ad.nla_tracks.new()
     track.name = name
     strip = track.strips.new(name, 0, act)

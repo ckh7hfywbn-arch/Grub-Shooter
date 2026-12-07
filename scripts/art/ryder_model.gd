@@ -7,11 +7,13 @@ extends Node3D
 ## (wave, laugh, point, give, nod, think). His Grub naps on his head.
 
 const HEIGHT := 1.74
-const LOOPS := ["idle", "walk", "talk", "wave", "laugh"]
+const LOOPS := ["idle", "walk", "talk", "kneel_idle", "kneel_talk"]
 
 var ap: AnimationPlayer
 var model: Node3D
-var hold := ""            # a looping clip to stay in (e.g. "wave"), "" = automatic
+var hold := ""            # a looping clip to stay in, "" = automatic
+var kneeling := false     # down on one knee at a kid's height (kneel_idle / kneel_talk)
+var _knelt := false
 var _one_shot := ""
 var _last := Vector3.INF
 var _speed := 0.0
@@ -42,7 +44,7 @@ func play(clip: String, blend := 0.2) -> void:
 	if ap == null or not ap.has_animation(clip):
 		return
 	_one_shot = clip
-	ap.play(clip, blend)
+	ap.play(clip, maxf(blend, 0.25))
 
 
 func _process(dt: float) -> void:
@@ -55,10 +57,19 @@ func _process(dt: float) -> void:
 		_speed = lerpf(_speed, v, minf(dt * 10.0, 1.0))
 	_last = p
 	if _one_shot != "":
-		return
+		if ap.current_animation == _one_shot and ap.is_playing():
+			return
+		_one_shot = ""
 	var want := "idle"
 	if _speed > 0.25:
 		want = "walk"
+		_knelt = false
+	elif kneeling:
+		if not _knelt:
+			_knelt = true
+			play("kneel", 0.3)
+			return
+		want = "kneel_talk" if StoryUI.speaking == "RYDER" else "kneel_idle"
 	elif hold != "":
 		want = hold
 	elif StoryUI.speaking == "RYDER":
@@ -69,8 +80,15 @@ func _process(dt: float) -> void:
 			_think_in = randf_range(9.0, 15.0)
 			play("think", 0.3)
 			return
+	if not kneeling and _knelt:
+		# back up on his feet: the kneel in reverse
+		_knelt = false
+		if ap.has_animation("kneel"):
+			_one_shot = "kneel"
+			ap.play_backwards("kneel", 0.3)
+			return
 	if ap.current_animation != want:
-		ap.play(want, 0.25)
+		ap.play(want, 0.35)
 	ap.speed_scale = clampf(_speed / 1.1, 0.6, 1.8) if want == "walk" else 1.0
 
 

@@ -406,5 +406,41 @@ act("interact", 22, [
     (22, m(REST, {})),
 ], loop=False)
 
+# ---- the opening: a scared kid at the edge of the woods
+# looking around, shoulders up, arms close
+NERV = {"upper_arm_L": (-6, 0, 6), "upper_arm_R": (-6, 0, -6), "forearm_L": (-30, 0, 0), "forearm_R": (-30, 0, 0),
+        "chest": (4, 0, 0), "spine": (3, 0, 0)}
+act("nervous", 150, [
+    (0, m(REST, NERV, {"head": (6, 0, 0)})),
+    (22, m(REST, NERV, {"head": (4, 32, 0), "chest": (4, 8, 0)})),
+    (48, m(REST, NERV, {"head": (5, 34, 2), "chest": (4, 9, 0)})),
+    (66, m(REST, NERV, {"head": (8, -4, 0)})),
+    (90, m(REST, NERV, {"head": (3, -30, -2), "chest": (4, -7, 0)})),
+    (118, m(REST, NERV, {"head": (4, -32, 0), "chest": (4, -8, 0)})),
+])
+# a startle: shoulders up, a step back, then a slow settle
+act("flinch", 40, [
+    (0, m(REST, {})),
+    (4, m(REST, {"chest": (-10, 0, 0), "head": (-12, 8, 0), "upper_arm_L": (-24, 0, -4), "upper_arm_R": (-24, 0, 4),
+                 "forearm_L": (-70, 0, 0), "forearm_R": (-70, 0, 0), "thigh_R": (12, 0, 0), "hips_loc": (0, -0.03, 0)})),
+    (14, m(REST, {"chest": (-6, 0, 0), "head": (-6, 6, 0), "upper_arm_L": (-20, 0, -2), "upper_arm_R": (-20, 0, 2),
+                  "forearm_L": (-64, 0, 0), "forearm_R": (-64, 0, 0), "thigh_R": (8, 0, 0)})),
+    (40, m(REST, NERV, {"head": (6, 0, 0)})),
+], loop=False)
+# both hands holding the locket to his chest, head down
+CLUTCH = {"upper_arm_L": (-34, 0, -16), "forearm_L": (-112, 0, 0), "hand_L": (10, 0, 0),
+          "upper_arm_R": (-34, 0, 16), "forearm_R": (-112, 0, 0), "hand_R": (10, 0, 0),
+          "chest": (8, 0, 0), "spine": (4, 0, 0)}
+act("clutch", 150, [
+    (0, m(REST, CLUTCH, {"head": (16, 0, 0)})),
+    (75, m(REST, CLUTCH, {"head": (19, 4, 3), "chest": (9, 2, 0)})),
+])
+# reaching up to hold Guppy on his right shoulder, cheek leaning on him
+HUGG = {"upper_arm_L": (-58, 0, -30), "forearm_L": (-118, 0, 0), "hand_L": (0, 0, 0),
+        "upper_arm_R": (-10, 0, -4), "forearm_R": (-60, 0, 0), "head": (6, -14, -14), "chest": (4, -6, 0)}
+act("hug_guppy", 150, [
+    (0, m(REST, HUGG)),
+    (75, m(REST, HUGG, {"head": (8, -16, -16), "chest": (5, -7, 0)})),
+])
 kit.export(OUT)
 print("EXPORTED", OUT)

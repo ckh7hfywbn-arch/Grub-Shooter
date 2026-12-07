@@ -161,9 +161,14 @@ else:
 torus(0.2, 0.024, (0, -0.01, 1.0), LEATHER, "hips", scale=(1.05, 0.85, 1))
 box((0.06, 0.025, 0.05), (0, -0.2, 1.0), STEEL if MOM else BRASS, "hips", bevel=0.3)
 if HUNTER:
-    # chest lamp housing (the light itself is added in Godot), straps and a long baton
-    box((0.13, 0.07, 0.11), (0, -0.2, 1.38), (0.2, 0.21, 0.23, 1.0), "chest", bevel=0.35)
-    cyl(0.045, 0.03, (0, -0.24, 1.38), (1.0, 1.0, 0.95), "chest", rot=(90, 0, 0), glow=True)
+    # a heavy hand torch in the right fist (the light itself is added in Godot),
+    # a chest rig with pouches, straps and a long baton
+    cyl(0.034, 0.24, (-0.535, -0.03, 0.79), (0.16, 0.17, 0.19, 1.0), "hand.R")
+    cyl(0.045, 0.05, (-0.535, -0.03, 0.665), (0.22, 0.23, 0.25, 1.0), "hand.R")
+    cyl(0.038, 0.012, (-0.535, -0.03, 0.638), (1.0, 1.0, 0.95), "hand.R", glow=True)
+    box((0.26, 0.06, 0.12), (0, -0.19, 1.36), (0.14, 0.15, 0.17, 1.0), "chest", bevel=0.35)
+    for x in (-0.07, 0.07):
+        box((0.07, 0.05, 0.09), (x, -0.225, 1.36), (0.2, 0.21, 0.23, 1.0), "chest", bevel=0.4)
     mirror(lambda s, side: tube([(0.13 * s, -0.17, 1.56), (0.07 * s, -0.2, 1.44)], 0.014, LEATHER_DK, "chest"))
     box((0.05, 0.12, 0.12), (0.2, -0.06, 0.92), LEATHER_DK, "hips", bevel=0.4)
     cyl(0.018, 0.5, (-0.22, -0.02, 0.82), (0.15, 0.15, 0.17, 1.0), "hips", rot=(8, 0, 0))
@@ -190,6 +195,10 @@ rig = kit.skeleton("ParentRig")
 kit.bind(rig, "Body")
 
 # ---------------------------------------------------------------- animation
+# Dec 2026 pass: fuller clips. Walks have a contact / down / passing / up
+# beat for each foot, hips and chest twist against each other, arms swing
+# with the forearms trailing, and the head stays steady. Gestures ease in,
+# hold, and settle back instead of snapping.
 ALLK = [b.replace(".L", "_L").replace(".R", "_R") for b in kit.HUMAN_BONES] + ["hips_loc"]
 REST = {"upper_arm_L": (0, 0, 6), "upper_arm_R": (0, 0, -6), "forearm_L": (-12, 0, 0), "forearm_R": (-12, 0, 0)}
 
@@ -209,39 +218,153 @@ def act(name, frames, keys, loop=True):
     kit.action(rig, name, frames, [(f0, d0)] + list(keys[1:]), loop=loop)
 
 
-act("idle", 80, [(0, m(REST, {"head": (4, 0, 0)})), (40, m(REST, {"chest": (-2, 0, 0), "head": (6, 3, 0)}))])
-q = 9
-act("walk", 36, [
-    (0, m(REST, {"thigh_L": (-24, 0, 0), "shin_L": (6, 0, 0), "thigh_R": (18, 0, 0), "shin_R": (24, 0, 0),
-                 "upper_arm_L": (16, 0, 6), "upper_arm_R": (-16, 0, -6), "head": (4, 0, 0)})),
-    (q, m(REST, {"thigh_R": (-4, 0, 0), "shin_R": (42, 0, 0), "hips_loc": (0, 0.025, 0), "head": (4, 0, 0)})),
-    (2 * q, m(REST, {"thigh_R": (-24, 0, 0), "shin_R": (6, 0, 0), "thigh_L": (18, 0, 0), "shin_L": (24, 0, 0),
-                     "upper_arm_L": (-16, 0, 6), "upper_arm_R": (16, 0, -6), "head": (4, 0, 0)})),
-    (3 * q, m(REST, {"thigh_L": (-4, 0, 0), "shin_L": (42, 0, 0), "hips_loc": (0, 0.025, 0), "head": (4, 0, 0)})),
+def gait(name, frames, stride=24, swing=16, bob=0.025, twist=6, arms=None, lean=3, extra=None):
+    """An 8-beat walk. arms: a fixed arm pose (lamp, torch) instead of swinging."""
+    q = frames / 8.0
+    S = stride
+    beats = [
+        # (thigh_L, shin_L, thigh_R, shin_R, hips_y, side) ; side: +1 left leg forward
+        (-S, 4, S * 0.75, 18, 0.0, 1),              # contact L
+        (-S * 0.6, 20, S * 0.55, 26, -bob, 1),      # down (weight onto L)
+        (-S * 0.15, 8, -S * 0.35, 52, bob * 0.3, 0),   # passing (R swings through)
+        (S * 0.45, 6, -S * 0.85, 22, bob, -1),      # up
+    ]
+    keys = []
+    for half in (0, 1):
+        for i, (tl, sl, tr, sr, hy, sd) in enumerate(beats):
+            if half:
+                tl, sl, tr, sr = tr, sr, tl, sl
+                sd = -sd
+            ph = (half * 4 + i)
+            sw = math.cos(ph / 8.0 * 2 * math.pi)        # +1 when the left leg is forward
+            d = {"thigh_L": (tl, 0, 0), "shin_L": (sl, 0, 0), "thigh_R": (tr, 0, 0), "shin_R": (sr, 0, 0),
+                 "hips_loc": (0, hy, 0), "hips": (0, twist * sw, 1.5 * sw), "spine": (lean, -twist * 0.4 * sw, -1.0 * sw),
+                 "chest": (1, -twist * 0.7 * sw, 0), "head": (2, twist * 0.5 * sw, 0)}
+            if arms is None:
+                d["upper_arm_L"] = (swing * sw, 0, 6)
+                d["upper_arm_R"] = (-swing * sw, 0, -6)
+                lag = math.cos((ph - 1) / 8.0 * 2 * math.pi)
+                d["forearm_L"] = (-14 - 10 * max(0, -lag), 0, 0)
+                d["forearm_R"] = (-14 - 10 * max(0, lag), 0, 0)
+            else:
+                d.update(arms)
+            if extra:
+                d.update(extra(ph))
+            keys.append((round(ph * q), d))
+    act(name, frames, keys)
+
+
+# breathing with a slow weight shift
+act("idle", 120, [
+    (0, m(REST, {"hips": (0, 0, 1.5), "spine": (0, 0, -1), "head": (4, 0, 0)})),
+    (40, m(REST, {"hips": (0, 2, 1.0), "spine": (-1, 0, -0.5), "chest": (-2.5, 0, 0), "head": (5, 4, 0),
+                  "upper_arm_L": (1, 0, 7), "upper_arm_R": (1, 0, -7)})),
+    (80, m(REST, {"hips": (0, -1, -1.5), "spine": (0, 0, 1), "chest": (-1, 0, 0), "head": (3, -3, 1)})),
 ])
-# kneel down to the kid's height, one hand reaching out
+gait("walk", 36)
+
 KNEEL = {"hips_loc": (0, -0.42, 0), "thigh_L": (-80, 0, 0), "shin_L": (80, 0, 0), "thigh_R": (-10, 0, 0), "shin_R": (110, 0, 0),
          "foot_R": (-30, 0, 0), "spine": (12, 0, 0), "chest": (8, 0, 0), "head": (14, 0, 0),
          "upper_arm_L": (-50, 0, -10), "forearm_L": (-30, 0, 0)}
-act("kneel", 40, [(0, m(REST, {})), (20, m(REST, KNEEL)), (40, m(REST, KNEEL))], loop=False)
-act("kneel_idle", 80, [(0, m(REST, KNEEL)), (40, m(REST, KNEEL, {"chest": (10, 0, 0), "head": (18, 4, 0)}))])
-act("talk", 60, [
-    (0, m(REST, {"upper_arm_R": (-30, 0, 10), "forearm_R": (-50, 0, 0), "head": (6, 0, 0)})),
-    (20, m(REST, {"upper_arm_R": (-36, 0, 16), "forearm_R": (-62, 0, 0), "head": (2, -4, 0)})),
-    (40, m(REST, {"upper_arm_R": (-28, 0, 8), "forearm_R": (-44, 0, 0), "head": (8, 3, 0)})),
+# step back with the right foot, drop to one knee, settle
+act("kneel", 40, [
+    (0, m(REST, {})),
+    (8, m(REST, {"thigh_R": (14, 0, 0), "shin_R": (20, 0, 0), "spine": (6, 0, 0), "hips_loc": (0, -0.04, 0)})),
+    (20, m(REST, KNEEL, {"hips_loc": (0, -0.45, 0), "chest": (12, 0, 0), "head": (18, 0, 0)})),
+    (28, m(REST, KNEEL)),
+    (40, m(REST, KNEEL)),
+], loop=False)
+act("kneel_idle", 120, [
+    (0, m(REST, KNEEL)),
+    (60, m(REST, KNEEL, {"chest": (10, 0, 0), "head": (18, 4, 2), "upper_arm_L": (-52, 0, -10)})),
+])
+# talking with both hands, head working with the words
+act("talk", 72, [
+    (0, m(REST, {"upper_arm_R": (-30, 0, 10), "forearm_R": (-50, 0, 0), "head": (6, 0, 0), "chest": (0, 3, 0)})),
+    (14, m(REST, {"upper_arm_R": (-38, 0, 18), "forearm_R": (-66, 0, 0), "hand_R": (-10, 0, 0), "head": (2, -5, 0), "chest": (-1, -2, 0)})),
+    (30, m(REST, {"upper_arm_R": (-24, 0, 8), "forearm_R": (-40, 0, 0), "upper_arm_L": (-20, 0, -8), "forearm_L": (-38, 0, 0),
+                  "head": (8, 3, 2)})),
+    (48, m(REST, {"upper_arm_R": (-34, 0, 14), "forearm_R": (-58, 0, 0), "head": (3, -2, -1), "chest": (-2, 2, 0)})),
 ])
 # dad: lamp held high in the right hand
 RAISE = {"upper_arm_R": (-150, 0, -14), "forearm_R": (-18, 0, 0), "head": (-2, 0, 0), "chest": (-3, 0, 0)}
-act("raise", 60, [(0, m(REST, RAISE)), (30, m(REST, RAISE, {"upper_arm_R": (-146, 0, -12), "chest": (-4, 0, 0)}))])
-act("raise_walk", 36, [
-    (0, m(REST, RAISE, {"thigh_L": (-24, 0, 0), "shin_L": (6, 0, 0), "thigh_R": (18, 0, 0), "shin_R": (24, 0, 0), "upper_arm_L": (16, 0, 6)})),
-    (q, m(REST, RAISE, {"thigh_R": (-4, 0, 0), "shin_R": (42, 0, 0), "hips_loc": (0, 0.025, 0)})),
-    (2 * q, m(REST, RAISE, {"thigh_R": (-24, 0, 0), "shin_R": (6, 0, 0), "thigh_L": (18, 0, 0), "shin_L": (24, 0, 0), "upper_arm_L": (-16, 0, 6)})),
-    (3 * q, m(REST, RAISE, {"thigh_L": (-4, 0, 0), "shin_L": (42, 0, 0), "hips_loc": (0, 0.025, 0)})),
-])
-# mom: kneeling, both hands lift a necklace over the kid's head
+act("raise", 90, [(0, m(REST, RAISE)), (45, m(REST, RAISE, {"upper_arm_R": (-146, 0, -12), "chest": (-4, 2, 0), "head": (-3, 4, 0)}))])
+gait("raise_walk", 36, arms=m(RAISE, {"upper_arm_L": (8, 0, 6), "forearm_L": (-18, 0, 0)}))
+# mom: kneeling, she lifts the locket off her own neck and over his head,
+# then her hands rest on his shoulders
 GIVE = {"upper_arm_L": (-82, 0, -14), "forearm_L": (-40, 0, 0), "upper_arm_R": (-82, 0, 14), "forearm_R": (-40, 0, 0), "head": (20, 0, 0)}
-act("kneel_give", 60, [(0, m(REST, KNEEL)), (24, m(REST, KNEEL, GIVE)), (60, m(REST, KNEEL, GIVE))], loop=False)
-# hunter: slow search, chest (and lamp) sweeping side to side
-act("search", 120, [(0, m(REST, {"chest": (2, 22, 0), "head": (6, 10, 0)})), (60, m(REST, {"chest": (2, -22, 0), "head": (6, -10, 0)}))])
+NECK = {"upper_arm_L": (-62, 0, -26), "forearm_L": (-128, 0, 0), "upper_arm_R": (-62, 0, 26), "forearm_R": (-128, 0, 0), "head": (6, 0, 0)}
+REST_ON = {"upper_arm_L": (-64, 0, -12), "forearm_L": (-22, 0, 0), "upper_arm_R": (-64, 0, 12), "forearm_R": (-22, 0, 0), "head": (16, 0, 3)}
+act("kneel_give", 70, [
+    (0, m(REST, KNEEL)),
+    (12, m(REST, KNEEL, NECK)),
+    (20, m(REST, KNEEL, NECK, {"head": (2, 0, 0)})),
+    (36, m(REST, KNEEL, GIVE)),
+    (52, m(REST, KNEEL, REST_ON)),
+    (70, m(REST, KNEEL, REST_ON)),
+], loop=False)
+# mom: hugging him, rocking a little
+HUG = {"upper_arm_L": (-72, 0, -34), "forearm_L": (-62, 0, 0), "upper_arm_R": (-72, 0, 34), "forearm_R": (-62, 0, 0),
+       "chest": (18, 0, 0), "spine": (14, 0, 0), "head": (16, 0, 14)}
+act("kneel_hug", 120, [
+    (0, m(REST, KNEEL, HUG)),
+    (60, m(REST, KNEEL, HUG, {"chest": (19, 4, 2), "head": (18, 3, 16)})),
+])
+# dad: kneeling, one hand on the kid's shoulder
+SHOULDER = {"upper_arm_R": (-66, 0, -4), "forearm_R": (-18, 0, 0), "hand_R": (22, 0, 0), "head": (14, 0, -6)}
+act("kneel_shoulder", 120, [
+    (0, m(REST, KNEEL, SHOULDER)),
+    (60, m(REST, KNEEL, SHOULDER, {"chest": (9, 2, 0), "head": (16, 3, -5)})),
+])
+# a last look back over the shoulder while walking away
+act("look_back", 120, [
+    (0, m(REST, {"chest": (0, 26, 0), "spine": (0, 10, 0), "head": (6, 46, 0), "upper_arm_L": (6, 0, 8)})),
+    (60, m(REST, {"chest": (0, 28, 0), "spine": (0, 10, 0), "head": (8, 48, 2), "upper_arm_L": (6, 0, 8)})),
+])
+
+# ---- hunters: a trained team with torches, and an unsettling stillness
+TORCH = {"upper_arm_R": (-78, 0, -4), "forearm_R": (-8, 0, 0), "hand_R": (0, 0, 0),
+         "upper_arm_L": (-18, 0, 10), "forearm_L": (-40, 0, 0)}
+# stop and scan: sweep, hold dead still, sweep, a slow head tilt
+act("search", 200, [
+    (0, m(REST, TORCH, {"chest": (2, 24, 0), "head": (6, 12, 0)})),
+    (34, m(REST, TORCH, {"chest": (2, 25, 0), "head": (6, 13, 0)})),
+    (70, m(REST, TORCH, {"chest": (3, -2, 0), "head": (6, 0, 0)})),
+    (86, m(REST, TORCH, {"chest": (3, -3, 0), "head": (7, -2, 14)})),
+    (120, m(REST, TORCH, {"chest": (2, -24, 0), "head": (6, -12, 6)})),
+    (156, m(REST, TORCH, {"chest": (2, -25, 0), "head": (6, -13, 0)})),
+])
+gait("search_walk", 44, stride=20, bob=0.018, twist=3, lean=6, arms=TORCH,
+     extra=lambda ph: {"chest": (2, 12 * math.sin(ph / 8.0 * 2 * math.pi * 0.5), 0), "head": (6, 8 * math.sin(ph / 8.0 * math.pi), 0)})
+# frozen in place, only the head turning and tilting, too slowly
+act("still", 240, [
+    (0, m(REST, TORCH, {"head": (8, 0, 0)})),
+    (90, m(REST, TORCH, {"head": (8, 6, 18)})),
+    (150, m(REST, TORCH, {"head": (8, 6, 19)})),
+    (210, m(REST, TORCH, {"head": (8, 0, 2)})),
+])
+# hand signal: left arm up and forward, two flicks, back to the torch pose
+SIG = {"upper_arm_L": (-92, 0, -8), "forearm_L": (-4, 0, 0), "head": (4, -10, 0), "chest": (0, -8, 0)}
+act("signal", 60, [
+    (0, m(REST, TORCH)),
+    (10, m(REST, TORCH, SIG)),
+    (18, m(REST, TORCH, SIG, {"hand_L": (-25, 0, 0)})),
+    (24, m(REST, TORCH, SIG)),
+    (30, m(REST, TORCH, SIG, {"hand_L": (-25, 0, 0)})),
+    (42, m(REST, TORCH, SIG)),
+    (60, m(REST, TORCH)),
+], loop=False)
+# kneel and check the ground, torch pointed down
+LOOK = {"upper_arm_R": (-44, 0, -6), "forearm_R": (-18, 0, 0), "upper_arm_L": (-36, 0, 6), "forearm_L": (-60, 0, 0),
+        "chest": (26, 0, 0), "spine": (16, 0, 0), "head": (24, 0, 0)}
+act("kneel_look", 50, [
+    (0, m(REST, TORCH)),
+    (10, m(REST, TORCH, {"thigh_R": (14, 0, 0), "shin_R": (20, 0, 0), "spine": (8, 0, 0)})),
+    (26, m(REST, KNEEL, LOOK)),
+    (50, m(REST, KNEEL, LOOK, {"head": (26, 8, 0)})),
+], loop=False)
+act("kneel_scan", 160, [
+    (0, m(REST, KNEEL, LOOK, {"head": (26, 8, 0), "chest": (26, 6, 0)})),
+    (80, m(REST, KNEEL, LOOK, {"head": (26, -10, 0), "chest": (26, -8, 0), "upper_arm_R": (-46, 0, 4)})),
+])
 kit.export(OUT)
