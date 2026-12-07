@@ -180,6 +180,23 @@ func _build() -> void:
 	_skip_label.add_theme_color_override("font_color", K.BRASS)
 	_skip_label.visible = false
 	add_child(_skip_label)
+	if touch_mode:
+		# phones: a big skip button on the left, away from the pause button,
+		# and a dialogue box sized for a small screen
+		_skip_label.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		_skip_label.grow_horizontal = Control.GROW_DIRECTION_END
+		_skip_label.offset_left = 22
+		_skip_label.offset_top = 12
+		_skip_label.add_theme_font_override("font", K.display())
+		_skip_label.add_theme_font_size_override("font_size", 30)
+		_skip_label.add_theme_color_override("font_outline_color", K.INK)
+		_skip_label.add_theme_constant_override("outline_size", 8)
+		_panel.offset_left = 70
+		_panel.offset_right = -70
+		_panel.offset_top = -168
+		_panel.offset_bottom = -10
+		_text.add_theme_font_size_override("font_size", 32)
+		_more.add_theme_font_size_override("font_size", 20)
 
 	# Fade sits on top of everything
 	_fade = _rect(Color.BLACK)
@@ -200,7 +217,7 @@ func _process(dt: float) -> void:
 	_t += dt
 	var vp := get_viewport().get_visible_rect().size
 	_bars = move_toward(_bars, _bars_to, dt * 2.0)
-	var h := vp.y * 0.11 * _bars
+	var h := vp.y * (0.05 if touch_mode else 0.11) * _bars
 	_bar_top.position = Vector2.ZERO
 	_bar_top.size = Vector2(vp.x, h)
 	_bar_bot.position = Vector2(0, vp.y - h)
@@ -211,7 +228,7 @@ func _process(dt: float) -> void:
 	if _skip_armed > 0.0:
 		_skip_armed -= dt
 		if _skip_armed <= 0.0 and skippable:
-			_skip_label.text = ("TAP  skip" if touch_mode else "TAB  skip")
+			_skip_label.text = ("SKIP  >>" if touch_mode else "TAB  skip")
 	_prompt_a = move_toward(_prompt_a, 1.0 if _prompt.visible else 0.0, dt * 8.0)
 	_deco.queue_redraw()
 
@@ -291,7 +308,7 @@ func set_skippable(on: bool) -> void:
 	skippable = on
 	_skip_label.visible = on
 	_skip_armed = 0.0
-	_skip_label.text = ("TAP  skip" if touch_mode else "TAB  skip")
+	_skip_label.text = ("SKIP  >>" if touch_mode else "TAB  skip")
 	if not on:
 		skip_all = false
 
@@ -304,7 +321,7 @@ func request_skip() -> void:
 		skip_all = true
 	skipping = true
 	_skip_armed = 2.5
-	_skip_label.text = "AGAIN  skip all"
+	_skip_label.text = ("TAP AGAIN: SKIP ALL" if touch_mode else "AGAIN  skip all")
 	_panel.visible = false
 
 

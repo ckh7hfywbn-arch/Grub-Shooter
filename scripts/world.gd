@@ -160,27 +160,29 @@ func set_mood(m: String) -> void:
 		fill.light_energy = 0.38
 		fill.rotation_degrees = Vector3(-30, 215, 0)
 	else:
-		env.background_color = Color(0.015, 0.02, 0.05)
-		env.ambient_light_color = Color(0.24, 0.26, 0.42)
-		env.ambient_light_energy = 0.75
+		# A bright moonlit night: a strong white-blue moon and a neutral ambient
+		# so characters keep their real colors; the woods stay deep blue.
+		env.background_color = Color(0.025, 0.035, 0.08)
+		env.ambient_light_color = Color(0.42, 0.44, 0.58)
+		env.ambient_light_energy = 0.95
 		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-		env.tonemap_exposure = 1.1
-		env.tonemap_white = 1.0
-		env.glow_intensity = 0.75
-		env.glow_bloom = 0.08
-		env.glow_hdr_threshold = 0.9
-		env.fog_light_color = Color(0.06, 0.09, 0.22)
-		env.fog_density = 0.016
+		env.tonemap_exposure = 1.25
+		env.tonemap_white = 1.2
+		env.glow_intensity = 0.7
+		env.glow_bloom = 0.06
+		env.glow_hdr_threshold = 0.95
+		env.fog_light_color = Color(0.08, 0.11, 0.24)
+		env.fog_density = 0.009
 		env.fog_height = 0.6
-		env.fog_height_density = 0.12
-		env.adjustment_saturation = 1.2
-		env.adjustment_contrast = 1.0
-		sun.light_color = Color(0.55, 0.65, 1.0)
-		sun.light_energy = 0.55
-		sun.rotation_degrees = Vector3(-60, 35, 0)
-		sun.shadow_opacity = 0.55
-		fill.light_color = Color(1.0, 0.62, 0.38)
-		fill.light_energy = 0.28
+		env.fog_height_density = 0.08
+		env.adjustment_saturation = 1.15
+		env.adjustment_contrast = 1.05
+		sun.light_color = Color(0.78, 0.85, 1.0)
+		sun.light_energy = 1.05
+		sun.rotation_degrees = Vector3(-48, 35, 0)
+		sun.shadow_opacity = 0.5
+		fill.light_color = Color(1.0, 0.7, 0.48)
+		fill.light_energy = 0.42
 		fill.rotation_degrees = Vector3(-25, 215, 0)
 	if _dome:
 		_dome.material_override = _dome_day if day else _dome_night

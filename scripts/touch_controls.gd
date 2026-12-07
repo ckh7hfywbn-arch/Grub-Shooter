@@ -176,6 +176,16 @@ func _input(e: InputEvent) -> void:
 
 
 func _process(dt: float) -> void:
+	# cutscenes, dialogue and menus freeze the player: hide the thumb controls
+	var show := player == null or not player.frozen
+	if visible != show:
+		visible = show
+		if not show:
+			move_vector = Vector2.ZERO
+			fire_held = false
+			_joy_index = -1
+			_look_index = -1
+			_fire_index = -1
 	position = Vector2.ZERO
 	size = get_viewport_rect().size
 	_t += dt

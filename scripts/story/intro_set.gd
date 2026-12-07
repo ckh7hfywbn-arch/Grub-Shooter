@@ -242,7 +242,7 @@ func build() -> void:
 		sp.light_color = Color(0.85, 0.92, 1.0)
 		sp.light_energy = 0.0
 		sp.spot_range = 14.0
-		sp.spot_angle = 16.0
+		sp.spot_angle = 22.0
 		sp.spot_attenuation = 0.6
 		sp.shadow_enabled = i == 0
 		sp.light_cull_mask = 0xFFFFF & ~HUNTER_LAYER   # a torch never lights the hunters themselves
@@ -286,7 +286,7 @@ func build() -> void:
 		core.albedo_color = Color(1.0, 1.0, 0.97)
 		Mat.mesh(fl, Mat.sphere(0.045, 10, 6), core).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for k in 2:
-			var halo := Mat.mesh(fl, Mat.sphere(0.07 + k * 0.07, 12, 8), Mat.additive(Color(0.55, 0.62, 0.8, 0.16 - k * 0.08)))
+			var halo := Mat.mesh(fl, Mat.sphere(0.1 + k * 0.12, 12, 8), Mat.additive(Color(0.6, 0.68, 0.85, 0.2 - k * 0.1)))
 			halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		flares.append(fl)
 		cone.position = Vector3(0, 0, -3.75)
@@ -340,7 +340,7 @@ func _process(dt: float) -> void:
 		dir = (dir + Vector3(sin(_t * 2.3 + i), sin(_t * 1.7 + i * 2.0), cos(_t * 2.9 + i)) * 0.008).normalized()
 		var up := Vector3.UP if absf(dir.y) < 0.95 else Vector3.FORWARD
 		holders[i].global_transform = Transform3D(Basis.looking_at(dir, up), ph + dir * 0.3)
-		beams[i].light_energy = _beam_v * 5.0 * (1.0 + 0.04 * sin(_t * 13.0 + i * 3.0) * sin(_t * 7.0 + i))
+		beams[i].light_energy = _beam_v * 7.0 * (1.0 + 0.04 * sin(_t * 13.0 + i * 3.0) * sin(_t * 7.0 + i))
 
 
 ## Beam strength for every hunter (0 = off).
@@ -353,7 +353,7 @@ func set_beams(v: float) -> void:
 	for c in beam_cones:
 		c.visible = false
 	for i in beams.size():
-		beams[i].light_energy = 5.0 * v
+		beams[i].light_energy = 7.0 * v
 		(beam_cones[i].material_override as StandardMaterial3D).albedo_color.a = 0.05 * v
 		flares[i].visible = v > 0.02
 		flares[i].scale = Vector3.ONE * clampf(v, 0.05, 1.0)

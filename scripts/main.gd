@@ -28,7 +28,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var testing := false
 	for a in args:
-		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a.begins_with("--beamlook=") or a.begins_with("--tptest="):
+		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest="):
 			testing = true
 	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
 	pc_mode = (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) and not ("--touch" in args)
@@ -98,7 +98,7 @@ func _ready() -> void:
 
 	var story_on := not testing or "--story" in args
 	for a in args:
-		if a.begins_with("--storytest=") or a.begins_with("--introtest="):
+		if a.begins_with("--storytest=") or a.begins_with("--introtest=") or a.begins_with("--shotlab="):
 			story_on = true
 	if "--nostory" in args:
 		story_on = false
@@ -118,7 +118,8 @@ func _ready() -> void:
 			skip_title_once = false
 			if pc_mode and not testing:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-			story.run("--hub" in args)
+			if not " ".join(OS.get_cmdline_user_args()).contains("--shotlab="):
+				story.run("--hub" in args)
 		else:
 			_show_title()
 	else:
@@ -158,6 +159,8 @@ func _ready() -> void:
 			_run_tptest(a.trim_prefix("--tptest="))
 		elif a.begins_with("--storytest="):
 			_run_storytest(a.trim_prefix("--storytest="))
+		elif a.begins_with("--shotlab="):
+			story.shot_lab(a.trim_prefix("--shotlab="))
 		elif a.begins_with("--beamlook="):
 			_run_beamlook(a.trim_prefix("--beamlook="))
 		elif a.begins_with("--introtest="):
@@ -173,6 +176,7 @@ func _show_title() -> void:
 	title.has_save = story.done
 	add_child(title)
 	title.begin()
+	_fullscreen_tip(title)
 	var new_game: bool = await title.started
 	pause_menu.blocked = false
 	if new_game:
@@ -183,6 +187,31 @@ func _show_title() -> void:
 	if pc_mode:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	story.run()
+
+
+## Phones in a browser lose a big part of the screen to the browser's bars.
+## Opened from the Home Screen, the game runs full screen, so say how.
+func _fullscreen_tip(parent: Node) -> void:
+	if pc_mode or not OS.has_feature("web"):
+		return
+	var standalone = JavaScriptBridge.eval("(window.navigator.standalone === true) || window.matchMedia('(display-mode: fullscreen)').matches || window.matchMedia('(display-mode: standalone)').matches", true)
+	if standalone:
+		return
+	var kit := preload("res://scripts/ui/ui_kit.gd")
+	var tip := Label.new()
+	tip.text = "PLAY FULL SCREEN:  tap Share (or the menu)  >  Add to Home Screen,  then open Grub Shooter from your home screen"
+	tip.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	tip.offset_top = -48
+	tip.offset_bottom = -12
+	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tip.add_theme_font_override("font", kit.display())
+	tip.add_theme_font_size_override("font_size", 22)
+	tip.add_theme_color_override("font_color", kit.BRASS)
+	tip.add_theme_color_override("font_outline_color", kit.INK)
+	tip.add_theme_constant_override("outline_size", 8)
+	tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(tip)
 
 
 ## Results card at the end of a mission. Waits until the player closes it.
