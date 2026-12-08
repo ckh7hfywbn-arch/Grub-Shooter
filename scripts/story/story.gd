@@ -203,6 +203,9 @@ func _run_intro() -> void:
 				if lk0:
 					lk0.visible = true
 			steps = steps.slice(k)
+		if a.begins_with("--introto="):
+			var n := clampi(int(a.trim_prefix("--introto=")), 1, 4)
+			steps = steps.slice(0, n - (4 - steps.size()))
 	for st in steps:
 		if ui.skip_all:
 			break
@@ -410,8 +413,8 @@ func _intro_reset() -> void:
 	for i in intro.hunters.size():
 		var h := intro.hunters[i]
 		h.visible = true
-		h.position = Vector3(-15.0 - i * 2.2, 0, -8.5 + i * 1.6 * (1 if i % 2 else -1) * 0.5 - i * 0.6)
-		h.rotation.y = atan2(2.6, 0.7)
+		h.position = Vector3(-25.0 - i * 2.0, 0, -13.0 + i * 1.3 - (i % 2) * 1.4)
+		h.rotation.y = atan2(-1.0, 2.4)
 		if h is ParentModel:
 			(h as ParentModel).pose = "search"
 	intro.rock.visible = false
@@ -457,10 +460,10 @@ func _s1_lantern() -> void:
 	_music("hunt", "none")
 	_hunter_patrol()
 	create_tween().tween_method(intro.set_beams, 0.0, 1.0, 1.6)
-	_cam(o + Vector3(-0.9, 1.15, 3.0), o + Vector3(-14.5, 1.3, -6.0), 0.0, Tween.TRANS_SINE, 34.0)
-	await _cam_wait(o + Vector3(-1.0, 1.15, 2.8), o + Vector3(-13.5, 1.25, -5.2), 3.8, 34.0)
+	_cam(o + Vector3(-0.9, 1.15, 3.0), o + Vector3(-26.0, 1.4, -11.0), 0.0, Tween.TRANS_SINE, 26.0)
+	await _cam_wait(o + Vector3(-1.0, 1.15, 2.8), o + Vector3(-26.5, 1.35, -9.5), 3.8, 26.0)
 	# Dad sees Guppy first, then the lights
-	_face(intro.dad, o + Vector3(-20, 0, -7), 0.5)
+	_face(intro.dad, o + Vector3(-26, 0, -10), 0.5)
 	await _wait(0.6)
 	_med(intro.dad, -55, 1.6)
 	await ui.say("DAD", "They're here. Sooner than we thought.")
@@ -550,8 +553,8 @@ func _hunter_patrol() -> void:
 		var h := hs[i]
 		if h is ParentModel:
 			(h as ParentModel).pose = "search"
-		var to := h.position + Vector3(2.6, 0, 0.7) + Vector3(0.2 * i, 0, 0.1 * i)
-		h.rotation.y = atan2(2.6, 0.7)
+		var to := h.position + Vector3(-1.0, 0, 2.4) + Vector3(-0.15 * i, 0, 0.1 * i)
+		h.rotation.y = atan2(-1.0, 2.4)
 		tw.tween_property(h, "position", to, 4.2 + i * 0.25).set_delay(i * 0.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	await get_tree().create_timer(5.4).timeout
 	if intro == null or not is_instance_valid(intro) or ui.skipping:
@@ -567,7 +570,7 @@ func _hunter_patrol() -> void:
 	for h in hs:
 		if h is ParentModel:
 			(h as ParentModel).pose = "search"
-		_face(h, INTRO_OFF + Vector3(-2.0, 0, 3.0), 1.6)
+		_face(h, INTRO_OFF + Vector3(-40.0, 0, 2.0) + Vector3(0, 0, randf_range(-6.0, 6.0)), 1.6)
 
 
 func _tw_or(tw: Tween) -> void:
@@ -602,64 +605,97 @@ func _s2_lights() -> void:
 	intro.set_beams(1.0)
 	_music("hunt", "none")
 	ui.set_fade(0.0)
-	# they stand back up
+	# they stand back up, low and quiet
 	for who in [mom, dad]:
 		if who:
 			who.pose = "idle"
 	_kid_anim("clutch")
 	_cam(o + Vector3(1.9, 1.2, 4.4), o + Vector3(0.2, 1.1, 1.5))
 	await _wait(1.3)
-	# Dad lights a hand lamp and holds it high, on purpose
+	_face(intro.dad, intro.mom.global_position, 0.5)
+	await _wait(0.3)
+	_orbit(intro.dad, intro.mom, 1.0, 2.6, 0.2, 16.0, 5.0, 40.0)
+	await ui.say("DAD", "Let's give them something to chase.")
+	# they slip off the OTHER way: south-west, away from the lights and the kid
+	var side := Vector3(-7.5, 0, 7.0)
+	for who: Node3D in [intro.mom, intro.dad]:
+		_face(who, o + side, 0.6)
+	await _wait(0.5)
+	var walk := create_tween().set_parallel(true)
+	walk.tween_property(intro.mom, "position", Vector3(-3.4, 0, 3.6), 3.4).set_trans(Tween.TRANS_SINE)
+	walk.tween_property(intro.dad, "position", Vector3(-3.0, 0, 2.9), 3.4).set_trans(Tween.TRANS_SINE)
+	_kid_anim("nervous")
+	# from behind the kid: the hunters' lights still far off to the right, sweeping elsewhere
+	_cam(o + Vector3(1.6, 1.15, 4.6), o + Vector3(-4.0, 1.1, 2.4), 0.0, Tween.TRANS_SINE, 44.0)
+	await _wait(3.2)
+	# Mom stops, and looks back once
+	if mom:
+		mom.pose = "look_back"
+	_cam(K + Vector3(0.4, 1.4, 0.55), intro.mom.global_position + Vector3(0, 1.3, 0), 0.0, Tween.TRANS_SINE, 28.0)
+	await _wait(2.1)
+	if mom:
+		mom.pose = "idle"
+	_face(intro.mom, o + side, 0.6)
+	await _wait(0.4)
+	walk = create_tween().set_parallel(true)
+	walk.tween_property(intro.mom, "position", side + Vector3(0.4, 0, 0.5), 4.2).set_trans(Tween.TRANS_SINE)
+	walk.tween_property(intro.dad, "position", side + Vector3(0.6, 0, -0.4), 4.0).set_trans(Tween.TRANS_SINE)
+	_cam(o + Vector3(0.6, 1.1, 4.2), o + Vector3(-6.5, 1.2, 6.2), 0.0, Tween.TRANS_SINE, 38.0)
+	await _tw(walk)
+	# only now, well away from the kid, Dad lights the lamp and holds it high
 	if intro.dad_lamp:
 		intro.dad_lamp.visible = true
 		create_tween().tween_property(intro.dad_lamp_light, "light_energy", 3.5, 0.6)
 	if dad:
 		dad.pose = "raise"
+	_face(intro.dad, o + Vector3(-27, 0, -6), 0.5)
+	_face(intro.mom, o + Vector3(-27, 0, -6), 0.5)
 	_sfx("lamp_on", intro.dad.global_position)
-	await _wait(0.7)
-	_face(intro.dad, intro.mom.global_position, 0.5)
-	await _wait(0.3)
-	_orbit(intro.dad, intro.mom, 1.0, 2.6, 0.2, 16.0, 5.0, 40.0)
-	await ui.say("DAD", "Let's give them something to chase.")
-	# they walk toward the white beams, side by side
-	var dest := Vector3(-17.0, 0, -4.5)
-	for who: Node3D in [intro.mom, intro.dad]:
-		_face(who, o + dest, 0.6)
-	await _wait(0.5)
-	var mid := Vector3(-4.6, 0, 0.0)
-	var walk := create_tween().set_parallel(true)
-	walk.tween_property(intro.mom, "position", mid + Vector3(0, 0, 0.5), 3.6)
-	walk.tween_property(intro.dad, "position", mid + Vector3(0.3, 0, -0.5), 3.6)
-	_kid_anim("nervous")
-	_cam(o + Vector3(1.0, 1.05, 3.6), o + Vector3(-3.0, 1.3, 0.6))
-	await _wait(3.4)
-	# Mom stops, and looks back once
-	if mom:
-		mom.pose = "look_back"
-	# from where the kid stands: she stops, and turns back to look at him
-	_cam(K + Vector3(0.4, 1.4, 0.55), intro.mom.global_position + Vector3(0, 1.3, 0), 0.0, Tween.TRANS_SINE, 28.0)
-	await _wait(2.1)
-	if mom:
-		mom.pose = "idle"
-	_face(intro.mom, o + dest, 0.6)
-	await _wait(0.5)
-	walk = create_tween().set_parallel(true)
-	walk.tween_property(intro.mom, "position", dest + Vector3(0, 0, 0.6), 7.5)
-	walk.tween_property(intro.dad, "position", dest + Vector3(0, 0, -0.4), 7.3)
-	_cam(o + Vector3(0.9, 1.05, 3.5), o + Vector3(-7.0, 1.3, -0.6))
-	await _wait(1.8)
-	# the lead hunter sees the lamp, signals, and the beams swing to follow it
+	# over Dad's shoulder, lamp held high, toward the far-off lights
+	var far := o + Vector3(-27.0, 1.4, -6.0)
+	var back := intro.dad.global_position - far
+	back.y = 0.0
+	back = back.normalized()
+	var sideways := Vector3(back.z, 0, -back.x)
+	_cam(intro.dad.global_position + back * 2.4 + sideways * 0.9 + Vector3(0, 1.9, 0), far, 0.0, Tween.TRANS_SINE, 40.0)
+	await _wait(1.6)
+	# the lights stop sweeping... and every one of them swings onto the lamp
 	var hs := intro.hunters
+	var lamp_at := intro.dad.global_position
 	for h in hs:
-		_face(h, o + dest, 1.0)
+		if h is ParentModel:
+			(h as ParentModel).pose = "still"
+		_face(h, lamp_at, 0.7)
 	if hs[0] is ParentModel:
 		(hs[0] as ParentModel).gesture("signal")
-	_cam(o + Vector3(-1.0, 1.1, 2.6), o + Vector3(-12.0, 1.3, -6.0), 0.0, Tween.TRANS_SINE, 36.0)
-	await _wait(1.4)
+	_cam(o + Vector3(-3.0, 1.3, 7.0), o + Vector3(-26.0, 1.5, -6.0), 0.0, Tween.TRANS_SINE, 26.0)
+	await _wait(2.2)
+	# Mom and Dad run, further from the kid with every step; the hunters run after the lamp
+	var run_to := Vector3(-30.0, 0, 26.0)
+	for who: Node3D in [intro.mom, intro.dad]:
+		_face(who, o + run_to, 0.35)
+	if dad:
+		dad.pose = "idle"
+	walk = create_tween().set_parallel(true)
+	walk.tween_property(intro.mom, "position", run_to + Vector3(0.6, 0, 0.4), 11.0)
+	walk.tween_property(intro.dad, "position", run_to + Vector3(-0.5, 0, -0.3), 10.6)
 	var follow := create_tween().set_parallel(true)
 	for i in hs.size():
-		follow.tween_property(hs[i], "position", Vector3(-32.0 - i * 2.0, 0, -8.0 + i), 11.0).set_delay(i * 0.3)
-	await _cam_wait(o + Vector3(-1.1, 1.1, 2.4), o + Vector3(-16.0, 1.3, -5.0), 3.0, 36.0)
+		var h := hs[i]
+		if h is ParentModel:
+			(h as ParentModel).pose = "idle"
+		var chase := run_to + Vector3(-3.0 - i * 1.5, 0, -6.0 + i)
+		# (off screen they close in; on screen they come through in a line)
+		h.position = Vector3(-27.0 - i * 0.9, 0, -5.5 - i * 2.3)
+		_face(h, o + chase, 0.0)
+		follow.tween_property(h, "position", chase, 12.0).set_delay(0.4 + i * 0.25)
+	# out in the trees, the line of white lights runs past after the lamp
+	_cam(o + Vector3(-23.0, 1.0, 5.0), o + Vector3(-28.0, 1.3, -3.0), 0.0, Tween.TRANS_SINE, 44.0)
+	await _cam_wait(o + Vector3(-23.2, 1.0, 5.4), o + Vector3(-29.5, 1.3, 2.5), 4.6, 44.0)
+	# wide, from the kid's hiding spot: the lamp bobbing away to the left, the white
+	# lights crossing far behind it, nowhere near him
+	_cam(o + Vector3(1.4, 1.0, 3.9), o + Vector3(-12.0, 1.2, 8.0), 0.0, Tween.TRANS_SINE, 50.0)
+	await _cam_wait(o + Vector3(1.2, 1.0, 3.6), o + Vector3(-16.0, 1.2, 9.0), 4.4, 46.0)
 	intro.mom.visible = false
 	intro.dad.visible = false
 	walk.kill()
