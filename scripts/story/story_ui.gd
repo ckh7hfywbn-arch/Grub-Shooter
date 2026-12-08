@@ -11,6 +11,8 @@ static var speaking := ""   # who has a line on screen right now (characters ges
 var skipping := false
 var skippable := false
 var touch_mode := false
+var _bark: RichTextLabel
+var _bark_id := 0
 var _skip_label: Label
 var _deco: Control
 var _obj_flash := 0.0
@@ -118,6 +120,27 @@ func _build() -> void:
 	_more.add_theme_color_override("font_color", K.BRASS)
 	box.add_child(_more)
 	_more.visible = false      # drawn as a chevron instead
+
+	# Barks: subtitles that don't stop the game (Ryder coaching you, etc.)
+	_bark = RichTextLabel.new()
+	_bark.bbcode_enabled = true
+	_bark.fit_content = true
+	_bark.scroll_active = false
+	_bark.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_bark.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_bark.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_bark.offset_left = -460
+	_bark.offset_right = 460
+	_bark.offset_bottom = -150
+	_bark.offset_top = -220
+	_bark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bark.add_theme_font_override("normal_font", K.body())
+	_bark.add_theme_font_size_override("normal_font_size", 30 if touch_mode else 24)
+	_bark.add_theme_color_override("default_color", K.WHITE)
+	_bark.add_theme_color_override("font_outline_color", K.INK)
+	_bark.add_theme_constant_override("outline_size", 10)
+	_bark.modulate.a = 0.0
+	add_child(_bark)
 
 	# Press E prompt
 	_prompt = Label.new()
@@ -439,6 +462,28 @@ func _draw_deco() -> void:
 			K.text(_deco, K.display(), kr.get_center() + Vector2(0, 7), _prompt_key, 20, K.INK, HORIZONTAL_ALIGNMENT_CENTER, 0, a)
 			x += kw + 12.0
 		K.text(_deco, K.display(), Vector2(x, r.position.y + 31), _prompt_label.to_upper(), fs, K.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1, a)
+
+
+## A line of speech shown as a subtitle while you keep playing.
+func bark(speaker: String, text: String, secs: float = 0.0) -> void:
+	if skipping:
+		return
+	_bark_id += 1
+	var id := _bark_id
+	var col: Color = SPEAKER_COLORS.get(speaker, K.WHITE)
+	_bark.text = "[center][color=#%s]%s[/color]   %s[/center]" % [col.to_html(false), speaker, text]
+	var tw := create_tween()
+	tw.tween_property(_bark, "modulate:a", 1.0, 0.18)
+	if secs <= 0.0:
+		secs = 1.6 + text.length() * 0.055
+	await get_tree().create_timer(secs).timeout
+	if id == _bark_id:
+		create_tween().tween_property(_bark, "modulate:a", 0.0, 0.35)
+
+
+func clear_bark() -> void:
+	_bark_id += 1
+	_bark.modulate.a = 0.0
 
 
 func dialogue_open() -> bool:

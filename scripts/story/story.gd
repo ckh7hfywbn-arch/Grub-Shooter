@@ -75,6 +75,7 @@ func setup(m: Node) -> void:
 	lab.position = LAB_OFF
 	main.add_child(lab)
 	lab.build()
+	lab.ryder.visible = done
 	missions = Missions.new()
 	add_child(missions)
 	missions.setup(self)
@@ -116,6 +117,9 @@ func load_save() -> void:
 		outfit = str(d.get("outfit", "default"))
 		look = PlayerLook.normalize(d.get("look", outfit))
 		outfit = look.color
+		var sn: Variant = d.get("seen", {})
+		if sn is Dictionary:
+			seen = sn
 		var st: Variant = d.get("stash", {})
 		if st is Dictionary:
 			stash = st
@@ -125,7 +129,7 @@ func save() -> void:
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify({"done": done, "arsenal": arsenal_unlocked, "grubs": grubs,
-				"missions": missions.list if missions else [], "outfit": outfit, "look": look, "stash": stash}))
+				"missions": missions.list if missions else [], "outfit": outfit, "look": look, "stash": stash, "seen": seen}))
 
 
 # ------------------------------------------------------------------ flow
@@ -157,6 +161,24 @@ func hub_movie() -> void:
 	await _lab_tour()
 	_to_home(home.ryder_pos + Vector3(-0.1, 0, -1.6), 0.0)
 	await _home_debrief()
+	await get_tree().create_timer(1.0).timeout
+	get_tree().quit()
+
+
+## Dev: the outdoor debrief on its own, for a movie.
+func debrief_movie() -> void:
+	await get_tree().create_timer(1.5).timeout
+	main.world.set_mood("day")
+	main.player.armed = true
+	main.player.set_drawn(true)
+	_range_ryder = RyderArt.build(main)
+	_range_ryder.global_position = _gp(RANGE_RYDER)
+	_face(_range_ryder, _gp(RANGE_PLAYER))
+	Attention.add(_range_ryder, 0.7)
+	_to_woods()
+	main.player.global_position = _gp(RANGE_PLAYER) + Vector3(0, 0.1, 0)
+	grubs.guppy.bond = 51.0
+	await _range_debrief()
 	await get_tree().create_timer(1.0).timeout
 	get_tree().quit()
 
@@ -1189,65 +1211,380 @@ func _s4_years() -> void:
 func _wake_and_tutorial() -> void:
 	main.world.set_mood("day")
 	var p: Player = main.player
-	var start_ms := Time.get_ticks_msec()
 	main.shots_fired = 0
 	main.shots_hit = 0
 	main.knockouts = 0
 	_cutscene = false
+	door_open = true
+	# Guppy's on your shoulder from the first frame; the blaster comes later
+	p.armed = true
+	p.holster_locked = true
+	p.set_drawn(false)
+	main.hud.visible = true
 	# sitting up by the bed, facing into the room toward the doorway
 	_to_home(home.bed_pos + Vector3(1.9, 0, 0.2), -0.27)
 	p.pitch = -0.06
 	p.head.rotation.x = p.pitch
 	p.cam.make_current()
-	await ui.fade_to(0.0, 0.8)
-	await ui.say("RYDER", "Hey! Glow-caps are up, and so should you. Get dressed and come find me.")
 	p.frozen = false
-	ui.set_objective("Look around. WASD to move, mouse to look.")
-	door_open = false
-	var start := p.global_position
-	while p.global_position.distance_to(start) < 3.5:
-		await get_tree().process_frame
-	ui.set_objective("Change your fit at the wardrobe")
-	await _hub_loop("wardrobe")
-	ui.set_objective("Go talk to Ryder")
+	ui.fade_to(0.0, 0.8)
+	await _wait(0.5)
+	p.guppy_react("happy")
+	main.sfx.guppy("happy", true, 0.0)
+	await _wait(0.9)
+	ui.bark("RYDER", "Glow-caps are up, sleepyhead! Come find me when you're decent.", 4.0)
+	ui.set_objective("Find Ryder")
+	main.hud.set_hint(_ctl("move"))
+	_hint_until_moved(p)
+	_guppy_nudges()
+	# Everything in the cabin is optional. Only Ryder moves the story on.
 	await _hub_loop("ryder")
-
-	# Ryder talks, takes the blaster off the wall, then shows you the lab
+	main.hud.set_hint("")
+	ui.set_objective("")
 	p.frozen = true
 	await _blaster_handoff()
-	await _lab_tour()
-	p.frozen = false
-	door_open = true
-	ui.set_objective("Use the lab computer")
-	missions.generate(true)
-	computer.tutorial_lock = true
-	while true:
-		await _hub_loop("computer")
-		if missions.is_active():
-			break
-	computer.tutorial_lock = false
-	ui.set_objective("Go upstairs, then head outside")
-
-	# Out to the mission. It ends with the results card (and Guppy's unlock).
-	var res: Dictionary = await mission_wrapped
-	ui.set_objective("Grab the loot and bring it home")
-	while true:
-		await _hub_loop("chest")
-		if carried.is_empty() and not stash.is_empty():
-			break
-	main.player.frozen = true
-	await _home_debrief()
+	await _range()
+	# The first real fight
+	await mission_wrapped
+	await _back_to_ryder()
+	done = true
 	arsenal_unlocked = true
 	save()
-	main.player.frozen = false
-	ui.set_objective("Open the Grub Arsenal on the lab computer")
-	await _hub_loop("computer")
-	done = true
-	save()
-	main.hud.banner("TUTORIAL COMPLETE", "Home is yours. The woods are waiting.", "victory", 3.4)
+	main.hud.banner("HOME IS YOURS", "Jobs post to the lab computer", "victory", 3.4)
 	ui.set_objective("")
-	main.hud.set_hint("Take missions from the lab computer. Stash loot, change your fit, explore.")
 	await _hub_loop("")
+
+
+## Platform-correct control text. Never shows keys to touch players.
+func _ctl(what: String) -> String:
+	var pc: bool = main.pc_mode
+	match what:
+		"move":
+			return "WASD to move  ·  Mouse to look" if pc else "Left thumb to move  ·  Drag on the right to look"
+		"fire":
+			return "Left click to launch Guppy" if pc else "Tap FIRE to launch Guppy"
+		"holster":
+			return "Press H to put the blaster away" if pc else "Tap HOLSTER to put the blaster away"
+		"draw":
+			return "Press H to draw it again" if pc else "Tap DRAW to bring it back out"
+		"sprint":
+			return "Hold Shift to sprint  ·  Space to jump" if pc else "Push the stick all the way to run  ·  Tap JUMP to hop"
+		"skip":
+			return "Seen this before? TAB skips practice" if pc else "Seen this before? Tap SKIP for the short version"
+	return ""
+
+
+func _hint_until_moved(p: Player) -> void:
+	var start := p.global_position
+	var t := 0.0
+	while p.global_position.distance_to(start) < 2.5 and t < 25.0:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	await _wait(2.0)
+	if main.hud.has_method("set_hint") and not ui.skipping:
+		main.hud.set_hint("")
+
+
+## Until you find Ryder, Guppy keeps himself busy on your shoulder.
+func _guppy_nudges() -> void:
+	var p: Player = main.player
+	var kinds := ["happy", "cheer", "happy"]
+	var i := 0
+	while not done and p.holster_locked:
+		await _wait(randf_range(9.0, 14.0))
+		if p.holster_locked and not _busy and not ui.dialogue_open():
+			p.guppy_react(kinds[i % kinds.size()])
+			main.sfx.guppy("happy" if i % 2 == 0 else "lockin", false, -6.0)
+			i += 1
+
+
+# ------------------------------------------------------------------ curiosity
+
+var seen := {}   # things you've looked at (first look grows the bond a little)
+
+
+## A first look at something gives Guppy a little bond; Guppy reacts.
+func _discover(id: String, speaker: String, line: String) -> void:
+	if line != "":
+		await ui.say(speaker, line)
+	if seen.has(id):
+		return
+	seen[id] = true
+	var g: Dictionary = grubs.guppy
+	var cap := 100.0 if GrubData.burst_unlocked(g) else GrubData.BURST_BOND - 1.0
+	var b := float(g.bond)
+	if b < cap:
+		g.bond = minf(b + 1.0, cap)
+		main.player.apply_grub(g)
+		main.hud.banner("+1 GRUB BOND", "Guppy liked that", "zone", 1.6)
+	main.player.guppy_react("happy")
+	main.sfx.guppy("happy", false, -3.0)
+	save()
+
+
+# ------------------------------------------------------------------ the range
+
+var _range_ryder: Node3D
+var _range_targets: Array[TrainTarget] = []
+const RANGE_PLAYER := Vector2(1.2, -6.0)
+const RANGE_RYDER := Vector2(-1.8, -8.2)
+
+
+func _gp(v: Vector2) -> Vector3:
+	return main.world.ground_point(v.x, v.y)
+
+
+func _seen_flag(key: String) -> bool:
+	var cf := ConfigFile.new()
+	if cf.load("user://seen.cfg") != OK:
+		return false
+	return bool(cf.get_value("seen", key, false))
+
+
+func _set_seen_flag(key: String) -> void:
+	var cf := ConfigFile.new()
+	cf.load("user://seen.cfg")
+	cf.set_value("seen", key, true)
+	cf.save("user://seen.cfg")
+
+
+func _range_target(at: Vector2) -> TrainTarget:
+	var pos := _gp(at)
+	var t := TrainTarget.make(main, "disc", pos)
+	var to := _gp(RANGE_PLAYER) - pos
+	t.rotation.y = atan2(to.x, to.z) + PI
+	_range_targets.append(t)
+	return t
+
+
+func _clear_range_targets() -> void:
+	for t in _range_targets:
+		if is_instance_valid(t):
+			t.queue_free()
+	_range_targets.clear()
+
+
+## Out back: Ryder shows each thing once, then you do it. One at a time.
+func _range() -> void:
+	var p: Player = main.player
+	# out the back door, Ryder already there with Clip
+	_range_ryder = RyderArt.build(main)
+	_range_ryder.global_position = _gp(RANGE_RYDER)
+	_face(_range_ryder, _gp(Vector2(1.0, -16.0)))
+	Attention.add(_range_ryder, 0.7)
+	inside = false
+	place = "woods"
+	p.global_position = _gp(RANGE_PLAYER) + Vector3(0, 0.1, 0)
+	p.velocity = Vector3.ZERO
+	p.yaw = 0.28
+	p.rotation.y = p.yaw
+	p.pitch = -0.02
+	p.head.rotation.x = p.pitch
+	p.cam.make_current()
+	var a := _range_target(Vector2(0.5, -15.5))
+	var b := _range_target(Vector2(2.4, -16.5))
+	var c := _range_target(Vector2(4.6, -17.0))
+	await ui.fade_to(0.0, 0.5)
+	p.frozen = false
+	var replay := _seen_flag("range")
+	if replay:
+		ui.set_skippable(true)
+		main.hud.set_hint(_ctl("skip"))
+	for t in [a, b, c]:
+		t.pop_up()
+		await _wait(0.12)
+	# Ryder goes first
+	_aim_attention(_range_ryder, a.global_position + Vector3(0, 1.4, 0))
+	ui.bark("RYDER", "Watch Clip first.", 2.0)
+	await _wait(1.3)
+	await _ryder_demo_shot(a)
+	ui.bark("RYDER", "Aim, fire, and your Grub does the work. He always comes back.", 3.6)
+	await _wait(1.2)
+	a.pop_up()
+	_aim_attention(_range_ryder, null)
+	if not ui.skipping:
+		# your turn
+		var hits := [0]
+		var on_hit := func(_t: TrainTarget): hits[0] += 1
+		for t in [a, b, c]:
+			t.hit_once.connect(on_hit)
+		main.hud.set_hint(_ctl("fire"))
+		ui.set_objective("Knock down the targets  (0/3)")
+		var told_return := false
+		while hits[0] < 3 and not ui.skipping:
+			await get_tree().process_frame
+			ui.set_objective("Knock down the targets  (%d/3)" % hits[0])
+			if not told_return and main.shots_fired > 0 and not p.guppy_ready:
+				told_return = true
+				main.hud.set_hint("")
+				_return_tip(p)
+		ui.set_objective("")
+		if not ui.skipping:
+			main.hud.set_hint("")
+			_gesture(_range_ryder, "nod")
+			ui.bark("RYDER", "Nice. Don't fire faster than he can get back to you.", 3.4)
+			await _wait(3.4)
+	if not ui.skipping:
+		# holster: Guppy to the shoulder
+		ui.bark("RYDER", "Now put it away a second.", 2.4)
+		main.hud.set_hint(_ctl("holster"))
+		while p.drawn and not ui.skipping:
+			await get_tree().process_frame
+		if not ui.skipping:
+			main.hud.set_hint("")
+			p.guppy_react("happy")
+			main.sfx.guppy("happy", true, -2.0)
+			ui.bark("RYDER", "See? He rides your shoulder whenever you're not shooting.", 3.4)
+			await _wait(3.0)
+			main.hud.set_hint(_ctl("draw"))
+			while not p.drawn and not ui.skipping:
+				await get_tree().process_frame
+			main.hud.set_hint("")
+	if not ui.skipping:
+		# moving targets: look around, stay on your feet
+		ui.bark("RYDER", "Real fights don't stand still. Find them.", 3.0)
+		main.hud.set_hint(_ctl("sprint"))
+		var spots := [Vector2(-10.0, -9.0), Vector2(11.0, -10.0), Vector2(1.0, -24.0)]
+		var left := [spots.size()]
+		var hit_one := func(_t: TrainTarget): left[0] -= 1
+		for i in spots.size():
+			var t := _range_target(spots[i])
+			t.hit_once.connect(hit_one)
+			get_tree().create_timer(0.5 + i * 0.25).timeout.connect(t.pop_up)
+		while left[0] > 0 and not ui.skipping:
+			ui.set_objective("Hit the pop-up targets  (%d/3)" % (spots.size() - left[0]))
+			await get_tree().process_frame
+		ui.set_objective("")
+		main.hud.set_hint("")
+	ui.set_skippable(false)
+	ui.skipping = false
+	_set_seen_flag("range")
+	# ...and then the woods go quiet
+	for t in _range_targets:
+		if is_instance_valid(t) and t.up:
+			t.drop()
+	await _wait(0.8)
+	main.sfx.play("alert", -10.0, 0.0)
+	_face(_range_ryder, _gp(Vector2(-4, -46)), 0.6)
+	_aim_attention(_range_ryder, _gp(Vector2(-4, -46)) + Vector3(0, 1.6, 0))
+	ui.bark("RYDER", "...Hear that?", 2.0)
+	await _wait(2.2)
+	_gesture(_range_ryder, "point")
+	ui.bark("RYDER", "Grub Grabber. They cage Grubs and sell them off like scrap.", 3.8)
+	await _wait(3.8)
+	ui.bark("RYDER", "He's alone, and he's close. Go run him off. I'll be right here.", 3.8)
+	_clear_range_targets()
+	missions.generate(true)
+	missions.start(0)
+	_aim_attention(_range_ryder, null)
+
+
+func _return_tip(p: Player) -> void:
+	while not p.guppy_ready:
+		await get_tree().process_frame
+	main.hud.set_hint("Guppy's back in the blaster. Again!")
+	await _wait(2.4)
+	main.hud.set_hint(_ctl("fire") if main.shots_fired < 3 else "")
+
+
+var _range_look: Variant = null
+
+
+## Ryder's eyes out back: on what he names, otherwise on you.
+func _aim_attention(_model: Node3D, at: Variant) -> void:
+	_range_look = at
+
+
+## Ryder launches Clip at a target: out, hit, and home again.
+func _ryder_demo_shot(t: TrainTarget) -> void:
+	var r := _range_ryder
+	_face(r, t.global_position, 0.3)
+	await _wait(0.35)
+	_gesture(r, "point")
+	var held := _hold_blaster(r, "point", 0.55)
+	await _wait(0.55)
+	var from: Vector3 = (held.global_position if held else r.global_position + Vector3(0, 1.4, 0)) + _facing(r) * 0.35
+	var to := t.global_position + Vector3(0, 1.45, 0)
+	var clip := Node3D.new()
+	main.add_child(clip)
+	clip.global_position = from
+	var col := Color(0.45, 1.0, 0.6)
+	Mat.mesh(clip, Mat.sphere(0.13, 10, 6), Mat.glow(col * 0.6, col, 3.0))
+	var l := OmniLight3D.new()
+	l.light_color = col
+	l.light_energy = 1.5
+	l.omni_range = 3.0
+	clip.add_child(l)
+	FX.muzzle(main, from, (to - from).normalized(), col)
+	main.sfx.play("launch", -3.0)
+	var fly := create_tween()
+	fly.tween_property(clip, "global_position", to, from.distance_to(to) / 22.0)
+	await _tw(fly)
+	t.take_damage(10.0)
+	FX.burst(main, to, col, Color.WHITE, 14, 0.4, false)
+	main.sfx.play("shatter", -4.0)
+	await _wait(0.25)
+	var back := create_tween()
+	back.tween_property(clip, "global_position", from + Vector3(0, 0.3, 0), 0.6).set_trans(Tween.TRANS_SINE)
+	back.parallel().tween_property(clip, "scale", Vector3.ONE * 0.4, 0.6)
+	await _tw(back)
+	clip.queue_free()
+	main.sfx.play("lockin", -6.0)
+	await _wait(0.4)
+	_drop_blaster(held)
+
+
+## After the first fight: head back, Ryder meets you out back.
+func _back_to_ryder() -> void:
+	var p: Player = main.player
+	if not carried.is_empty() or not _loot_nodes.is_empty():
+		main.hud.set_hint("Grab the loot, then head back to Ryder")
+	ui.set_objective("Head back to Ryder")
+	while p.global_position.distance_to(_range_ryder.global_position) > 7.0 or place != "woods":
+		await get_tree().process_frame
+	ui.set_objective("")
+	main.hud.set_hint("")
+	p.frozen = true
+	await _range_debrief()
+	p.frozen = false
+	if not carried.is_empty():
+		main.hud.set_hint("Stash your haul in the chest inside")
+
+
+func _range_debrief() -> void:
+	var r := _range_ryder
+	_cutscene = true
+	ui.letterbox(true)
+	await ui.fade_to(1.0, 0.35)
+	var p: Player = main.player
+	var spot := r.global_position + _facing(r) * 1.5
+	spot.y = main.world.height_at(spot.x, spot.z)
+	var me := _cast_begin(r, spot, Vector3.ZERO)
+	var b := _hold_blaster(me, "aim_idle", 0.0)
+	p.visible = false
+	_me_armed = true
+	_me_anim("ready", 0.0)
+	cut_cam.make_current()
+	_orbit(r, me, 1.0, 2.7, 0.15, 24.0, 12.0, 42.0)
+	ui.fade_to(0.0, 0.5)
+	_gesture(r, "laugh")
+	await ui.say("RYDER", "You're in one piece, and so's Guppy. Good.")
+	if GrubData.burst_unlocked(grubs.guppy):
+		_cu_clear(r)
+		await ui.say("RYDER", "I saw that flash from here. He's never trusted anyone like he trusts you.")
+	_gesture(r, "point")
+	_orbit(r, me, -1.0, 2.6, 0.12, 20.0, 9.0, 42.0)
+	await ui.say("RYDER", "Jobs come in on the computer in the lab. Hatch by the stove. Look around down there, it's yours too.")
+	await ui.fade_to(1.0, 0.35)
+	_drop_blaster(b)
+	_cast_end()
+	p.visible = true
+	r.queue_free()
+	_range_ryder = null
+	ui.letterbox(false)
+	_cutscene = false
+	p.cam.make_current()
+	await ui.fade_to(0.0, 0.45)
 
 
 # ------------------------------------------------------------------ missions
@@ -1257,6 +1594,8 @@ func _on_mission_finished(r: Dictionary) -> void:
 	var g: Dictionary = grubs.guppy
 	var b0 := float(g.bond)
 	var b1 := minf(b0 + float(r.bond), 100.0)
+	if not done and b0 < GrubData.BURST_BOND:
+		b1 = maxf(b1, GrubData.BURST_BOND)
 	g.bond = b1
 	g.bp = int(g.bp) + int(r.bp)
 	g.missions = int(g.missions) + 1
@@ -1543,13 +1882,10 @@ func _blaster_handoff() -> void:
 	cut_cam.make_current()
 	_orbit(r, me, 1.0, 2.8, 0.15, 26.0, 13.0, 42.0)
 	ui.fade_to(0.0, 0.5)
-	await ui.say("RYDER", "Morning. Nice fit. Now listen, because this part matters.")
-	await ui.say("RYDER", "Grub Grabbers work these woods. They cage Grubs and sell them off like scrap.")
-	_cu_clear(r)
-	await ui.say("RYDER", "Guppy's been at your side since you were eight. About time he rode with a real Shooter.")
+	await ui.say("RYDER", "There you are. Guppy's been at your side since you were eight.")
 	_gesture(r, "think")
-	_med(r, 30)
-	await ui.say("RYDER", "Hang on. I've been saving something.")
+	_cu_clear(r)
+	await ui.say("RYDER", "About time he rode with a real Shooter. Hang on.")
 	# over to the rack on the wall; you watch him go
 	var rack_spot := H + Vector3(5.0, 0, -4.1)
 	_gaze_set(me, r)
@@ -1602,19 +1938,20 @@ func _blaster_handoff() -> void:
 		await _wait(0.6)
 	main.hud.banner("BLASTER ACQUIRED", "Guppy rides with you", "power", 3.2)
 	_orbit(r, me, -1.0, 2.6, 0.12, 24.0, 12.0, 42.0)
-	await ui.say("RYDER", "That's your blaster. Hold it right and your Grub does the rest.")
-	await ui.say("RYDER", "Guppy rides your shoulder when the blaster's put away. Press H to holster or draw it. Click launches him.")
+	await ui.say("RYDER", "That's yours now. Words won't teach you this part.")
 	_gesture(r, "point")
-	await ui.say("RYDER", "Now come downstairs. There's something else you need to see.")
+	await ui.say("RYDER", "Out back. Let's see what you two can do.")
 	await ui.fade_to(1.0, 0.4)
 	_cast_end()
 	p.visible = true
 	home.rack_blaster.visible = false
 	r.position = home.ryder_pos
 	p.armed = true
+	p.holster_locked = false
 	p.set_drawn(true)
 	main.hud.visible = true
-	p.guppy_react("happy")
+	ui.letterbox(false)
+	_cutscene = false
 
 
 ## Downstairs: Ryder walks you through the lab, then the computer.
@@ -1787,10 +2124,18 @@ func _act(id: String) -> void:
 			await _wait(0.5)
 			await ui.fade_to(0.0, 0.8)
 		"station":
-			await ui.say_lines([
-				["YOU", "Guppy's tank. He's already asleep on the warm rock."],
-				["RYDER", "More Grubs will bunk there as you collect them. Give it time."],
-			])
+			await _discover("station", "YOU", "Guppy's tank. The warm rock still has his shape pressed into it.")
+		"marks":
+			await _discover("marks", "YOU", "Ryder's marks on the doorframe. Eight, ten, fourteen... and one tiny smudge at the bottom for Guppy.")
+		"rack":
+			await _discover("rack", "YOU", "Ryder's old blaster. Ten years and he's never let me touch it.")
+		"ryder_lab":
+			var lab_chats := [
+				"The computer's where the jobs are. Everything else down here, poke at it.",
+				"Every Grub you bring home gets a spot in the pen.",
+				"That bench is waiting on parts. Bring me some and we'll see.",
+			]
+			await ui.say("RYDER", lab_chats[randi() % lab_chats.size()])
 		"ryder":
 			if inside and carried.size() > 0:
 				await ui.say("RYDER", "Dump the loot in the chest, kid. Over by the Grub station.")
@@ -1802,6 +2147,8 @@ func _act(id: String) -> void:
 				]
 				await ui.say("RYDER", chats[randi() % chats.size()])
 		"chest":
+			if not seen.has("chest"):
+				await _discover("chest", "YOU", "Our stash. Anything worth keeping goes in here.")
 			if carried.size() == 0:
 				var n := 0
 				for k in stash:
@@ -1816,22 +2163,26 @@ func _act(id: String) -> void:
 				main.hud.banner("LOOT STASHED", "", "zone", 2.0)
 				await _wait(1.0)
 		"hatch":
-			if door_open:
-				await ui.fade_to(1.0, 0.4)
-				_to_lab(lab.arrive_pos, -PI * 0.5)
-				await ui.fade_to(0.0, 0.5)
-			else:
-				await ui.say("YOU", "Ryder said to wait up here for now.")
+			await ui.fade_to(1.0, 0.4)
+			_to_lab(lab.arrive_pos, -PI * 0.5)
+			# once you're working for him, Ryder follows you down
+			lab.ryder.visible = done
+			home.ryder.visible = not done
+			await ui.fade_to(0.0, 0.5)
+			if done and not seen.has("lab_hello"):
+				seen["lab_hello"] = true
+				ui.bark("RYDER", "Welcome to the lab. Jobs on the computer. Everything else, go look.", 4.0)
 		"up":
 			await ui.fade_to(1.0, 0.4)
 			_to_home(home.hatch_pos + Vector3(1.6, 0, 0.4), PI * 0.5)
+			lab.ryder.visible = false
+			home.ryder.visible = true
 			await ui.fade_to(0.0, 0.5)
 		"pen":
-			await ui.say_lines([
-				["YOU", "Guppy's friends are in here. Right now it's just the starters Ryder rescued."],
-				["RYDER", "Every Grub you catch gets a spot in here. Keep them happy."],
-			])
+			await _discover("pen", "YOU", "The play pen. Room for a lot more Grubs than just Guppy.")
 		"capsules":
+			if not seen.has("capsules"):
+				await _discover("capsules", "YOU", "Capsules. Wild Grubs ride home in these.")
 			if capsules >= 9:
 				await ui.say("YOU", "Bag's full. Nine capsules is plenty.")
 			else:
@@ -1839,14 +2190,16 @@ func _act(id: String) -> void:
 				main.hud.banner("+3 CAPSULES", "Bag: %d" % capsules, "zone", 1.8)
 				await _wait(0.8)
 		"bench":
-			await ui.say_lines([
-				["RYDER", "Upgrade bench. Soon you'll tune your Grubs here: damage, speed, glow."],
-				["RYDER", "Right now it's still waiting on parts."],
-			])
+			await _discover("bench", "YOU", "Upgrade bench. Damage, speed, glow... once Ryder finds the parts.")
 		"train":
-			await ui.say("RYDER", "The ring's for drills. Real training comes from the jobs on the computer.")
+			await _discover("train", "YOU", "The training ring. Targets pop out of the floor when the jobs call for it.")
 		"computer":
-			computer.open("arsenal" if (arsenal_unlocked and not done and missions.is_active() == false and ui._obj_text.text.contains("Arsenal")) else "training")
+			if not done:
+				await ui.say("YOU", "Ryder's job board. Nothing posted for me yet.")
+				p.frozen = false
+				_busy = false
+				return
+			computer.open("training")
 			var pick: Array = []
 			var cb := func(i: int): pick.append(i)
 			computer.mission_chosen.connect(cb, CONNECT_ONE_SHOT)
@@ -1858,6 +2211,8 @@ func _act(id: String) -> void:
 			if not pick.is_empty():
 				missions.start(pick[0])
 				door_open = true
+			if not seen.has("computer"):
+				await _discover("computer", "", "")
 		"cage":
 			missions.free_grub()
 		"door":
@@ -1865,7 +2220,7 @@ func _act(id: String) -> void:
 				if door_open:
 					await _go_outside()
 				else:
-					await ui.say("YOU", "Not yet. Ryder wants a word first.")
+					await ui.say("YOU", "Not yet.")
 		"cabin_door":
 			await _go_inside()
 	p.frozen = false
@@ -1968,13 +2323,18 @@ func _interactables() -> Array:
 		list.append({"id": "bench", "pos": l + lab.bench_pos, "r": 1.9, "label": "E   Upgrade bench"})
 		list.append({"id": "train", "pos": l + lab.train_pos, "r": 2.2, "label": "E   Training ring"})
 		list.append({"id": "computer", "pos": l + lab.computer_pos, "r": 2.0, "label": "E   Use computer"})
+		if lab.ryder.visible:
+			list.append({"id": "ryder_lab", "pos": lab.ryder.global_position, "r": 1.9, "label": "E   Talk to Ryder"})
 	elif inside:
 		var h := HOME_OFF
-		list.append({"id": "wardrobe", "pos": h + home.wardrobe_pos, "r": 1.9, "label": "E   Change outfit"})
+		list.append({"id": "wardrobe", "pos": h + home.wardrobe_pos, "r": 1.9, "label": "E   Change your look"})
 		list.append({"id": "bed", "pos": h + home.bed_pos, "r": 2.2, "label": "E   Rest"})
 		list.append({"id": "chest", "pos": h + home.chest_pos, "r": 1.9,
 				"label": "E   Stash loot" if carried.size() > 0 else "E   Open stash"})
-		list.append({"id": "station", "pos": h + home.station_pos, "r": 1.9, "label": "E   Visit Guppy"})
+		list.append({"id": "station", "pos": h + home.station_pos, "r": 1.9, "label": "E   Guppy's tank"})
+		list.append({"id": "marks", "pos": h + home.marks_pos, "r": 1.5, "label": "E   Look at the marks"})
+		if home.rack_blaster.visible:
+			list.append({"id": "rack", "pos": h + home.rack_pos * Vector3(1, 0, 1), "r": 1.7, "label": "E   Look at the blaster"})
 		list.append({"id": "ryder", "pos": h + home.ryder_pos, "r": 1.9, "label": "E   Talk to Ryder"})
 		list.append({"id": "hatch", "pos": h + home.hatch_pos, "r": 1.6, "label": "E   Go downstairs"})
 		list.append({"id": "door", "pos": h + home.door_pos, "r": 1.7, "label": "E   Go outside"})
@@ -2048,6 +2408,8 @@ func _gaze_cast(cast: Dictionary) -> void:
 
 func _process(dt: float) -> void:
 	_t += dt
+	if _range_ryder and is_instance_valid(_range_ryder) and not _cutscene:
+		Attention.aim(_range_ryder, _range_look if _range_look is Vector3 else main.player.cam.global_position)
 	if _cutscene:
 		_gaze_update()
 		# a camera operator's hands: a slow, tiny drift so no shot is ever frozen

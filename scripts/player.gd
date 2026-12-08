@@ -22,6 +22,7 @@ var pitch := 0.0
 var pc_mode := false
 var frozen := false   # cutscenes, menus and dialogue
 var armed := true     # false until Ryder hands over the blaster
+var holster_locked := false   # Guppy on your shoulder, no blaster to draw yet
 var burst_unlocked := true   # unlocked at 50% Grub Bond
 var grub: Dictionary = GrubData.fresh()["guppy"]   # the loaded Grub's saved data
 var trim_color := GrubModel.GUPPY_PURPLE
@@ -328,7 +329,7 @@ func _physics_process(dt: float) -> void:
 	if (touch and touch.fire_held) or Input.is_key_pressed(KEY_F) or _mouse_fire:
 		try_fire()
 	if touch:
-		if touch.consume_holster() and armed and carried == null:
+		if touch.consume_holster() and armed and carried == null and not holster_locked:
 			set_drawn(not drawn)
 		if touch.consume_drop() and carried:
 			_drop_carried(false)
@@ -354,7 +355,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if not pc_mode:
 		return
 	if e is InputEventKey and e.pressed and not e.echo and not frozen and alive:
-		if e.keycode == KEY_H and armed and carried == null:
+		if e.keycode == KEY_H and armed and carried == null and not holster_locked:
 			set_drawn(not drawn)
 		elif e.keycode == KEY_E:
 			_use_or_drop()

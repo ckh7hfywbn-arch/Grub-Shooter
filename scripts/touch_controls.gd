@@ -129,7 +129,7 @@ func _input(e: InputEvent) -> void:
 			if p.distance_to(UiLayout.view_pos(size)) < (SMALL_R + 8) * ks and player:
 				_view = true
 				_press_view = 1.0
-			elif p.distance_to(UiLayout.holster_pos(size)) < (SMALL_R + 8) * ks and player and player.armed:
+			elif p.distance_to(UiLayout.holster_pos(size)) < (SMALL_R + 8) * ks and player and player.armed and not player.holster_locked:
 				_holster = true
 				_press_holster = 1.0
 			elif _carrying() and p.distance_to(UiLayout.drop_pos(size)) < (SMALL_R + 8) * ks:
@@ -223,7 +223,7 @@ func _draw() -> void:
 			draw_circle(pc, POWER_R + 22, Color(K.VIOLET, 0.25 * clampf(_power_flash, 0.0, 1.0)))
 		_draw_power(power_pos())
 	_draw_fire(fire_pos())
-	if player and player.armed:
+	if player and player.armed and not player.holster_locked:
 		_draw_small(UiLayout.holster_pos(size), "DRAW" if not player.drawn else "HOLSTER", _press_holster, K.VIOLET)
 	if player:
 		_draw_small(UiLayout.view_pos(size), "1ST" if player.third_person else "3RD", _press_view, K.TEAL)

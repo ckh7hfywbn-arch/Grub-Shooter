@@ -13,6 +13,15 @@ const TIPS := [
 	"Bring loot home and stash it in the chest by the Grub station.",
 	"Raiders strafe. Lead your shots a little.",
 ]
+const TOUCH_TIPS := [
+	"Land hits with Guppy to fill the Obsidian meter, then tap POWER for a Burst.",
+	"Guppy comes back to the blaster on his own after every launch.",
+	"Tap HOLSTER to put the blaster away. Guppy rides on your shoulder.",
+	"Walk up to things and tap the prompt to use them.",
+	"Ryder's lab is under the cabin. Look for the hatch in the floor.",
+	"Bring loot home and stash it in the chest by the Grub station.",
+	"Raiders strafe. Lead your shots a little.",
+]
 
 var progress := 0.0
 var label := "Building the woods"
@@ -86,7 +95,8 @@ func _draw_it() -> void:
 	K.guppy(_c, Vector2(gx, y - 26 + absf(sin(_t * 9.0)) * -6.0), 0.7, _t)
 	K.text(_c, K.display(), Vector2(vp.x * 0.5, y + 66), label.to_upper() + "...", 26, K.WHITE, HORIZONTAL_ALIGNMENT_CENTER, -1)
 	# tip plate
-	var tip: String = TIPS[_tip]
+	var touch := not (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) or "--touch" in OS.get_cmdline_user_args()
+	var tip: String = (TOUCH_TIPS if touch else TIPS)[_tip]
 	var tw := K.text_w(K.body(), tip, 15) + 120.0
 	var tr := Rect2(Vector2(vp.x * 0.5 - tw * 0.5, vp.y - 92), Vector2(tw, 40))
 	K.plate(_c, K.skew_rect(tr, 10.0), Color(K.INK, 0.8), Color(K.INK, 0.8), K.TEAL.darkened(0.3), 2.0, 1.5)

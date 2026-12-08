@@ -36,7 +36,7 @@ const POWER_MOVES := [
 
 
 static func fresh() -> Dictionary:
-	return {"guppy": {"name": "Guppy", "nickname": "", "bond": 49.0, "bp": 0,
+	return {"guppy": {"name": "Guppy", "nickname": "", "bond": 44.0, "bp": 0,
 			"skills": {"damage": 0, "speed": 0, "return": 0, "charge": 0},
 			"variant": "nightglass", "missions": 0, "stars": 0}}
 

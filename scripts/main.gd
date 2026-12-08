@@ -28,7 +28,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var testing := false
 	for a in args:
-		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a == "--intromovie" or a == "--hubmovie" or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest="):
+		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest="):
 			testing = true
 	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
 	pc_mode = (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) and not ("--touch" in args)
@@ -98,7 +98,7 @@ func _ready() -> void:
 
 	var story_on := not testing or "--story" in args
 	for a in args:
-		if a.begins_with("--storytest=") or a.begins_with("--introtest=") or a.begins_with("--shotlab=") or a == "--intromovie" or a == "--hubmovie":
+		if a.begins_with("--storytest=") or a.begins_with("--introtest=") or a.begins_with("--shotlab=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie":
 			story_on = true
 	if "--nostory" in args:
 		story_on = false
@@ -171,6 +171,10 @@ func _ready() -> void:
 			story.ui.auto_advance = true
 			story.ui.auto_read = 1.2
 			story.hub_movie()
+		elif a == "--debriefmovie":
+			story.ui.auto_advance = true
+			story.ui.auto_read = 1.2
+			story.debrief_movie()
 
 
 func _show_title() -> void:
@@ -707,6 +711,7 @@ func _run_storytest(dir: String) -> void:
 	story.done = false
 	story.grubs = GrubData.fresh()
 	story.arsenal_unlocked = false
+	story.seen = {}
 	story.ui.auto_advance = true
 	var n := 0
 	# Frames during the opening, one every 2.2s
@@ -719,11 +724,13 @@ func _run_storytest(dir: String) -> void:
 			get_tree().quit(1)
 			return
 	print("intro done after ", n, " frames")
-	await _until_obj("Look around")
+	await _until_obj("Find Ryder")
 	await _snap(dir, "b01_wake")
-	player.global_position += Vector3(4, 0, 0)
-	await _until_obj("wardrobe")
+	_check("Guppy on the shoulder, no blaster yet", player.holster_locked and not player.drawn)
+	player.global_position += Vector3(2, 0, 0)
+	await _wait(0.6)
 	await _snap(dir, "b02_home")
+	# optional: the wardrobe
 	story.interacted.emit("wardrobe")
 	await _wait(0.8)
 	await _snap(dir, "b03_wardrobe")
@@ -731,29 +738,63 @@ func _run_storytest(dir: String) -> void:
 	await _wait(0.4)
 	await _snap(dir, "b04_wardrobe2")
 	story.wardrobe.close()
-	await _until_obj("talk to Ryder")
+	await _wait(0.6)
+	# optional: curiosity
+	var bond0: float = story.grubs.guppy.bond
+	story.interacted.emit("marks")
+	await _wait(3.0)
+	_check("curiosity grows the bond", story.grubs.guppy.bond > bond0)
 	_place(Story.HOME_OFF + Vector3(3.6, 0.1, 3.2), -20, 0)
 	await _wait(0.4)
 	await _snap(dir, "b05_ryder")
 	story.interacted.emit("ryder")
 	await _wait(5.0)
 	await _snap(dir, "b05b_handoff")
-	await _until_obj("lab computer")
-	await _snap(dir, "b06_after_tour")
-	_place(Story.LAB_OFF + Vector3(-5.6, 0.1, -4.2), 0, -12)
-	await _wait(0.4)
-	await _snap(dir, "b06b_computer_prop")
-	story.interacted.emit("computer")
+	# out back at the range
+	var t := 0.0
+	while story._range_targets.size() < 3 or player.frozen:
+		await _wait(0.3)
+		t += 0.3
+		if t > 90.0:
+			print("TEST FAIL never reached the range")
+			get_tree().quit(1)
+			return
 	await _wait(1.0)
-	await _snap(dir, "b06c_training_tab")
-	story.computer.mission_chosen.emit(0)
-	story.computer.close_ui()
-	await _until_obj("head outside")
+	await _snap(dir, "c00_range")
+	await _wait(0.9)
+	await _snap(dir, "c00a_demo")
+	await _wait(0.4)
+	await _snap(dir, "c00a_demo2")
+	await _until_obj("Knock down")
+	await _wait(0.5)
+	await _snap(dir, "c00b_practice")
+	for tg in story._range_targets.duplicate():
+		tg.take_damage(10.0)
+		await _wait(0.3)
+	await _wait(3.8)
+	await _snap(dir, "c00c_holster_tip")
+	player.set_drawn(false)
+	await _wait(3.6)
+	await _snap(dir, "c00d_shoulder")
+	player.set_drawn(true)
+	await _until_obj("pop-up")
+	await _wait(1.0)
+	await _snap(dir, "c00e_popups")
+	for tg in story._range_targets.duplicate():
+		if tg.up:
+			tg.take_damage(10.0)
+			await _wait(0.3)
+	t = 0.0
+	while not story.missions.is_active():
+		await _wait(0.3)
+		t += 0.3
+		if t > 30.0:
+			print("TEST FAIL the Raider never showed")
+			get_tree().quit(1)
+			return
+	await _snap(dir, "c00f_raider_call")
 	_check("raider mission active", story.missions.is_active())
-	story.interacted.emit("up")
-	await _wait(1.5)
-	story.interacted.emit("door")
-	await _wait(1.5)
+	await _wait(1.0)
 	await _snap(dir, "c01_woods")
 	_place(world.ground_point(-4, -30) + Vector3(0, 0.1, 0), 0, 0)
 	await _wait(1.0)
@@ -779,15 +820,36 @@ func _run_storytest(dir: String) -> void:
 	for k in story._loot_nodes.keys():
 		story.interacted.emit("loot_" + k)
 		await _wait(0.2)
+	await _until_obj("Ryder")
+	_place(story._range_ryder.global_position + Vector3(-2.0, 0.1, -2.0), 135, 0)
+	await _wait(3.0)
+	await _snap(dir, "d00_debrief")
+	await _wait(3.0)
+	await _snap(dir, "d00b_debrief")
+	await _wait(4.0)
+	await _snap(dir, "d00c_debrief")
+	t = 0.0
+	while not story.done:
+		await _wait(0.3)
+		t += 0.3
+		if t > 60.0:
+			print("TEST FAIL debrief never finished")
+			get_tree().quit(1)
+			return
+	await _wait(1.5)
 	story.interacted.emit("cabin_door")
 	await _wait(1.5)
 	story.interacted.emit("chest")
-	await _until_obj("Grub Arsenal")
-	await _snap(dir, "d01_back_home")
+	await _wait(3.0)
+	story.interacted.emit("hatch")
+	await _wait(1.6)
+	await _snap(dir, "d01_lab")
 	story.interacted.emit("computer")
 	await _wait(1.0)
-	await _snap(dir, "d02_arsenal")
 	var pc: LabComputer = story.computer
+	pc._switch("arsenal")
+	await _wait(0.6)
+	await _snap(dir, "d02_arsenal")
 	story.grubs.guppy.bp = 75
 	pc._grub_id = "guppy"
 	for sub in ["stats", "skills", "moves", "custom"]:
