@@ -727,7 +727,7 @@ func _s2_lights() -> void:
 	var h1 := hs[1]
 	var p0: ParentModel = h0 if h0 is ParentModel else null
 	var stop := Vector3(-6.4, 0, 3.0)
-	h0.position = Vector3(-11.5, 0, -2.5)
+	h0.position = Vector3(-7.0, 0, -4.0)
 	h1.position = Vector3(-13.0, 0, 3.0)
 	if p0:
 		p0.pose = "search"
@@ -748,11 +748,11 @@ func _s2_lights() -> void:
 	if p0:
 		p0.pose = "still"
 	# his light swings slowly across the clearing... and passes over the stump
-	_face(h0, o + Vector3(0.0, 0, -1.5), 1.6)
+	_face(h0, o + Vector3(-2.5, 0, -6.0), 1.6)
 	_sfx("mask_breath", h0.global_position + Vector3(0, 1.7, 0), 2.0)
 	await _wait(1.8)
 	_kid_anim("flinch")
-	_face(h0, o + Vector3(-1.0, 0, 7.5), 1.8)
+	_face(h0, o + Vector3(-14.0, 0, 4.0), 1.8)
 	await _wait(1.6)
 	_kid_anim("crouch")
 	# he crouches over the ground where Mom and Dad walked: their tracks
