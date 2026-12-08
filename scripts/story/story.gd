@@ -703,7 +703,11 @@ func _s2_lights() -> void:
 
 	# two lights drift back toward the clearing. Guppy slides down onto the
 	# lantern and wraps around it: the clearing goes dark but for his glow.
+	# The kid ducks behind the stump, down in the tall grass.
 	_kid_anim("crouch")
+	var hide := Vector3(1.95, 0, 3.2)
+	_move(intro.kid, hide, 0.8)
+	_face(intro.kid, o + Vector3(-8.0, 0, 1.0), 0.6)
 	if intro.kid_guppy:
 		intro.kid_guppy.visible = false
 	intro.guppy.visible = true
@@ -717,20 +721,22 @@ func _s2_lights() -> void:
 	_face(intro.guppy, o + Vector3(-6, 0, 0))
 	_cam(o + Vector3(2.4, 1.0, 4.1), o + Vector3(0.8, 0.55, 2.6))
 	await _wait(1.8)
-	# one walks right up to the edge of the clearing, stops, and stares
+	# one doubles back along the parents' trail and stops at the far edge of
+	# the clearing. He's after the tracks, not the dark stump.
 	var h0 := hs[0]
 	var h1 := hs[1]
 	var p0: ParentModel = h0 if h0 is ParentModel else null
-	h0.position = Vector3(-9.0, 0, -3.0)
-	h1.position = Vector3(-12.0, 0, 3.0)
+	var stop := Vector3(-6.4, 0, 3.0)
+	h0.position = Vector3(-11.5, 0, -2.5)
+	h1.position = Vector3(-13.0, 0, 3.0)
 	if p0:
 		p0.pose = "search"
-	_face(h0, o + Vector3(-4.2, 0, 3.6))
-	_face(h1, o + Vector3(-9.0, 0, 9.0))
-	_move(h1, Vector3(-9.5, 0, 10.0), 9.0)
-	var step := _move(h0, Vector3(-4.2, 0, 3.6), 4.2)
-	# over the crouching kid, a longer lens on the hunter at the edge of the clearing
-	_cam(o + Vector3(1.5, 0.9, 3.1), o + Vector3(-4.2, 1.1, 3.5), 0.0, Tween.TRANS_SINE, 22.0)
+	_face(h0, o + stop)
+	_face(h1, o + Vector3(-10.0, 0, 9.0))
+	_move(h1, Vector3(-10.5, 0, 10.0), 9.0)
+	var step := _move(h0, stop, 4.4)
+	# from behind the stump, past the hidden kid, a long lens on the hunter
+	_cam(o + hide + Vector3(0.75, 0.72, 0.45), o + stop + Vector3(0, 1.1, 0), 0.0, Tween.TRANS_SINE, 22.0)
 	var rim := OmniLight3D.new()
 	rim.light_color = Color(0.6, 0.72, 1.0)
 	rim.light_energy = 1.6
@@ -741,10 +747,17 @@ func _s2_lights() -> void:
 	await _tw_or(step)
 	if p0:
 		p0.pose = "still"
-	_face(h0, K, 1.4)
+	# his light swings slowly across the clearing... and passes over the stump
+	_face(h0, o + Vector3(0.0, 0, -1.5), 1.6)
 	_sfx("mask_breath", h0.global_position + Vector3(0, 1.7, 0), 2.0)
-	await _wait(2.6)
-	# he crouches, the torch on the ground: tracks?
+	await _wait(1.8)
+	_kid_anim("flinch")
+	_face(h0, o + Vector3(-1.0, 0, 7.5), 1.8)
+	await _wait(1.6)
+	_kid_anim("crouch")
+	# he crouches over the ground where Mom and Dad walked: their tracks
+	_face(h0, o + Vector3(-7.5, 0, 7.0), 0.8)
+	await _wait(0.5)
 	if p0:
 		p0.pose = "kneel_look"
 	_sfx("mask_breath", h0.global_position + Vector3(0, 1.0, 0), 0.0)
@@ -752,8 +765,8 @@ func _s2_lights() -> void:
 	if p0:
 		p0.pose = "search"
 	await _wait(0.9)
-	_face(h0, o + Vector3(-3.4, 0, 10.0), 0.8)
-	var away := _move(h0, Vector3(-3.4, 0, 10.0), 5.0)
+	_face(h0, o + Vector3(-11.0, 0, 13.0), 0.8)
+	var away := _move(h0, Vector3(-11.0, 0, 13.0), 5.0)
 	await _wait(2.4)
 	if away:
 		away.kill()
@@ -762,6 +775,7 @@ func _s2_lights() -> void:
 
 	# the shot to remember: the locket in Guppy's purple light
 	_music("none", "none")
+	_face(intro.kid, o + Vector3(6.0, 0, 6.0), 0.0)
 	if lk:
 		var lp := lk.global_position
 		intro.kid_light.global_position = lp + Vector3(0.25, 0.1, -0.3)
