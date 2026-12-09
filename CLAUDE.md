@@ -4,6 +4,8 @@ First-person, story-driven Grub-shooting game in **Godot 4.7.2** (GDScript). Ori
 Repo: `ckh7hfywbn-arch/Grub-Shooter`, branch `main`. Every push to `main` runs CI that builds the
 Windows build (`GrubShooter-Windows` artifact) and the browser build on GitHub Pages:
 https://ckh7hfywbn-arch.github.io/Grub-Shooter/
+Pushes to `claude/**` branches publish a test copy at https://ckh7hfywbn-arch.github.io/Grub-Shooter/preview/
+(main link untouched; no Windows zip; both links share one browser save, same site).
 
 ## Working with Stewey (the owner)
 - Stewey is the **sole story creator**. Ask him story and character questions (a few multiple-choice
