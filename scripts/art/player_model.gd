@@ -28,7 +28,7 @@ static func build(parent: Node3D, look: Variant = "default", guppy: bool = true,
 	apply_look(m, lk)
 	var ap := ModelLoader.find_player(m)
 	if ap:
-		CharMat.set_loops(ap, LOOPS)
+		CharMat.set_loops(ap, LOOPS + Gait.loop_names())
 		ap.play(anim)
 		m.set_meta("ap", ap)
 	if height >= 1.95:
@@ -104,6 +104,8 @@ static func build_kid(parent: Node3D, age: int, anim: String = "idle", guppy: bo
 		if String(mi.name) in gear:
 			(mi as Node3D).visible = false
 	add_locket(m)
+	# cutscenes move him with tweens: keep his feet in step with the ground
+	GaitDriver.attach(m, "kid8" if age < 13 else "kid14")
 	return m
 
 

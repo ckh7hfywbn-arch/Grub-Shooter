@@ -984,33 +984,34 @@ func _update_body(dt: float) -> void:
 	if _oneshot_t > 0.0:
 		return
 	var sprint := pc_mode and Input.is_key_pressed(KEY_SHIFT) and not crouching and hs > 1.0
-	var back := velocity.dot(-global_basis.z) < -0.6
+	# the move in his own frame (x right, y forward) picks strafes and backpedals
+	var local := Vector2(velocity.dot(global_basis.x), velocity.dot(-global_basis.z))
 	var anim := "idle"
 	var spd := 1.0
+	var blend := 0.22
 	if frozen or not alive:
 		anim = "idle"
 	elif not grounded and _air_t > 0.15:
 		anim = "fall"
 	elif crouching:
 		anim = "crouch_walk" if hs > 0.4 else ("crouch_aim" if weapon_up else "crouch")
-		spd = clampf(hs / 2.4, 0.6, 1.6)
+		spd = clampf(hs / 2.4, 0.6, 1.6) * (-1.0 if hs > 0.4 and local.y < -0.6 else 1.0)
 	elif hs < 0.4:
 		anim = "aim_idle" if weapon_up else "idle"
-	elif sprint:
+		blend = 0.28
+	elif sprint and local.y > hs * 0.7:
 		anim = "sprint"
-		spd = hs / 8.0
-	elif hs < 3.5:
-		anim = "aim_walk" if weapon_up else "walk"
-		spd = hs / 2.4
 	else:
-		anim = "aim_run" if weapon_up else "run"
-		spd = hs / 5.5
-	if back and anim in ["walk", "run", "aim_walk", "aim_run", "crouch_walk", "sprint"]:
-		spd = -spd
+		var base := ("aim_" if weapon_up else "") + ("walk" if hs < 3.5 else "run")
+		anim = Gait.directional(_body_ap, base, local, _body_anim)
+	if anim in Gait.loop_names():
+		spd = Gait.rate("player", anim, hs, body, 0.0, 0.5, 2.2)
 	if anim != _body_anim:
-		_body_ap.play(anim, 0.18)
+		_body_ap.play(anim, blend)
 		_body_anim = anim
-	_body_ap.speed_scale = clampf(spd, -2.0, 2.0) if absf(spd) > 0.05 else 1.0
+	# ease the playback rate so speeding up and slowing down flows
+	_body_speed = lerpf(_body_speed, spd, minf(dt * 8.0, 1.0)) if signf(spd) == signf(_body_speed) else spd
+	_body_ap.speed_scale = _body_speed
 
 
 

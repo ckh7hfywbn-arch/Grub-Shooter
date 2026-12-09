@@ -262,6 +262,9 @@ act("idle", 120, [
     (80, m(REST, {"hips": (0, -1, -1.5), "spine": (0, 0, 1), "chest": (-1, 0, 0), "head": (3, -3, 1)})),
 ])
 gait("walk", 36)
+# a run, from the shared gait
+kit.gait(act, "run", 18, REST, stride=40, swing=38, bob=0.05, lean=9, knee=100, twist=8, run=True)
+LOCO = ["walk", "run", "raise_walk", "search_walk"]
 
 KNEEL = {"hips_loc": (0, -0.42, 0), "thigh_L": (-80, 0, 0), "shin_L": (80, 0, 0), "thigh_R": (-10, 0, 0), "shin_R": (110, 0, 0),
          "foot_R": (-30, 0, 0), "spine": (12, 0, 0), "chest": (8, 0, 0), "head": (14, 0, 0),
@@ -374,4 +377,6 @@ act("kneel_scan", 160, [
     (0, m(REST, KNEEL, LOOK, {"head": (26, 8, 0), "chest": (26, 6, 0)})),
     (80, m(REST, KNEEL, LOOK, {"head": (26, -10, 0), "chest": (26, -8, 0), "upper_arm_R": (-46, 0, 4)})),
 ])
+import json
+json.dump(kit.measure_speeds(rig, LOCO), open(OUT + ".speeds.json", "w"), indent=1)
 kit.export(OUT)

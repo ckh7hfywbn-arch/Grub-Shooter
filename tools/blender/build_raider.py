@@ -254,9 +254,36 @@ def walk(name, frames, stride, arm_swing, aim, bob):
     kit.action(rig, name, frames, keys)
 
 
-walk("walk", 28, 26, 22, False, -0.03)
-walk("aim_walk", 28, 24, 10, True, -0.03)
-walk("run", 18, 40, 38, False, -0.05)
+# Locomotion: the shared smooth gait (heel-toe roll, hip sway and twist,
+# shoulders countering). Aimed moves keep the blaster arm on target while
+# he strafes and backs off; the old 4-pose walk() above is kept for reference.
+RREST = {"upper_arm_L": (0, 0, -6), "upper_arm_R": (0, 0, 6), "forearm_L": (-10, 0, 0), "forearm_R": (-10, 0, 0)}
+ALLB = [b.replace(".L", "_L").replace(".R", "_R") for b in kit.HUMAN_BONES] + ["hips_loc"]
+
+
+def ract(name, frames, keys, loop=True):
+    """Every bone keyed, so a walk never leaves a foot bent in the idle."""
+    f0, d0 = keys[0]
+    d0 = dict(d0)
+    for k in ALLB:
+        d0.setdefault(k, (0, 0, 0))
+    kit.action(rig, name, frames, [(f0, d0)] + list(keys[1:]), loop=loop)
+
+
+RW = dict(stride=27, swing=22, bob=0.03, lean=5, knee=62)
+RR = dict(stride=42, swing=40, bob=0.05, lean=10, knee=100, twist=9, run=True)
+RAW = dict(stride=25, bob=0.025, lean=4, knee=58, arms=AIM)
+RAR = dict(stride=38, bob=0.04, lean=8, knee=92, twist=6, run=True, arms=AIM)
+kit.gait(ract, "walk", 28, RREST, **RW)
+kit.gait(ract, "run", 18, RREST, **RR)
+kit.gait(ract, "aim_walk", 28, RREST, **RAW)
+kit.gait(ract, "aim_run", 18, RREST, **RAR)
+for _b, _f, _kw in (("aim_walk", 28, RAW), ("aim_run", 18, RAR)):
+    _side = dict(_kw, stride=_kw["stride"] * 0.8)
+    kit.gait(ract, _b + "_l", _f, RREST, strafe=90, **_side)
+    kit.gait(ract, _b + "_r", _f, RREST, strafe=-90, **_side)
+    kit.gait(ract, _b + "_back", _f, RREST, back=True, **dict(_kw, stride=_kw["stride"] * 0.85))
+LOCO = ["walk", "run", "aim_walk", "aim_run"] + [b + d for b in ("aim_walk", "aim_run") for d in ("_l", "_r", "_back")]
 
 kit.action(rig, "shoot", 10, [
     (0, AIM),
@@ -276,5 +303,7 @@ kit.action(rig, "death", 30, [
     (30, {"hips": (-90, 0, 0), "spine": (0, 0, 0), "head": (-5, 25, 0), "upper_arm_R": (-160, 0, 45), "upper_arm_L": (-150, 0, -45), "thigh_L": (10, 0, 6), "thigh_R": (-4, 0, -4), "shin_L": (30, 0, 0), "shin_R": (12, 0, 0), "hips_loc": (0, -0.76, -0.6)}),
 ], loop=False)
 
+import json
+json.dump(kit.measure_speeds(rig, LOCO), open(OUT + ".speeds.json", "w"), indent=1)
 kit.export(OUT)
 print("EXPORTED", OUT)

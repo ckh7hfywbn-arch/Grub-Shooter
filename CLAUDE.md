@@ -33,6 +33,14 @@ Pushes to `claude/**` branches publish a test copy at https://ckh7hfywbn-arch.gi
 - `scripts/art/` — procedural models/materials; `models/*.glb` override built-in stand-ins.
 - `tools/blender/` — headless Blender 5 build scripts (`kit.py`; use `_fcurves` helper for layered channelbags).
   Facing in Godot: ParentModel yaw = atan2(dx, dz); Ryder/player add PI.
+- Locomotion (Dec 2026 pass): one shared gait in `kit.py` (`kit.gait`, `kit.human_locomotion`: heel-toe roll,
+  hip sway/twist, shoulder counter-rotation, strafes `_l`/`_r`, backpedal `_back`). Ground speed per clip is
+  measured at build (`kit.measure_speeds`) into `models/gait_speeds.json`; `scripts/art/gait.gd` (`Gait.rate`,
+  `Gait.directional`) plays clips at actual speed so feet don't skate; `GaitDriver` does it for story-driven models.
+- **Don't rebuild whole .glb models**: the build scripts have drifted from the committed meshes. Build to /tmp,
+  then graft only the clips you changed: `python3 tools/blender/graft_anims.py models/x.glb /tmp/x.glb models/x.glb clip1,clip2`
+  (refuses if the skeleton differs; meshes stay byte-identical). Then add the clips' speeds to `models/gait_speeds.json`.
+  Blender here = `pip install bpy==5.3.1` (Python 3.13); run builders with `PYTHONDONTWRITEBYTECODE=1`.
 - `tools/sfxgen/` — procedural SFX generators writing to `sfx/`. New sound names must be added to `sfx.gd` NAMES.
 
 ## Commands
@@ -43,6 +51,9 @@ Pushes to `claude/**` branches publish a test copy at https://ckh7hfywbn-arch.gi
   "POWER fires Obsidian Burst".
 - Save / New Game / Continue test (prints `SAVETEST DONE, fails=0`; restores your real save after):
   `godot --headless -- --savetest`
+- Everyone walking/running/strafing (animation check): `godot -- --gaitmovie --nostory --write-movie /tmp/gait.avi --fixed-fps 30`
+- Screenshot tests need a display: in the cloud use `xvfb-run -a godot --rendering-driver opengl3 ...` (plain
+  `--headless` hangs at the first screenshot).
 - Intro screenshots: `-- --introtest=DIR --introfrom=N --introto=N`
 - Movies: `godot -- --intromovie` / `--hubmovie` / `--debriefmovie` / `--encmovie --hub`
   with `--write-movie /tmp/x.avi --fixed-fps 30`, then `ffmpeg -i /tmp/x.avi -c:v libx264 -preset veryfast out.mp4`.

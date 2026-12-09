@@ -34,6 +34,9 @@ var _anim: AnimationPlayer
 var _char_mats := {}
 var _one_shot := ""      # "shoot" / "hit" playing over the base loop
 var _moving := false
+var _gait_last := Vector3.INF    # where he was last frame (his real ground speed drives the legs)
+var _gait_vel := Vector3.ZERO
+var _gait_rate := 1.0
 var mask := ""
 ## Story control: he doesn't notice you on his own; the story says when.
 var scripted := false
@@ -124,7 +127,7 @@ func _try_real_model() -> void:
 	mask = CharMat.pick_variant(glb, "Mask_")
 	_anim = ModelLoader.find_player(glb)
 	if _anim:
-		CharMat.set_loops(_anim, ["idle", "aim_idle", "walk", "aim_walk", "run"])
+		CharMat.set_loops(_anim, ["idle", "aim_idle"] + Gait.loop_names())
 		_anim.animation_finished.connect(func(_n): _one_shot = "")
 		_anim.play("idle")
 
@@ -331,23 +334,47 @@ func _process(dt: float) -> void:
 
 ## Picks the looping clip for what he's doing; one-shots (shoot, hit,
 ## death) play over it and hand back when they finish.
+## Walks and runs follow how fast he really moves (physics or a cutscene
+## tween); in a fight he keeps the blaster on you and strafes, advances or
+## backs off with matching footwork.
 func _drive_anim() -> void:
+	var dt := get_process_delta_time()
+	var gp := global_position
+	if _gait_last != Vector3.INF and dt > 0.0:
+		var v := (gp - _gait_last) / dt
+		v.y = 0.0
+		if v.length() < 20.0:          # faster than that is a teleport, not a step
+			_gait_vel = _gait_vel.lerp(v, minf(dt * 10.0, 1.0))
+	_gait_last = gp
 	if _anim == null or not alive or _one_shot != "":
 		return
+	var hs := _gait_vel.length()
+	var going := hs > 0.35 or (_moving and hs > 0.15)
 	var want := "idle"
 	if force_anim != "" and state != "fight":
 		want = force_anim
 	elif state == "fight":
-		want = "aim_walk" if _moving else "aim_idle"
-	elif _moving:
-		want = "walk"
+		if going:
+			var local := Vector2(_gait_vel.dot(global_basis.x), _gait_vel.dot(-global_basis.z))
+			want = Gait.directional(_anim, "aim_run" if hs > 2.4 else "aim_walk", local, _anim.current_animation)
+		else:
+			want = "aim_idle"
+	elif going:
+		want = "run" if hs > 2.4 else "walk"
+	var rate := 1.0
+	if want in Gait.loop_names():
+		rate = Gait.rate("raider", want, hs, _real, 0.0, 0.55, 2.0)
 	if _anim.current_animation != want:
-		_anim.play(want, 0.2)
+		_anim.play(want, 0.25)
+	_gait_rate = lerpf(_gait_rate, rate, minf(dt * 8.0, 1.0))
+	_anim.speed_scale = _gait_rate
 
 
 func _play_once(n: String, blend: float = 0.08) -> void:
 	if _anim and _anim.has_animation(n):
 		_one_shot = n
+		_anim.speed_scale = 1.0
+		_gait_rate = 1.0
 		_anim.play(n, blend)
 		if n != "death":
 			_anim.queue("aim_idle")
@@ -482,6 +509,8 @@ func reset_to(pos: Vector3) -> void:
 	_blocked = 0.0
 	_unstick_t = 0.0
 	_one_shot = ""
+	_gait_last = Vector3.INF
+	_gait_vel = Vector3.ZERO
 	if _anim:
 		_anim.play("idle")
 	_model.rotation_degrees = Vector3.ZERO

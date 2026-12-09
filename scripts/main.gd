@@ -28,7 +28,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var testing := false
 	for a in args:
-		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie" or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest=") or a == "--savetest":
+		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie" or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest=") or a == "--savetest" or a == "--gaitmovie":
 			testing = true
 	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
 	pc_mode = (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) and not ("--touch" in args)
@@ -146,6 +146,8 @@ func _ready() -> void:
 			_run_uitest()
 		elif a == "--savetest":
 			_run_savetest()
+		elif a == "--gaitmovie":
+			_run_gaitmovie()
 		elif a.begins_with("--pctest="):
 			_run_pctest(a.trim_prefix("--pctest="))
 		elif a.begins_with("--guppytest="):
@@ -1774,4 +1776,129 @@ func _run_savetest() -> void:
 	if _savetest_backup != "":
 		_write_save_text(_savetest_backup)
 	print("SAVETEST DONE, fails=", _fails)
+	get_tree().quit()
+
+
+
+# ------------------------------------------------------------------ gait movie
+
+## Dev: everyone walking and running, for checking the animation pass.
+## On a flat, open stage away from the woods with close tracking cameras.
+## godot -- --gaitmovie --nostory --write-movie /tmp/gait.avi --fixed-fps 30
+func _run_gaitmovie() -> void:
+	world.set_mood("day")
+	hud.visible = false
+	var O := Vector3(4000, 0, 0)
+	# the stage: a big flat floor with a grid so movement over it reads
+	var stage := StaticBody3D.new()
+	add_child(stage)
+	stage.global_position = O
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(200, 1, 200)
+	cs.shape = bs
+	cs.position = Vector3(0, -0.5, 0)
+	stage.add_child(cs)
+	for ix in range(-12, 13):
+		for iz in range(-12, 13):
+			var tile := MeshInstance3D.new()
+			var pm := PlaneMesh.new()
+			pm.size = Vector2(4, 4)
+			tile.mesh = pm
+			var m := StandardMaterial3D.new()
+			m.albedo_color = Color(0.36, 0.62, 0.42) if (ix + iz) % 2 == 0 else Color(0.32, 0.56, 0.38)
+			tile.material_override = m
+			tile.position = Vector3(ix * 4, 0, iz * 4)
+			stage.add_child(tile)
+	var key := func(k: Key, on: bool):
+		var ev := InputEventKey.new()
+		ev.keycode = k
+		ev.physical_keycode = k
+		ev.pressed = on
+		Input.parse_input_event(ev)
+	# 1. the player in third person: run, strafe both ways, backpedal, sprint
+	raider.set_physics_process(false)
+	raider.park()
+	_place(O + Vector3(0, 0.3, 0), 0.0, -8.0)
+	player.armed = true
+	player.set_drawn(true)
+	player.set_third_person(true)
+	await _wait(0.8)
+	for step: Array in [[KEY_W, false], [KEY_D, false], [KEY_S, false], [KEY_A, false], [KEY_W, true]]:
+		if step[1]:
+			key.call(KEY_SHIFT, true)
+		key.call(step[0], true)
+		await _wait(1.8)
+		print("GAIT player ", OS.get_keycode_string(step[0]), " -> ", player._body_anim, " x", snappedf(player._body_ap.speed_scale, 0.01))
+		key.call(step[0], false)
+		key.call(KEY_SHIFT, false)
+		await _wait(0.5)
+	player.set_third_person(false)
+	var cam := Camera3D.new()
+	cam.fov = 42.0
+	add_child(cam)
+	Look.add_outline(cam)
+	cam.make_current()
+	# a camera beside `n`, keeping pace with it
+	var follow := func(n: Node3D, side: Vector3, secs: float) -> void:
+		var t := 0.0
+		var at := n.global_position + Vector3(0, 0.95, 0)
+		cam.global_position = at + side
+		while t < secs:
+			at = at.lerp(n.global_position + Vector3(0, 0.95, 0), 0.15)
+			cam.global_position = at + side
+			cam.look_at(at)
+			await get_tree().process_frame
+			t += get_process_delta_time()
+	# 2. the Raider in a fight: strafing, closing in, backing off, blaster on you
+	_place(O + Vector3(0, 0.3, 30), 180.0, 0.0)
+	player.frozen = true
+	player.health = 100000.0
+	raider.reset_to(O + Vector3(0, 0.3, 18))
+	raider.visible = true
+	raider.set_physics_process(true)
+	raider._engage()
+	await follow.call(raider, Vector3(5.5, 0.6, 0), 8.0)
+	print("GAIT raider -> ", raider._anim.current_animation)
+	raider.set_physics_process(false)
+	raider.park()
+	# 3. Ryder, Dad and the kid: walk, then run
+	var cast := Node3D.new()
+	add_child(cast)
+	var who: Array = []
+	var ry := RyderModel.make(cast)
+	if ry:
+		who.append(ry)
+	var dad := ParentModel.make(cast, "dad", 1.82)
+	if dad:
+		who.append(dad)
+	var kid_holder := Node3D.new()
+	cast.add_child(kid_holder)
+	var kid := PlayerModel.build_kid(kid_holder, 8, "walk")
+	who.append(kid_holder)
+	for w: Node3D in who:
+		w.visible = false
+	for w: Node3D in who:
+		w.visible = true
+		var a := O + Vector3(-14, 0, -10)
+		var mid := a + Vector3(3.6, 0, 0)
+		var b := mid + Vector3(12.0, 0, 0)
+		w.global_position = a
+		# ParentModel faces +Z, the others -Z: point them all along +X
+		w.rotation.y = PI * 0.5 if w is ParentModel else -PI * 0.5
+		var kap: AnimationPlayer = PlayerModel.anim_player(kid) if w == kid_holder else null
+		var t_walk := 3.6 / 1.3
+		var t_run := 12.0 / 4.6
+		var tw := create_tween()
+		tw.tween_property(w, "global_position", mid, t_walk)
+		tw.tween_property(w, "global_position", b, t_run)
+		if kap:
+			kap.play("walk")
+			get_tree().create_timer(t_walk).timeout.connect(func(): kap.play("run", 0.25))
+		await follow.call(w, Vector3(0, 0.5, 5.0), t_walk + t_run + 0.3)
+		var what: String = kap.current_animation if kap else (w.ap.current_animation if "ap" in w else "")
+		print("GAIT ", w.name, " -> ", what)
+		w.visible = false
+	print("GAIT done")
+	await _wait(0.3)
 	get_tree().quit()

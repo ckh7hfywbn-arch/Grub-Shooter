@@ -2331,6 +2331,7 @@ var _me_armed := false
 func _cast_begin(ryder: Node3D, me_local_pos: Vector3, base: Vector3) -> Node3D:
 	_cast_end()
 	_me = PlayerModel.build(main, look, true, "idle")
+	GaitDriver.attach(_me, "player")
 	_me.global_position = base + me_local_pos
 	Attention.add(_me, 0.8)
 	Attention.add(ryder, 0.75)

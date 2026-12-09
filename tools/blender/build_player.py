@@ -282,37 +282,11 @@ AIM = {"upper_arm_R": (-62, 0, -8), "forearm_R": (-38, 0, 0), "hand_R": (8, 0, 0
        "chest": (0, -10, 0), "head": (0, 10, 0)}
 
 
-def gait(name, frames, stride, swing, bob, arms=None, lean=4, knee=55):
-    q = frames // 4
-    legs = [
-        {"thigh_L": (-stride, 0, 0), "shin_L": (8, 0, 0), "thigh_R": (stride * 0.8, 0, 0), "shin_R": (25, 0, 0)},
-        {"thigh_L": (-stride * 0.2, 0, 0), "shin_L": (10, 0, 0), "thigh_R": (-stride * 0.2, 0, 0), "shin_R": (knee, 0, 0), "hips_loc": (0, bob, 0)},
-        {"thigh_R": (-stride, 0, 0), "shin_R": (8, 0, 0), "thigh_L": (stride * 0.8, 0, 0), "shin_L": (25, 0, 0)},
-        {"thigh_R": (-stride * 0.2, 0, 0), "shin_R": (10, 0, 0), "thigh_L": (-stride * 0.2, 0, 0), "shin_L": (knee, 0, 0), "hips_loc": (0, bob, 0)},
-    ]
-    keys = []
-    for i, lg in enumerate(legs):
-        d = dict(lg)
-        d.setdefault("hips_loc", (0, 0, 0))
-        if arms is None:
-            sw = swing if i < 2 else -swing
-            d["upper_arm_L"] = (sw if i % 2 == 0 else 0, 0, 14)
-            d["upper_arm_R"] = (-sw if i % 2 == 0 else 0, 0, -14)
-            d["forearm_L"] = (-20 - abs(swing) * 0.4, 0, 0)
-            d["forearm_R"] = (-20 - abs(swing) * 0.4, 0, 0)
-            d["spine"] = (lean, 5 if i < 2 else -5, 0)
-        else:
-            d.update(arms)
-            d["spine"] = (lean, 3 if i < 2 else -3, 0)
-        keys.append((i * q, d))
-    act(name, frames, keys)
+# walk / run / sprint / aimed, strafes and backpedals: the shared smooth gait
+LOCO = ["walk", "run", "sprint", "aim_walk", "aim_run", "ready_walk"] + [
+    b + d for b in ("walk", "run", "aim_walk", "aim_run") for d in ("_l", "_r", "_back")]
 
 
-gait("walk", 28, 26, 24, -0.025)
-gait("run", 18, 42, 45, -0.05, lean=8, knee=70)
-gait("sprint", 14, 52, 60, -0.06, lean=16, knee=90)
-gait("aim_walk", 28, 24, 0, -0.02, arms=AIM, lean=3)
-gait("aim_run", 18, 38, 0, -0.045, arms=AIM, lean=7, knee=70)
 act("aim_idle", 60, [
     (0, m(AIM, {"spine": (2, 0, 0), "thigh_L": (-6, 0, -3), "shin_L": (8, 0, 0), "thigh_R": (4, 0, 3)})),
     (30, m(AIM, {"spine": (3, 0, 0), "chest": (-1.5, -10, 0), "thigh_L": (-6, 0, -3), "shin_L": (8, 0, 0), "thigh_R": (4, 0, 3)})),
@@ -327,7 +301,7 @@ act("ready", 72, [
     (36, m(READY, {"spine": (2.5, 0, 0), "chest": (-2, -14, 0), "upper_arm_R": (-24, 0, -14),
                    "thigh_L": (-5, 0, -3), "shin_L": (7, 0, 0), "thigh_R": (3, 0, 3)})),
 ])
-gait("ready_walk", 28, 24, 0, -0.022, arms=READY, lean=3)
+kit.human_locomotion(act, REST, AIM, ready=READY)
 # shoot: a sharp kick back through the arms and chest
 act("shoot", 8, [
     (0, m(AIM, {"spine": (2, 0, 0)})),
@@ -380,5 +354,7 @@ act("interact", 22, [
     (22, m(REST, {})),
 ], loop=False)
 
+import json
+json.dump(kit.measure_speeds(rig, LOCO), open(OUT + ".speeds.json", "w"), indent=1)
 kit.export(OUT)
 print("EXPORTED", OUT)

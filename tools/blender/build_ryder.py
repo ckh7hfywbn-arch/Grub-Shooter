@@ -79,6 +79,10 @@ def gait(name, frames, stride=22, swing=16, bob=0.03, twist=6, lean=3):
 
 
 gait("walk", 36)
+# a run, from the shared gait: a big man's heavy jog, his Grub bouncing on his head
+kit.gait(act, "run", 20, REST, stride=34, swing=30, bob=0.06, lean=8, knee=88, twist=8, sway=0.03, tilt=3.5, run=True,
+         extra=lambda p: {"grub": (6 * abs(math.cos(2 * math.pi * p)), 0, 0)})
+LOCO = ["walk", "run"]
 
 # talking: both hands gesture, brows act, head bobs; varied so it never looks like a loop
 act("talk", 96, [
@@ -175,4 +179,6 @@ act("kneel_tuck", 60, [
     (60, m(REST, KN)),
 ], loop=False)
 
+import json
+json.dump(kit.measure_speeds(rig, LOCO), open(OUT + ".speeds.json", "w"), indent=1)
 kit.export(OUT)

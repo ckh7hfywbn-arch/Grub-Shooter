@@ -14,6 +14,7 @@ var talking := false
 var _last := Vector3.INF
 var _speed := 0.0
 var _kneeled := false
+var model_name := ""     # dad / mom / hunter: which clip speeds to use
 
 
 static func make(parent: Node3D, who: String, height: float) -> ParentModel:
@@ -22,6 +23,7 @@ static func make(parent: Node3D, who: String, height: float) -> ParentModel:
 		return null
 	var p := ParentModel.new()
 	p.name = who.capitalize()
+	p.model_name = who
 	parent.add_child(p)
 	p.add_child(glb)
 	glb.rotation.y = PI          # the model faces -Z; this node faces +Z
@@ -33,7 +35,7 @@ static func make(parent: Node3D, who: String, height: float) -> ParentModel:
 	p.ap = ModelLoader.find_player(glb)
 	if p.ap:
 		CharMat.set_loops(p.ap, ["idle", "walk", "kneel_idle", "talk", "raise", "raise_walk", "search",
-				"search_walk", "still", "kneel_hug", "kneel_shoulder", "look_back", "kneel_scan", "kneel_talk"])
+				"search_walk", "still", "kneel_hug", "kneel_shoulder", "look_back", "kneel_scan", "kneel_talk", "run"])
 		p.ap.play("idle")
 		p.ap.seek(randf() * 2.0, true)
 	return p
@@ -45,7 +47,9 @@ func _process(dt: float) -> void:
 		return
 	var gp := global_position
 	if _last != Vector3.INF and dt > 0.0:
-		_speed = lerpf(_speed, Vector2(gp.x - _last.x, gp.z - _last.z).length() / dt, minf(dt * 10.0, 1.0))
+		var v := Vector2(gp.x - _last.x, gp.z - _last.z).length() / dt
+		if v < 20.0:          # faster than that is a teleport, not a step
+			_speed = lerpf(_speed, v, minf(dt * 10.0, 1.0))
 	_last = gp
 	if _shot != "":
 		if ap.current_animation == _shot and ap.is_playing():
@@ -59,7 +63,7 @@ func _process(dt: float) -> void:
 		elif pose in ["search", "still", "kneel_look"]:
 			want = "search_walk"
 		else:
-			want = "walk"
+			want = "run" if _speed > 2.3 and ap.has_animation("run") else "walk"
 	elif kneels:
 		if not _kneeled:
 			_kneeled = true
@@ -91,8 +95,11 @@ func _process(dt: float) -> void:
 			ap.play_backwards("kneel", 0.3)
 			return
 	if ap.current_animation != want:
-		ap.play(want, 0.4)
-	ap.speed_scale = clampf(_speed / 1.3, 0.6, 1.6) if want.ends_with("walk") else 1.0
+		ap.play(want, 0.28 if want == "run" or ap.current_animation == "run" else 0.4)
+	if want == "run":
+		ap.speed_scale = Gait.rate(model_name, "run", _speed, get_meta("glb"), 0.0, 0.6, 1.8)
+	else:
+		ap.speed_scale = clampf(_speed / 1.3, 0.6, 1.6) if want.ends_with("walk") else 1.0
 
 
 ## Talking when told to, or by itself whenever its own line is on screen.
@@ -111,6 +118,7 @@ func gesture(clip: String) -> void:
 func _play_shot(clip: String) -> void:
 	if ap and ap.has_animation(clip):
 		_shot = clip
+		ap.speed_scale = 1.0
 		ap.play(clip, 0.3)
 
 
