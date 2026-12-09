@@ -16,7 +16,11 @@ https://ckh7hfywbn-arch.github.io/Grub-Shooter/
 - Hands-on answers: exact steps, short summaries.
 
 ## Layout
-- `scripts/main.gd` — boot, flags, test runners (`_run_uitest`, `_run_storytest`, `_run_introtest`, movies), `respawn_player()`.
+- `scripts/main.gd` — boot, flags, test runners (`_run_uitest`, `_run_storytest`, `_run_introtest`, `_run_savetest`, movies),
+  `respawn_player()`, `apply_title_choice()` (New Game / Continue).
+- Save: `user://story.json` via `Story.load_save()` / `save()`. New Game = `Story.erase_save_file()` + `story.reset_progress()`;
+  any new saved field must also be reset there. Continue is offered for any valid save; a save from before the
+  opening is finished replays the opening with only the look kept (so opening rewards can't be granted twice).
 - `scripts/story/story.gd` — opening, hub, cutscenes, first Raider encounter (`_first_contact`, `_enc_reveal`,
   `_fight_tips`, `_on_story_raider_down`, `_enc_read_order`, `_enc_aftermath`), checkpoints, save/load.
 - `scripts/story/missions.gd` — mission system (`start_story`, `begin_fight`, `_complete` grants rewards once).
@@ -35,6 +39,8 @@ https://ckh7hfywbn-arch.github.io/Grub-Shooter/
   `godot --headless -- --storytest=/tmp/stt --freshstory` (add `--touch` for the phone path)
 - UI test: `godot --headless -- --uitest --nostory` (add `--touch`). Known pre-existing failure on touch:
   "POWER fires Obsidian Burst".
+- Save / New Game / Continue test (prints `SAVETEST DONE, fails=0`; restores your real save after):
+  `godot --headless -- --savetest`
 - Intro screenshots: `-- --introtest=DIR --introfrom=N --introto=N`
 - Movies: `godot -- --intromovie` / `--hubmovie` / `--debriefmovie` / `--encmovie --hub`
   with `--write-movie /tmp/x.avi --fixed-fps 30`, then `ffmpeg -i /tmp/x.avi -c:v libx264 -preset veryfast out.mp4`.

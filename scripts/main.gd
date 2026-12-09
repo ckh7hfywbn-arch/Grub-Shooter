@@ -28,7 +28,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var testing := false
 	for a in args:
-		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie" or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest="):
+		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie" or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest=") or a == "--savetest":
 			testing = true
 	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
 	pc_mode = (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) and not ("--touch" in args)
@@ -98,7 +98,7 @@ func _ready() -> void:
 
 	var story_on := not testing or "--story" in args
 	for a in args:
-		if a.begins_with("--storytest=") or a.begins_with("--introtest=") or a.begins_with("--shotlab=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie":
+		if a.begins_with("--storytest=") or a.begins_with("--introtest=") or a.begins_with("--shotlab=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie" or a == "--savetest":
 			story_on = true
 	if "--nostory" in args:
 		story_on = false
@@ -106,19 +106,22 @@ func _ready() -> void:
 		if loading:
 			loading.step(0.92, "Opening the cabin door")
 			await get_tree().process_frame
+		if "--savetest" in args:
+			_savetest_backup = _read_save_text()
+			_write_save_text(JSON.stringify(_SAVETEST_PROGRESS))
 		story = Story.new()
 		add_child(story)
 		story.setup(self)
 		GameSettings.apply(get_tree())
 		if "--freshstory" in args:
-			story.done = false
+			story.reset_progress()
 		if loading:
 			loading.finish()
 		if testing or skip_title_once:
 			skip_title_once = false
 			if pc_mode and not testing:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-			if not " ".join(OS.get_cmdline_user_args()).contains("--shotlab="):
+			if not " ".join(OS.get_cmdline_user_args()).contains("--shotlab=") and not "--savetest" in args:
 				story.run("--hub" in args)
 		else:
 			_show_title()
@@ -141,6 +144,8 @@ func _ready() -> void:
 			_run_shots(a.trim_prefix("--shots="))
 		elif a == "--uitest":
 			_run_uitest()
+		elif a == "--savetest":
+			_run_savetest()
 		elif a.begins_with("--pctest="):
 			_run_pctest(a.trim_prefix("--pctest="))
 		elif a.begins_with("--guppytest="):
@@ -187,20 +192,30 @@ func _show_title() -> void:
 	pause_menu.blocked = true
 	title = TitleScreen.new()
 	title.main = self
-	title.has_save = story.done
+	title.has_save = story.has_resumable_save()
+	title.save_done = story.done
 	add_child(title)
 	title.begin()
 	_fullscreen_tip(title)
 	var new_game: bool = await title.started
 	pause_menu.blocked = false
-	if new_game:
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(Story.SAVE_PATH))
-		story.done = false
-		story.stash = {}
-		story.outfit = "default"
+	apply_title_choice(new_game)
 	if pc_mode:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	story.run()
+
+
+## New Game or Continue, picked on the title screen.
+func apply_title_choice(new_game: bool) -> void:
+	if new_game:
+		# Wipe the file AND everything already loaded from it (Guppy's bond and
+		# skills, the mission board, pen Grubs, stash, outfit, seen things).
+		Story.erase_save_file()
+		story.reset_progress()
+	elif not story.done:
+		# A save from partway through the opening: the opening replays from the
+		# top, so only the look is kept (its rewards must not be granted twice).
+		story.reset_progress(true)
 
 
 ## Phones in a browser lose a big part of the screen to the browser's bars.
@@ -1645,4 +1660,118 @@ func _run_beamlook(dir: String) -> void:
 	await _snap(dir, "b3_fading")
 	await _wait(2.0)
 	await _snap(dir, "b4_after")
+	get_tree().quit()
+
+
+
+# ------------------------------------------------------------------ save test
+
+## A save from well into the game: everything New Game must wipe.
+const _SAVETEST_PROGRESS := {"done": true, "arsenal": true,
+	"grubs": {"guppy": {"name": "Guppy", "nickname": "Glassy", "bond": 88.0, "bp": 140,
+		"skills": {"damage": 2, "speed": 1, "return": 1, "charge": 2},
+		"variant": "nightglass", "missions": 7, "stars": 15}},
+	"missions": [{"type": "targets", "title": "TARGET RUN", "spot": 1, "done": true, "stars": 3},
+		{"type": "raider", "title": "GRABBER SWEEP", "spot": 2, "done": true, "stars": 2},
+		{"type": "rescue", "title": "CAGE BREAK", "spot": 0, "done": false, "stars": 0}],
+	"outfit": "default", "look": {"hair": "frost"}, "stash": {"scrap": 3, "shard": 1},
+	"seen": {"chest": true, "first_grub": true, "lab_hello": true}, "pen": [1, 1]}
+var _savetest_backup := ""
+
+
+func _read_save_text() -> String:
+	if not FileAccess.file_exists(Story.SAVE_PATH):
+		return ""
+	var f := FileAccess.open(Story.SAVE_PATH, FileAccess.READ)
+	return f.get_as_text() if f else ""
+
+
+func _write_save_text(text: String) -> void:
+	var f := FileAccess.open(Story.SAVE_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(text)
+		f.close()
+
+
+func _fresh_checks(tag: String, keep_look: bool) -> void:
+	var g: Dictionary = story.grubs.guppy
+	var f: Dictionary = GrubData.fresh().guppy
+	_check(tag + ": story not done", not story.done)
+	_check(tag + ": arsenal locked", not story.arsenal_unlocked)
+	_check(tag + ": Guppy bond fresh", float(g.bond) == float(f.bond))
+	_check(tag + ": Guppy BP fresh", int(g.bp) == 0)
+	_check(tag + ": Guppy skills fresh", JSON.stringify(g.skills) == JSON.stringify(f.skills))
+	_check(tag + ": Guppy nickname/missions/stars fresh", str(g.nickname) == "" and int(g.missions) == 0 and int(g.stars) == 0)
+	_check(tag + ": player uses fresh Guppy", player.grub == g and not player.burst_unlocked)
+	_check(tag + ": stash empty", story.stash.is_empty())
+	_check(tag + ": seen empty", story.seen.is_empty())
+	_check(tag + ": pen empty", story.pen_guests.is_empty() and story.lab._guests.is_empty())
+	_check(tag + ": lab residents kept", story.lab._grubs.size() > 0)
+	_check(tag + ": Ryder hidden in lab", not story.lab.ryder.visible)
+	_check(tag + ": no checkpoint", story.checkpoint == Vector2.ZERO)
+	var ml: Array = story.missions.list
+	var fresh_board := ml.size() == 3 and str(ml[0].type) == "raider" and str(ml[0].title) == "RAIDER PATROL"
+	for m: Dictionary in ml:
+		fresh_board = fresh_board and not bool(m.done) and int(m.stars) == 0
+	_check(tag + ": mission board fresh", fresh_board)
+	_check(tag + ": no mission running", not story.missions.is_active())
+	if keep_look:
+		_check(tag + ": look kept", str(story.look.hair) == "frost")
+	else:
+		_check(tag + ": look reset", JSON.stringify(story.look) == JSON.stringify(PlayerLook.defaults()) and story.outfit == "default")
+
+
+## Loads a well-progressed save, picks New Game, and checks nothing carries
+## over; then checks Continue on a mid-opening save and a broken save file.
+## Puts the real save file back afterwards. Prints SAVETEST DONE, fails=N.
+func _run_savetest() -> void:
+	await get_tree().process_frame
+	# 1. A finished-story save loads and offers Continue
+	_check("progressed save offers Continue", story.has_resumable_save())
+	_check("progressed save loaded: done", story.done)
+	_check("progressed save loaded: bond", float(story.grubs.guppy.bond) == 88.0)
+	_check("progressed save loaded: pen guests built", story.lab._guests.size() == 2)
+	_check("progressed save loaded: mission board", bool(story.missions.list[0].done))
+	# Continue keeps everything
+	apply_title_choice(false)
+	_check("Continue keeps a finished save", story.done and int(story.grubs.guppy.bp) == 140 and story.stash.size() == 2)
+	# 2. New Game wipes file and memory
+	apply_title_choice(true)
+	_check("New Game erases the save file", not FileAccess.file_exists(Story.SAVE_PATH))
+	_check("New Game: no Continue afterwards", not story.has_resumable_save())
+	_fresh_checks("New Game", false)
+	# a save right after New Game holds only fresh progress
+	story.save()
+	var d: Variant = JSON.parse_string(_read_save_text())
+	_check("save after New Game is fresh", d is Dictionary and not bool(d.done) and float(d.grubs.guppy.bond) == float(GrubData.fresh().guppy.bond) and (d.stash as Dictionary).is_empty() and (d.pen as Array).is_empty())
+	# 3. A save from partway through the opening: Continue is offered, the
+	# opening replays with fresh progress, only the look is kept
+	var mid: Dictionary = _SAVETEST_PROGRESS.duplicate(true)
+	mid.done = false
+	mid.pen = []
+	_write_save_text(JSON.stringify(mid))
+	story.load_save()
+	_check("mid-opening save offers Continue", story.has_resumable_save() and not story.done)
+	apply_title_choice(false)
+	_fresh_checks("Continue mid-opening", true)
+	# 4. A broken file is not a save
+	_write_save_text("{not json")
+	story.reset_progress()
+	story.load_save()
+	_check("broken save: no Continue", not story.has_resumable_save())
+	_check("broken save: nothing loaded", not story.done and float(story.grubs.guppy.bond) == float(GrubData.fresh().guppy.bond))
+	# 5. A mission list that isn't one is ignored
+	var bad: Dictionary = _SAVETEST_PROGRESS.duplicate(true)
+	bad.missions = [1, 2, 3]
+	_write_save_text(JSON.stringify(bad))
+	story.reset_progress()
+	story.load_save()
+	_check("bad mission list ignored", story.mission_list_saved.is_empty())
+	# 6. Restart Story's erase
+	Story.erase_save_file()
+	_check("erase removes the file", not FileAccess.file_exists(Story.SAVE_PATH))
+	# put the real save back
+	if _savetest_backup != "":
+		_write_save_text(_savetest_backup)
+	print("SAVETEST DONE, fails=", _fails)
 	get_tree().quit()

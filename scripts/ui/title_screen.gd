@@ -6,6 +6,7 @@ extends MenuScreen
 signal started(new_game: bool)
 
 var has_save := false
+var save_done := false   # the save is past the opening (Continue goes to the cabin)
 var cam: Camera3D
 var _orbit := 0.0
 var _confirm_new := false
@@ -38,13 +39,14 @@ func begin() -> void:
 func _fill_main() -> void:
 	_confirm_new = false
 	if has_save:
-		add_button("CONTINUE", func(): _start(false), K.TEAL, "Back to the cabin")
+		add_button("CONTINUE", func(): _start(false), K.TEAL,
+				"Back to the cabin" if save_done else "Back to the opening, your look is kept")
 	var ng := add_button("NEW GAME", func(): pass, K.VIOLET, "Start from the opening")
 	ng.pressed.connect(func():
 		if has_save and not _confirm_new:
 			_confirm_new = true
 			ng.text = "START OVER?"
-			ng.sub = "Press again. Your stash and outfit reset."
+			ng.sub = "Press again. All progress is erased."
 			ng.accent = K.DANGER
 			return
 		_start(true))

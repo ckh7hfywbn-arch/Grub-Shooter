@@ -100,12 +100,23 @@ func setup(m: Node) -> void:
 
 # ------------------------------------------------------------------ save
 
+## True only when story.json was read and parsed into a real save this run.
+## The title screen offers Continue from this, not from `done`.
+var save_valid := false
+
+
 func load_save() -> void:
+	save_valid = false
 	if not FileAccess.file_exists(SAVE_PATH):
 		return
 	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if f == null:
+		push_warning("Save could not be opened: %s" % SAVE_PATH)
+		return
 	var d: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
 	if d is Dictionary:
+		save_valid = true
 		done = bool(d.get("done", false))
 		arsenal_unlocked = bool(d.get("arsenal", false))
 		var gs: Variant = d.get("grubs", null)
@@ -116,7 +127,7 @@ func load_save() -> void:
 					gs.guppy[k] = base.guppy[k]
 			grubs = gs
 		var ml: Variant = d.get("missions", [])
-		if ml is Array:
+		if ml is Array and _missions_ok(ml):
 			mission_list_saved = ml
 		outfit = str(d.get("outfit", "default"))
 		look = PlayerLook.normalize(d.get("look", outfit))
@@ -137,6 +148,68 @@ func save() -> void:
 	if f:
 		f.store_string(JSON.stringify({"done": done, "arsenal": arsenal_unlocked, "grubs": grubs,
 				"missions": missions.list if missions else [], "outfit": outfit, "look": look, "stash": stash, "seen": seen, "pen": pen_guests}))
+		f.close()
+		save_valid = true
+
+
+## A saved mission list is only reused if it looks like one Missions made.
+func _missions_ok(ml: Array) -> bool:
+	if ml.size() != 3:
+		return false
+	for m: Variant in ml:
+		if not (m is Dictionary) or not Missions.TYPES.has(str((m as Dictionary).get("type", ""))):
+			return false
+	return true
+
+
+## Is there a save worth offering Continue for?
+func has_resumable_save() -> bool:
+	return save_valid and FileAccess.file_exists(SAVE_PATH)
+
+
+## Removes story.json. If the platform won't delete it (some browser storage),
+## it is overwritten with an empty save so nothing old can be loaded back.
+static func erase_save_file() -> void:
+	if FileAccess.file_exists(SAVE_PATH):
+		DirAccess.remove_absolute(SAVE_PATH)
+	if FileAccess.file_exists(SAVE_PATH):
+		var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+		if f:
+			f.store_string("{}")
+			f.close()
+
+
+## Puts every piece of saved progression back to a brand-new game, in memory
+## and in the world (pen Grubs, mission board, outfit, Guppy's bond and skills).
+## keep_look keeps only the outfit/look choice (cosmetic, grants nothing).
+func reset_progress(keep_look: bool = false) -> void:
+	done = false
+	arsenal_unlocked = false
+	grubs = GrubData.fresh()
+	stash = {}
+	carried = {}
+	seen = {}
+	pen_guests = []
+	capsules = 0
+	checkpoint = Vector2.ZERO
+	checkpoint_yaw = 0.0
+	mission_list_saved = []
+	if not keep_look:
+		outfit = "default"
+		look = PlayerLook.defaults()
+	if main:
+		main.player.set_outfit(outfit)
+		main.player.set_look(look)
+		main.player.apply_grub(grubs.guppy)
+	if lab:
+		lab.clear_guests()
+		lab.ryder.visible = false
+	if missions:
+		if missions.is_active():
+			missions.abandon()
+		missions.generate(true)
+	if home:
+		home.show_loot_glow(false)
 
 
 # ------------------------------------------------------------------ flow

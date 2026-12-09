@@ -17,6 +17,7 @@ var computer_pos := Vector3(-5.6, 0, -6.1)
 var symbol_screen: MeshInstance3D
 var _static: StaticBody3D
 var _grubs: Array[Dictionary] = []
+var _guests: Array[Dictionary] = []   # Grubs you brought home (cleared by New Game)
 var _rng := RandomNumberGenerator.new()
 const PEN_MIN := Vector2(2.1, -4.3)
 const PEN_MAX := Vector2(7.1, -0.4)
@@ -245,7 +246,20 @@ func add_guest(body: Color, glow: Color) -> void:
 	g.scale = Vector3.ONE * 0.95
 	var p := Vector3(_rng.randf_range(PEN_MIN.x + 0.5, PEN_MAX.x - 0.5), 0.08, _rng.randf_range(PEN_MIN.y + 0.5, PEN_MAX.y - 0.5))
 	g.position = p
-	_grubs.append({"node": g, "target": p, "wait": 0.5, "speed": 0.55})
+	var entry := {"node": g, "target": p, "wait": 0.5, "speed": 0.55}
+	_grubs.append(entry)
+	_guests.append(entry)
+
+
+## Empties the pen (New Game): every guest Grub leaves.
+## The Grubs that live in the lab from the start stay.
+func clear_guests() -> void:
+	for g: Dictionary in _guests:
+		var n: Variant = g.get("node")
+		if n is Node and is_instance_valid(n):
+			(n as Node).queue_free()
+		_grubs.erase(g)
+	_guests.clear()
 
 
 func _process(dt: float) -> void:

@@ -47,7 +47,7 @@ func _fill_main() -> void:
 			restart.text = "PRESS AGAIN TO RESTART"
 			restart.accent = K.DANGER
 			return
-		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://story.json"))
+		Story.erase_save_file()
 		main.skip_title_once = true
 		get_tree().paused = false
 		get_tree().reload_current_scene())
