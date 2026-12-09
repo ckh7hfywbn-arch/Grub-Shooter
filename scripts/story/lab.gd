@@ -239,6 +239,15 @@ func build() -> void:
 	Prop.make(self, "can", Vector3(-7.6, 1.1, -1.9), Color(1.0, 0.6, 0.25), true)
 
 
+## A Grub you brought home moves into the pen.
+func add_guest(body: Color, glow: Color) -> void:
+	var g := GrubModel.build(self, body, glow, false, 1.6)
+	g.scale = Vector3.ONE * 0.95
+	var p := Vector3(_rng.randf_range(PEN_MIN.x + 0.5, PEN_MAX.x - 0.5), 0.08, _rng.randf_range(PEN_MIN.y + 0.5, PEN_MAX.y - 0.5))
+	g.position = p
+	_grubs.append({"node": g, "target": p, "wait": 0.5, "speed": 0.55})
+
+
 func _process(dt: float) -> void:
 	for g: Dictionary in _grubs:
 		var n: Node3D = g.node

@@ -35,6 +35,27 @@ var _char_mats := {}
 var _one_shot := ""      # "shoot" / "hit" playing over the base loop
 var _moving := false
 var mask := ""
+## Story control: he doesn't notice you on his own; the story says when.
+var scripted := false
+## While scripted: lean (bent over his work) and a clip to hold.
+var pose_lean := 0.0
+var force_anim := ""
+## Gentler numbers for the very first fight.
+var tutorial := false
+## Where he's working from; he won't wander further than `leash` from it.
+var home := Vector3.ZERO
+var leash := 0.0
+signal winding_up
+signal fired
+var _windup := 0.0
+var _glow: MeshInstance3D
+var _glow_light: OmniLight3D
+var _los_t := 0.0
+var _blocked := 0.0
+var _stuck_t := 0.0
+var _stuck_from := Vector3.ZERO
+var _unstick := Vector3.ZERO
+var _unstick_t := 0.0
 
 
 func _ready() -> void:
@@ -51,6 +72,19 @@ func _ready() -> void:
 	_build_hurtbox()
 	_build_model()
 	_try_real_model()
+	# the tell: his rock Grub glows hot in his hand before every shot
+	_glow = MeshInstance3D.new()
+	_glow.mesh = Mat.sphere(0.16, 10, 6)
+	_glow.material_override = Mat.glow(Color(1.0, 0.45, 0.1), Color(1.0, 0.5, 0.1), 4.0)
+	_glow.visible = false
+	_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_glow)
+	_glow.top_level = true
+	_glow_light = OmniLight3D.new()
+	_glow_light.light_color = Color(1.0, 0.5, 0.15)
+	_glow_light.omni_range = 4.0
+	_glow_light.light_energy = 0.0
+	_glow.add_child(_glow_light)
 
 
 ## Hitbox for Grub shots. Bigger than the movement capsule so it covers his
@@ -189,10 +223,12 @@ func _physics_process(dt: float) -> void:
 		velocity.z = 0
 		move_and_slide()
 		return
+	if global_position.y < -30.0 and home != Vector3.ZERO:
+		reset_to(home)
 	var to := player.global_position - global_position
 	to.y = 0
 	var d := to.length()
-	if state == "idle" and d < 30.0:
+	if state == "idle" and d < 30.0 and not scripted:
 		_engage()
 	var moving := false
 	if state == "fight" and player.alive:
@@ -200,7 +236,13 @@ func _physics_process(dt: float) -> void:
 		var fwd := to.normalized()
 		var side := Vector3(-fwd.z, 0, fwd.x)
 		var want := Vector3.ZERO
-		if d > 15.0:
+		# can he see you? behind a tree or a rock you're safe, and he moves to flank
+		_los_t -= dt
+		if _los_t <= 0.0:
+			_los_t = 0.2
+			_blocked = 0.0 if _can_see() else _blocked + 0.2
+		var hidden := _blocked > 0.0
+		if d > 15.0 or _blocked > 2.5:
 			want += fwd
 		elif d < 8.0:
 			want -= fwd
@@ -208,15 +250,50 @@ func _physics_process(dt: float) -> void:
 		if _strafe_t <= 0.0:
 			_strafe *= -1.0
 			_strafe_t = randf_range(1.2, 2.6)
-		want += side * _strafe * 0.8
+		want += side * _strafe * (1.2 if hidden else 0.8)
+		# never drift off from his post
+		if leash > 0.0:
+			var back := home - global_position
+			back.y = 0.0
+			if back.length() > leash:
+				want += back.normalized() * 1.5
+		# stuck on a tree? slide off sideways for a moment
+		if _unstick_t > 0.0:
+			_unstick_t -= dt
+			want = _unstick
+		_stuck_t += dt
+		if _stuck_t > 1.0:
+			if want.length() > 0.3 and global_position.distance_to(_stuck_from) < 0.35:
+				_strafe *= -1.0
+				_unstick = (side * _strafe + Vector3(randf_range(-0.5, 0.5), 0, randf_range(-0.5, 0.5))).normalized()
+				_unstick_t = 0.8
+			_stuck_t = 0.0
+			_stuck_from = global_position
+		# he plants his feet while winding up: that's your cue
+		if _windup > 0.0:
+			want *= 0.15
 		var spd := MOVE_SPEED * (0.25 if _stagger > 0.0 else 1.0)
 		velocity.x = want.x * spd + _knock.x
 		velocity.z = want.z * spd + _knock.z
 		moving = want.length() > 0.1
-		_shoot_t -= dt * (0.0 if _stagger > 0.0 else 1.0)
-		if _shoot_t <= 0.0:
-			_shoot_t = randf_range(1.8, 2.6)
-			_shoot()
+		if _windup > 0.0:
+			_windup -= dt
+			if _stagger > 0.0:
+				_cancel_windup()
+				_shoot_t = 0.8
+			elif _windup <= 0.0:
+				_glow.visible = false
+				_glow_light.light_energy = 0.0
+				if _can_see():
+					_shoot()
+				_shoot_t = randf_range(2.6, 3.4) if tutorial else randf_range(1.8, 2.6)
+		else:
+			_shoot_t -= dt * (0.0 if _stagger > 0.0 else 1.0)
+			if _shoot_t <= 0.0:
+				if hidden:
+					_shoot_t = 0.4
+				else:
+					_start_windup()
 	else:
 		velocity.x = _knock.x
 		velocity.z = _knock.z
@@ -232,6 +309,12 @@ func _physics_process(dt: float) -> void:
 
 func _process(dt: float) -> void:
 	_flash = maxf(_flash - dt * 4.0, 0.0)
+	if _glow.visible:
+		var total := 0.85 if tutorial else 0.6
+		var k := 1.0 - clampf(_windup / total, 0.0, 1.0)
+		_glow.global_position = _hand.global_position
+		_glow.scale = Vector3.ONE * (0.5 + k * 1.1 + sin(Time.get_ticks_msec() * 0.04) * 0.08)
+		_glow_light.light_energy = 1.0 + k * 5.0
 	if _real:
 		CharMat.set_flash(_char_mats, _flash * 0.7)
 		_drive_anim()
@@ -242,7 +325,7 @@ func _process(dt: float) -> void:
 	_arm.rotation.x = lerpf(_arm.rotation.x, 0.0, minf(dt * 6.0, 1.0))
 	if alive:
 		# recoil back from a hit, then straighten up
-		_model.rotation.x = lerpf(_model.rotation.x, 0.0, minf(dt * 7.0, 1.0))
+		_model.rotation.x = lerpf(_model.rotation.x, pose_lean, minf(dt * 5.0, 1.0))
 		_model.rotation.z = lerpf(_model.rotation.z, 0.0, minf(dt * 7.0, 1.0))
 
 
@@ -252,7 +335,9 @@ func _drive_anim() -> void:
 	if _anim == null or not alive or _one_shot != "":
 		return
 	var want := "idle"
-	if state == "fight":
+	if force_anim != "" and state != "fight":
+		want = force_anim
+	elif state == "fight":
 		want = "aim_walk" if _moving else "aim_idle"
 	elif _moving:
 		want = "walk"
@@ -272,14 +357,42 @@ func _engage() -> void:
 	if state == "fight":
 		return
 	state = "fight"
+	pose_lean = 0.0
+	force_anim = ""
 	main.on_raider_engaged()
+
+
+func _can_see() -> bool:
+	if player == null:
+		return false
+	var from := global_position + Vector3(0, 1.5, 0)
+	var q := PhysicsRayQueryParameters3D.create(from, player.global_position + Vector3(0, 1.4, 0), 1)
+	q.exclude = [get_rid(), player.get_rid()]
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
+func _start_windup() -> void:
+	_windup = 0.85 if tutorial else 0.6
+	_glow.visible = true
+	_glow.global_position = _hand.global_position
+	if main and main.sfx:
+		main.sfx.play_at("windup", global_position + Vector3(0, 1.4, 0), 2.0 if tutorial else -2.0, 0.03)
+	winding_up.emit()
+
+
+func _cancel_windup() -> void:
+	_windup = 0.0
+	_glow.visible = false
+	_glow_light.light_energy = 0.0
 
 
 func _shoot() -> void:
 	var from := _hand.global_position
+	var spread := 0.5 if tutorial else 0.9
 	var target := player.global_position + Vector3(0, 1.3, 0) + Vector3(
-			randf_range(-1, 1), randf_range(-0.4, 0.8), randf_range(-1, 1)) * 0.9
-	main.spawn_shot(from, (target - from).normalized(), 24.0, false, 8.0, false, self)
+			randf_range(-1, 1), randf_range(-0.4, 0.8), randf_range(-1, 1)) * spread
+	main.spawn_shot(from, (target - from).normalized(), 15.0 if tutorial else 24.0, false, 6.0 if tutorial else 8.0, false, self)
+	fired.emit()
 	_arm.rotation.x = 0.45
 	_play_once("shoot")
 
@@ -326,6 +439,7 @@ func blast(from: Vector3, dmg: float) -> void:
 
 func _die() -> void:
 	alive = false
+	_cancel_windup()
 	if _real:
 		_play_once("death", 0.05)
 		defeated.emit()
@@ -339,6 +453,11 @@ func _die() -> void:
 ## Out of play: hidden far away until a mission needs him.
 func park() -> void:
 	reset_to(Vector3(0, -400, 0))
+	scripted = false
+	tutorial = false
+	pose_lean = 0.0
+	force_anim = ""
+	home = Vector3.ZERO
 	alive = false
 	visible = false
 	set_physics_process(false)
@@ -349,13 +468,19 @@ func activate(pos: Vector3) -> void:
 	visible = true
 	set_physics_process(true)
 	reset_to(pos)
+	home = pos
+	leash = 16.0
 
 
 func reset_to(pos: Vector3) -> void:
 	global_position = pos
+	velocity = Vector3.ZERO
 	health = max_health
 	alive = true
 	state = "idle"
+	_cancel_windup()
+	_blocked = 0.0
+	_unstick_t = 0.0
 	_one_shot = ""
 	if _anim:
 		_anim.play("idle")

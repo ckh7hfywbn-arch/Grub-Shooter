@@ -76,6 +76,9 @@ func setup(m: Node) -> void:
 	main.add_child(lab)
 	lab.build()
 	lab.ryder.visible = done
+	for gi in pen_guests:
+		var pc: Array = PEN_COLORS[int(gi) % PEN_COLORS.size()]
+		lab.add_guest(pc[0], pc[1])
 	missions = Missions.new()
 	add_child(missions)
 	missions.setup(self)
@@ -89,6 +92,7 @@ func setup(m: Node) -> void:
 	add_child(computer)
 	main.raider.park()
 	interacted.connect(_dispatch)
+	main.raider.defeated.connect(_on_story_raider_down)
 	main.raider.defeated.connect(func():
 		var at: Vector3 = main.raider.global_position
 		get_tree().create_timer(2.0).timeout.connect(func(): _spawn_loot(at)))
@@ -117,6 +121,9 @@ func load_save() -> void:
 		outfit = str(d.get("outfit", "default"))
 		look = PlayerLook.normalize(d.get("look", outfit))
 		outfit = look.color
+		var pg: Variant = d.get("pen", [])
+		if pg is Array:
+			pen_guests = pg
 		var sn: Variant = d.get("seen", {})
 		if sn is Dictionary:
 			seen = sn
@@ -129,7 +136,7 @@ func save() -> void:
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify({"done": done, "arsenal": arsenal_unlocked, "grubs": grubs,
-				"missions": missions.list if missions else [], "outfit": outfit, "look": look, "stash": stash, "seen": seen}))
+				"missions": missions.list if missions else [], "outfit": outfit, "look": look, "stash": stash, "seen": seen, "pen": pen_guests}))
 
 
 # ------------------------------------------------------------------ flow
@@ -180,6 +187,53 @@ func debrief_movie() -> void:
 	grubs.guppy.bond = 51.0
 	await _range_debrief()
 	await get_tree().create_timer(1.0).timeout
+	get_tree().quit()
+
+
+## Dev: the first-contact reveal and aftermath, for a movie.
+func enc_movie() -> void:
+	await get_tree().create_timer(1.5).timeout
+	main.world.set_mood("day")
+	var p: Player = main.player
+	p.armed = true
+	p.set_drawn(true)
+	_to_woods()
+	_range_ryder = RyderArt.build(main)
+	_range_ryder.global_position = _gp(RANGE_RYDER)
+	Attention.add(_range_ryder, 0.7)
+	missions.generate(true)
+	missions.start_story()
+	_build_encounter()
+	p.global_position = _gp(Vector2(-3.0, -27.0)) + Vector3(0, 0.1, 0)
+	p.yaw = 0.05
+	p.rotation.y = p.yaw
+	var walk := create_tween()
+	walk.tween_method(func(v: float):
+		var at := _gp(Vector2(-3.0 - v * 0.8, -27.0 - v * 6.0))
+		p.global_position = at + Vector3(0, 0.1, 0), 0.0, 1.0, 5.0)
+	_first_contact()
+	while missions._stage != "fight":
+		await get_tree().process_frame
+	await get_tree().create_timer(4.0).timeout
+	main.raider.take_damage(500)
+	await get_tree().create_timer(3.4).timeout
+	p.global_position = missions.cage_pos() + Vector3(0, 0.1, 2.6)
+	p.yaw = 0.0
+	p.rotation.y = 0.0
+	interacted.emit("cage")
+	while not main.moments.is_showing_results():
+		await get_tree().process_frame
+	await get_tree().create_timer(2.5).timeout
+	main.moments._close_results()
+	while _enc_phase != "after":
+		await get_tree().process_frame
+	await get_tree().create_timer(1.0).timeout
+	interacted.emit("satchel")
+	while not done and _enc_phase != "":
+		await get_tree().process_frame
+		if not _cutscene and _enc_phase == "read" and _follower == null:
+			break
+	await get_tree().create_timer(40.0).timeout
 	get_tree().quit()
 
 
@@ -1244,13 +1298,12 @@ func _wake_and_tutorial() -> void:
 	p.frozen = true
 	await _blaster_handoff()
 	await _range()
-	# The first real fight
-	await mission_wrapped
-	await _back_to_ryder()
+	# The first real fight: a story encounter, not a job from the computer
+	await _first_contact()
 	done = true
 	arsenal_unlocked = true
 	save()
-	main.hud.banner("HOME IS YOURS", "Jobs post to the lab computer", "victory", 3.4)
+	main.hud.banner("HOME IS YOURS", "More jobs post to the lab computer", "victory", 3.4)
 	ui.set_objective("")
 	await _hub_loop("")
 
@@ -1463,20 +1516,488 @@ func _range() -> void:
 	for t in _range_targets:
 		if is_instance_valid(t) and t.up:
 			t.drop()
-	await _wait(0.8)
-	main.sfx.play("alert", -10.0, 0.0)
-	_face(_range_ryder, _gp(Vector2(-4, -46)), 0.6)
-	_aim_attention(_range_ryder, _gp(Vector2(-4, -46)) + Vector3(0, 1.6, 0))
-	ui.bark("RYDER", "...Hear that?", 2.0)
-	await _wait(2.2)
-	_gesture(_range_ryder, "point")
-	ui.bark("RYDER", "Grub Grabber. They cage Grubs and sell them off like scrap.", 3.8)
-	await _wait(3.8)
-	ui.bark("RYDER", "He's alone, and he's close. Go run him off. I'll be right here.", 3.8)
-	_clear_range_targets()
 	missions.generate(true)
-	missions.start(0)
+	missions.start_story()
+	_build_encounter()
+	await _wait(1.0)
+	var S := _enc_spot()
+	main.sfx.play_at("metal_clank", S + Vector3(0, 1, 0), 6.0, 0.02)
+	await _wait(0.5)
+	p.guppy_react("hurt")
+	main.sfx.play("guppy_alarm", -4.0)
+	_face(_range_ryder, S, 0.6)
+	_aim_attention(_range_ryder, S + Vector3(0, 1.6, 0))
+	ui.bark("RYDER", "...Hear that?", 2.0)
+	await _wait(2.4)
+	main.sfx.play_at("metal_clank", S + Vector3(0, 1, 0), 6.0, 0.02)
+	ui.bark("RYDER", "That's metal. Nobody out here works metal.", 3.0)
+	await _wait(3.0)
+	_gesture(_range_ryder, "point")
+	ui.bark("RYDER", "Go see. Stay in the trees, and don't let it see you first. I'm right behind you.", 4.4)
+	_clear_range_targets()
 	_aim_attention(_range_ryder, null)
+
+
+# ------------------------------------------------------------------ first contact
+
+var checkpoint := Vector2.ZERO
+var checkpoint_yaw := 0.0
+var _enc_nodes: Array[Node] = []
+var _enc_lamp: OmniLight3D
+var _satchel: Node3D
+var _follower: Node3D
+var _enc_phase := ""
+const ENC_TRAIL := Vector2(-0.8, -25.0)
+const ENC_TRAP := Vector2(-3.2, -31.5)
+
+
+func _enc_spot() -> Vector3:
+	return _gp(Missions.STORY_SPOT)
+
+
+func _enc_add(n: Node3D, at: Vector3) -> Node3D:
+	main.add_child(n)
+	n.global_position = at
+	_enc_nodes.append(n)
+	return n
+
+
+## Everything the first Raider leaves lying around: tracks, a sprung trap,
+## his work lamp, his crew's crates and radio, and rocks to hide behind.
+func _build_encounter() -> void:
+	var S := _enc_spot()
+	var dark := Mat.std(Color(0.08, 0.07, 0.08), 0.95)
+	var iron := Mat.std(Color(0.25, 0.22, 0.2), 0.5, 0.7)
+	var rust := Mat.std(Color(0.55, 0.28, 0.12), 0.6, 0.4)
+	var crate_m := Mat.std(Color(0.42, 0.3, 0.17), 0.85)
+	# 1. the trail: boot prints, crushed glow-bulbs, flattened grass
+	var trail := _enc_add(Node3D.new(), _gp(ENC_TRAIL))
+	for i in 7:
+		var side := 0.22 * (1 if i % 2 == 0 else -1)
+		var at := Vector3(-0.35 * i + side, 0, -1.15 * i)
+		var pr := Mat.mesh(trail, Mat.box(Vector3(0.2, 0.03, 0.42)), dark)
+		pr.global_position = main.world.ground_point(trail.global_position.x + at.x, trail.global_position.z + at.z) + Vector3(0, 0.02, 0)
+		pr.rotation.y = 0.28
+	for i in 6:
+		var b := Mat.mesh(trail, Mat.sphere(0.09, 8, 5), Mat.glow(Color(0.3, 0.9, 0.7) * 0.4, Color(0.3, 1.0, 0.8), 1.2))
+		b.position = Vector3(randf_range(-0.9, 0.9), 0.04, randf_range(-3.5, 0.5))
+		b.scale = Vector3(1.4, 0.35, 1.4)
+	var flat := Mat.mesh(trail, Mat.box(Vector3(1.6, 0.02, 7.0)), Mat.std(Color(0.16, 0.3, 0.24), 1.0))
+	flat.position = Vector3(-1.0, 0.03, -3.0)
+	flat.rotation.y = 0.28
+	# 2. a sprung trap, tipped over, empty, with a crew tag
+	var trap := _enc_add(Node3D.new(), _gp(ENC_TRAP))
+	trap.rotation = Vector3(0, 0.7, 1.4)
+	trap.position.y += 0.35
+	Mat.mesh(trap, Mat.box(Vector3(0.7, 0.06, 0.7)), rust, Vector3(0, -0.32, 0))
+	Mat.mesh(trap, Mat.box(Vector3(0.7, 0.06, 0.7)), rust, Vector3(0, 0.32, 0))
+	for k in 4:
+		for bp: Vector3 in [Vector3(0.32, 0, -0.27 + k * 0.18), Vector3(-0.32, 0, -0.27 + k * 0.18)]:
+			Mat.mesh(trap, Mat.cyl(0.02, 0.02, 0.62, 5), iron, bp)
+	var tag := Label3D.new()
+	tag.text = "C-4"
+	tag.font_size = 48
+	tag.pixel_size = 0.004
+	tag.modulate = Color(1.0, 0.8, 0.2)
+	tag.outline_size = 8
+	tag.position = Vector3(0, 0.0, 0.37)
+	trap.add_child(tag)
+	# 3. his camp at the clearing: lamp, crates, radio, two empty cages
+	var lamp := _enc_add(Node3D.new(), S + Vector3(1.8, 0, 0.4))
+	Mat.mesh(lamp, Mat.cyl(0.04, 0.05, 1.9, 6), iron, Vector3(0, 0.95, 0))
+	Mat.mesh(lamp, Mat.sphere(0.16, 10, 6), Mat.glow(Color(1, 0.6, 0.2), Color(1, 0.6, 0.25), 4.0), Vector3(0, 1.95, 0))
+	_enc_lamp = OmniLight3D.new()
+	_enc_lamp.light_color = Color(1.0, 0.6, 0.25)
+	_enc_lamp.light_energy = 3.0
+	_enc_lamp.omni_range = 10.0
+	_enc_lamp.shadow_enabled = false
+	_enc_lamp.position = Vector3(0, 1.95, 0)
+	lamp.add_child(_enc_lamp)
+	var camp := _enc_add(Node3D.new(), S + Vector3(-2.1, 0, -0.3))
+	camp.rotation.y = 0.35
+	Mat.mesh(camp, Mat.box(Vector3(1.1, 0.7, 0.8)), crate_m, Vector3(0, 0.35, 0))
+	Mat.mesh(camp, Mat.box(Vector3(0.9, 0.55, 0.7)), crate_m, Vector3(0.1, 0.98, 0))
+	var sten := Label3D.new()
+	sten.text = "CREW 4\nLIVE STOCK"
+	sten.font_size = 40
+	sten.pixel_size = 0.0035
+	sten.modulate = Color(0.95, 0.85, 0.6)
+	sten.outline_size = 0
+	sten.position = Vector3(0, 0.4, 0.41)
+	camp.add_child(sten)
+	for k in 2:
+		var c := Node3D.new()
+		camp.add_child(c)
+		c.position = Vector3(-1.0, 0.25 + k * 0.52, 0.1)
+		Mat.mesh(c, Mat.box(Vector3(0.5, 0.04, 0.5)), rust, Vector3(0, -0.24, 0))
+		Mat.mesh(c, Mat.box(Vector3(0.5, 0.04, 0.5)), rust, Vector3(0, 0.24, 0))
+		for bx in [-0.22, 0.0, 0.22]:
+			Mat.mesh(c, Mat.cyl(0.015, 0.015, 0.46, 5), iron, Vector3(bx, 0, 0.23))
+			Mat.mesh(c, Mat.cyl(0.015, 0.015, 0.46, 5), iron, Vector3(bx, 0, -0.23))
+	var radio := Node3D.new()
+	camp.add_child(radio)
+	radio.position = Vector3(0.15, 1.35, 0.0)
+	Mat.mesh(radio, Mat.box(Vector3(0.36, 0.2, 0.16)), Mat.std(Color(0.18, 0.2, 0.16), 0.6, 0.3))
+	Mat.mesh(radio, Mat.cyl(0.008, 0.008, 0.5, 4), iron, Vector3(0.12, 0.35, 0))
+	var led := Mat.mesh(radio, Mat.sphere(0.025, 6, 4), Mat.glow(Color(1, 0.1, 0.1), Color(1, 0.15, 0.1), 5.0), Vector3(-0.1, 0.04, 0.09))
+	led.name = "Led"
+	# 4. cover between the treeline and his camp
+	for r: Vector3 in [Vector3(-5.0, 0, 6.5), Vector3(4.5, 0, 8.0), Vector3(3.2, 0, 12.8), Vector3(-7.0, 0, 11.5)]:
+		var rk := _enc_add(StaticBody3D.new(), main.world.ground_point(S.x + r.x, S.z + r.z))
+		(rk as StaticBody3D).collision_layer = 1
+		var rad := randf_range(1.15, 1.35)
+		var mi := MeshInstance3D.new()
+		mi.mesh = RockGen.mesh(140 + _enc_nodes.size())
+		mi.material_override = RockGen.material()
+		mi.scale = Vector3(rad * 1.5, rad * 1.25, rad * 1.2)
+		mi.rotation.y = randf() * TAU
+		rk.add_child(mi)
+		var cs := CollisionShape3D.new()
+		var sh := SphereShape3D.new()
+		sh.radius = rad
+		cs.shape = sh
+		cs.position = Vector3(0, rad * 0.55, 0)
+		rk.add_child(cs)
+	# the Raider, bent over his work with his back to the woods
+	var rd: Raider = main.raider
+	rd.rotation.y = 0.0
+	rd.pose_lean = -0.42
+	rd.force_anim = "idle"
+
+
+func _clear_encounter() -> void:
+	for n in _enc_nodes:
+		if is_instance_valid(n):
+			n.queue_free()
+	_enc_nodes.clear()
+	if _satchel and is_instance_valid(_satchel):
+		_satchel.queue_free()
+	_satchel = null
+
+
+## The woods sound wrong: clanking, a radio, a Grub crying out.
+func _enc_ambience() -> void:
+	var S := _enc_spot()
+	var rd: Raider = main.raider
+	var n := 0
+	while _enc_phase == "stalk":
+		await _wait(randf_range(2.2, 3.8))
+		if _enc_phase != "stalk":
+			break
+		n += 1
+		if n % 3 == 0:
+			main.sfx.play_at("wild_squeak", S + Vector3(0, 0.5, 0), 2.0)
+		elif n % 5 == 0:
+			main.sfx.play_at("radio", S + Vector3(-2.0, 1.4, -0.3), 0.0, 0.0)
+		else:
+			main.sfx.play_at("metal_clank", S + Vector3(0, 0.8, 0), 3.0)
+			# he's working at something
+			rd.pose_lean = -0.6
+			get_tree().create_timer(0.25).timeout.connect(func():
+				if rd.scripted:
+					rd.pose_lean = -0.42)
+		if _enc_lamp and is_instance_valid(_enc_lamp):
+			_enc_lamp.light_energy = randf_range(2.2, 3.4)
+
+
+func _first_contact() -> void:
+	var p: Player = main.player
+	var S := _enc_spot()
+	var rd: Raider = main.raider
+	checkpoint = Vector2(-3.5, -34.0)
+	checkpoint_yaw = 0.0
+	_enc_phase = "stalk"
+	_enc_ambience()
+	ui.set_objective("Find what's making that sound")
+	# the trail (optional beats; the reveal is the gate)
+	var saw_trail := false
+	var saw_trap := false
+	while true:
+		await get_tree().process_frame
+		var pp := Vector2(p.global_position.x, p.global_position.z)
+		if not saw_trail and pp.distance_to(ENC_TRAIL) < 5.0:
+			saw_trail = true
+			main.sfx.play("guppy_alarm", -6.0)
+			p.guppy_react("hurt")
+			ui.bark("YOU", "Boot prints. Heavy ones, heading north... and they crushed everything.", 4.0)
+		if not saw_trap and pp.distance_to(ENC_TRAP) < 4.5:
+			saw_trap = true
+			main.sfx.play_at("branch_snap", S + Vector3(0, 1, 6), 0.0)
+			ui.bark("YOU", "A Grub trap. Sprung and empty. 'C-4'... ?", 3.6)
+			ui.set_objective("Follow the light")
+		var d := p.global_position.distance_to(S)
+		if rd.state == "fight":
+			break   # you opened fire first: no reveal, straight into it
+		if d < 17.0 and place == "woods":
+			await _enc_reveal()
+			break
+	_enc_phase = "fight"
+	ui.set_skippable(false)
+	ui.skipping = false
+	missions.begin_fight()
+	_fight_tips()
+	# the fight belongs to the mission; it ends with the cage opened
+	var r: Dictionary = await mission_wrapped
+	# aftermath: the satchel he left behind
+	_enc_phase = "after"
+	ui.set_objective("Search the Grabber's satchel")
+	if not _loot_nodes.is_empty():
+		main.hud.set_hint("He dropped supplies too. Grab what you want")
+	while _enc_phase == "after":
+		await get_tree().process_frame
+	main.hud.set_hint("")
+	await _enc_aftermath()
+	checkpoint = Vector2.ZERO
+
+
+## The reveal: what he's doing, who he works for, and the moment he sees you.
+func _enc_reveal() -> void:
+	var p: Player = main.player
+	var S := _enc_spot()
+	var rd: Raider = main.raider
+	_enc_phase = "reveal"
+	p.frozen = true
+	_cutscene = true
+	ui.letterbox(true)
+	if _seen_flag("reveal"):
+		ui.set_skippable(true)
+	cut_cam.make_current()
+	# from the treeline: his back to you, bent over a cage
+	_cam(S + Vector3(3.2, 1.15, 9.5), S + Vector3(-0.3, 0.9, 0.6), 0.0, Tween.TRANS_SINE, 30.0)
+	await _wait(1.6)
+	main.sfx.play_at("cage_slam", S + Vector3(0, 0.7, 0), 4.0, 0.0)
+	rd.pose_lean = -0.6
+	await _wait(0.3)
+	rd.pose_lean = -0.3
+	main.sfx.play_at("wild_squeak", S + Vector3(0, 0.5, 0), 4.0)
+	# the Grub inside, pressed against the bars
+	_cam(S + Vector3(2.9, 1.05, -1.2), S + Vector3(0, 0.45, 0), 0.0, Tween.TRANS_SINE, 28.0)
+	await _wait(1.8)
+	# his crew's crates, and the radio
+	var camp := S + Vector3(-2.1, 0, -0.3)
+	_cam(camp + Vector3(2.6, 1.7, 3.4), camp + Vector3(-0.2, 0.9, 0.0), 0.0, Tween.TRANS_SINE, 40.0)
+	main.sfx.play_at("radio", camp + Vector3(0, 1.4, 0), 2.0, 0.0)
+	await ui.say("RADIO", "...Crew Four. Count?")
+	rd.pose_lean = 0.0
+	rd.force_anim = "idle"
+	_cam(S + Vector3(-2.0, 1.55, -0.5), S + Vector3(-0.2, 1.55, 1.25), 0.0, Tween.TRANS_SINE, 34.0)
+	await ui.say("GRABBER", "Four caged. This one makes five. Quota's met.")
+	main.sfx.play_at("radio", camp + Vector3(0, 1.4, 0), 0.0, 0.0)
+	await ui.say("RADIO", "Hold them at the drop. Nobody opens a cage.")
+	# Guppy can't help it
+	main.sfx.play("guppy_alarm", 0.0)
+	p.guppy_react("hurt")
+	var me := p.global_position + Vector3(0, 1.6, 0)
+	var to := p.global_position - rd.global_position
+	rd.rotation.y = atan2(-to.x, -to.z)
+	rd.force_anim = "aim_idle"
+	_cam(me, rd.global_position + Vector3(0, 1.55, 0), 0.0, Tween.TRANS_SINE, 26.0)
+	main.sfx.play_at("mask_breath", rd.global_position + Vector3(0, 1.7, 0), 4.0)
+	await _wait(1.1)
+	# back to you, facing him
+	var face := rd.global_position - p.global_position
+	p.yaw = atan2(-face.x, -face.z)
+	p.rotation.y = p.yaw
+	p.pitch = -0.02
+	p.head.rotation.x = p.pitch
+	p.cam.make_current()
+	ui.letterbox(false)
+	_cutscene = false
+	p.frozen = false
+	_set_seen_flag("reveal")
+
+
+## Coaching during the first fight, each tip once, as it becomes useful.
+func _fight_tips() -> void:
+	var p: Player = main.player
+	var rd: Raider = main.raider
+	var told := {}
+	var tip := func(id: String, text: String, secs: float = 3.4):
+		if told.has(id):
+			return
+		told[id] = true
+		main.hud.set_hint(text)
+		get_tree().create_timer(secs).timeout.connect(func():
+			if main.hud.has_method("set_hint") and told.get("_last", "") == id:
+				main.hud.set_hint(""))
+		told["_last"] = id
+	var wind := func():
+		if not told.has("windup"):
+			# the very first time, time slows so you can read it
+			Engine.time_scale = 0.45
+			get_tree().create_timer(0.5, true, false, true).timeout.connect(func(): Engine.time_scale = 1.0)
+		tip.call("windup", "His hand glows before he throws. Step behind a tree or rock!", 4.0)
+	rd.winding_up.connect(wind)
+	var shots0: int = main.shots_fired
+	var hits0: int = main.shots_hit
+	var hp0 := p.health
+	await _wait(0.4)
+	tip.call("aim", _ctl("fire") + "  ·  He moves, so aim a little ahead", 4.5)
+	var miss_since := -1.0
+	while missions.is_story() and rd.alive:
+		await get_tree().process_frame
+		if main.shots_hit > hits0 and not told.has("hit"):
+			tip.call("hit", "Hit! Every hit charges Guppy's Obsidian meter", 3.4)
+		elif main.shots_fired > shots0 and main.shots_hit == hits0 and not told.has("lead"):
+			if miss_since < 0.0:
+				miss_since = 0.0
+			miss_since += get_process_delta_time()
+			if miss_since > 1.6:
+				tip.call("lead", "Guppy takes a moment to fly. Lead your shot", 3.6)
+		if told.has("hit") and not told.has("return") and p.guppy_ready and main.shots_fired > shots0 + 1:
+			tip.call("return", "Guppy's back in the blaster. Again!", 2.6)
+		if p.health < hp0 and not told.has("hurt"):
+			tip.call("hurt", "Trees and rocks block his shots. Break his line of sight", 4.0)
+	if rd.winding_up.is_connected(wind):
+		rd.winding_up.disconnect(wind)
+	Engine.time_scale = 1.0
+
+
+## Story Raider down: a hit of slow motion, a flash, then a smoke bomb and
+## he's gone, leaving his satchel behind.
+func _on_story_raider_down() -> void:
+	if not missions.is_story():
+		return
+	var p: Player = main.player
+	var rd: Raider = main.raider
+	var at := rd.global_position
+	Engine.time_scale = 0.22
+	main.sfx.play("ko_impact", 2.0, 0.0)
+	p.shake(1.0)
+	ui.white(0.45, 0.0)
+	ui.white(0.0, 0.35)
+	var fov0 := p.cam.fov
+	var punch := create_tween().set_ignore_time_scale(true)
+	punch.tween_property(p.cam, "fov", fov0 - 9.0, 0.08)
+	punch.tween_property(p.cam, "fov", fov0, 0.5).set_trans(Tween.TRANS_SINE)
+	await get_tree().create_timer(0.7, true, false, true).timeout
+	Engine.time_scale = 1.0
+	await _wait(2.0)
+	# smoke bomb: Grabbers never stay down
+	FX.burst(main, at + Vector3(0, 0.8, 0), Color(0.3, 0.3, 0.32), Color(0.75, 0.75, 0.78), 40, 1.6, false)
+	main.sfx.play_at("shatter_big", at, -6.0)
+	rd.park()
+	_satchel = Node3D.new()
+	main.add_child(_satchel)
+	_satchel.global_position = main.world.ground_point(at.x, at.z)
+	var leather := Mat.std(Color(0.36, 0.22, 0.12), 0.8)
+	Mat.mesh(_satchel, Mat.box(Vector3(0.5, 0.28, 0.2)), leather, Vector3(0, 0.14, 0))
+	Mat.mesh(_satchel, Mat.box(Vector3(0.5, 0.06, 0.24)), Mat.std(Color(0.28, 0.17, 0.09), 0.8), Vector3(0, 0.29, 0.02))
+	var paper := Mat.mesh(_satchel, Mat.box(Vector3(0.3, 0.01, 0.4)), Mat.glow(Color(0.95, 0.9, 0.75), Color(0.6, 0.55, 0.4), 0.6), Vector3(0.45, 0.01, 0.1))
+	paper.rotation.y = 0.5
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.85, 0.5)
+	l.light_energy = 0.8
+	l.omni_range = 2.5
+	l.position = Vector3(0, 0.6, 0)
+	_satchel.add_child(l)
+
+
+## The job order, Ryder catching up, and the Grub that won't leave.
+func _enc_read_order() -> void:
+	await ui.show_note("GRUB RECOVERY  ·  JOB ORDER",
+			"[b]CREW:[/b]  FOUR\n[b]AREA:[/b]  North woods, cabin side\n[b]QUOTA:[/b]  5 live Grubs. Glowing kinds pay double.\n\n"
+			+ "Cages stay locked. Nobody opens a cage but the buyer.\nHold all stock at the drop until collection.\nMissed quota comes out of crew pay.\n\n"
+			+ "[b]AUTHORISED:[/b]  [color=#7a5a40]████████ (torn)[/color]", "CREW 4")
+	_enc_phase = "read"
+
+
+func _enc_aftermath() -> void:
+	var p: Player = main.player
+	ui.set_objective("")
+	var r := _range_ryder
+	var S := _enc_spot()
+	_cutscene = true
+	p.frozen = true
+	ui.letterbox(true)
+	await ui.fade_to(1.0, 0.35)
+	var me_at := p.global_position
+	me_at.y = main.world.height_at(me_at.x, me_at.z)
+	if r == null or not is_instance_valid(r):
+		r = RyderArt.build(main)
+		_range_ryder = r
+		Attention.add(r, 0.7)
+	var toward := (S - me_at) * Vector3(1, 0, 1)
+	if toward.length() < 0.1:
+		toward = Vector3(0, 0, -1)
+	var side := Vector3(toward.z, 0, -toward.x).normalized()
+	r.global_position = main.world.ground_point(me_at.x + side.x * 6.0 - toward.normalized().x * 5.0, me_at.z + side.z * 6.0 - toward.normalized().z * 5.0)
+	var me := _cast_begin(r, me_at, Vector3.ZERO)
+	var b := _hold_blaster(me, "aim_idle", 0.0)
+	p.visible = false
+	_me_armed = true
+	_me_anim("ready", 0.0)
+	if _follower and is_instance_valid(_follower):
+		_follower.global_position = main.world.ground_point(me_at.x - side.x * 0.9, me_at.z - side.z * 0.9) + Vector3(0, 0.1, 0)
+	cut_cam.make_current()
+	_face(me, r.global_position)
+	ui.fade_to(0.0, 0.5)
+	_walk_cam(r.global_position, me_at, S, 4.0)
+	var stop := me_at + (r.global_position - me_at).normalized() * 1.5
+	stop.y = main.world.height_at(stop.x, stop.z)
+	await _walk_to(r, stop, me)
+	_orbit(r, me, 1.0, 2.7, 0.15, 22.0, 12.0, 42.0)
+	await ui.say("RYDER", "You're okay. Both of you. Good.")
+	_gesture(r, "think")
+	await ui.say("YOU", "He had this. 'Crew Four.' And a quota.")
+	_cu_clear(r)
+	await ui.say("RYDER", "Crew Four. Which means there's a One, a Two and a Three.")
+	await ui.say("RYDER", "These aren't scrap hunters anymore. Somebody's paying for Grubs.")
+	await ui.say("YOU", "Who?")
+	_med(r, 25)
+	await ui.say("RYDER", "Don't know. Yet.")
+	if _follower and is_instance_valid(_follower):
+		_gaze_set(r, _follower.global_position)
+		var fa := _follower.global_position
+		var from_r := (r.global_position - fa) * Vector3(1, 0, 1)
+		_cam(fa + from_r.normalized().rotated(Vector3.UP, 0.5) * 2.2 + Vector3(0, 1.1, 0), fa + Vector3(0, 0.25, 0), 0.0, Tween.TRANS_SINE, 34.0)
+		main.sfx.play_at("wild_squeak", _follower.global_position, 0.0)
+		await ui.say("RYDER", "And that one's decided it's yours. Let's get you both home.")
+		_gaze_set(r, null)
+	await ui.fade_to(1.0, 0.4)
+	_drop_blaster(b)
+	_cast_end()
+	p.visible = true
+	r.queue_free()
+	_range_ryder = null
+	_clear_encounter()
+	if _follower and is_instance_valid(_follower):
+		_follower.queue_free()
+	_follower = null
+	# home, without the walk back
+	_to_home(home.ryder_pos + Vector3(-0.1, 0, -1.6), 0.0)
+	p.frozen = false
+	ui.letterbox(false)
+	_cutscene = false
+	p.cam.make_current()
+	# the reward: a new Grub in the pen
+	if not seen.has("first_grub"):
+		seen["first_grub"] = true
+		pen_guests.append(1)
+		lab.add_guest(PEN_COLORS[1][0], PEN_COLORS[1][1])
+		save()
+	await ui.fade_to(0.0, 0.5)
+	main.hud.banner("NEW GRUB", "It lives in the lab pen now", "victory", 3.0)
+	await _wait(3.2)
+
+
+var pen_guests: Array = []
+const PEN_COLORS := [[Color(0.42, 0.28, 0.22), Color(1.0, 0.4, 0.55)], [Color(0.25, 0.5, 0.62), Color(0.5, 1.0, 1.0)],
+		[Color(0.62, 0.4, 0.18), Color(1.0, 0.82, 0.4)], [Color(0.2, 0.45, 0.3), Color(0.4, 1.0, 0.5)]]
+
+
+func _follow_tick(dt: float) -> void:
+	if _follower == null or not is_instance_valid(_follower) or _cutscene:
+		return
+	var p: Vector3 = main.player.global_position
+	var to: Vector3 = (p - _follower.global_position) * Vector3(1, 0, 1)
+	var d: float = to.length()
+	if d > 2.2:
+		var step := to.normalized() * minf(d - 2.0, 4.2 * dt)
+		var at := _follower.global_position + step
+		_follower.global_position = main.world.ground_point(at.x, at.z) + Vector3(0, 0.1 + absf(sin(_t * 9.0)) * 0.12, 0)
+		_follower.look_at(Vector3(p.x, _follower.global_position.y, p.z))
+		_follower.rotate_object_local(Vector3.UP, PI)
 
 
 func _return_tip(p: Player) -> void:
@@ -1591,6 +2112,10 @@ func _range_debrief() -> void:
 
 func _on_mission_finished(r: Dictionary) -> void:
 	var p: Player = main.player
+	if r.get("story", false) and missions.last_grub and is_instance_valid(missions.last_grub):
+		_follower = missions.last_grub
+		_follower.reparent(main)
+		missions.last_grub = null
 	var g: Dictionary = grubs.guppy
 	var b0 := float(g.bond)
 	var b1 := minf(b0 + float(r.bond), 100.0)
@@ -2213,6 +2738,11 @@ func _act(id: String) -> void:
 				door_open = true
 			if not seen.has("computer"):
 				await _discover("computer", "", "")
+		"satchel":
+			await _enc_read_order()
+			p.frozen = false
+			_busy = false
+			return
 		"cage":
 			missions.free_grub()
 		"door":
@@ -2342,6 +2872,8 @@ func _interactables() -> Array:
 		list.append({"id": "cabin_door", "pos": main.world.ground_point(1.0, -0.9), "r": 2.2, "label": "E   Go inside"})
 		if missions.cage_ready:
 			list.append({"id": "cage", "pos": missions.cage_pos(), "r": 2.4, "label": "E   Open the cage"})
+		if _satchel and is_instance_valid(_satchel) and _enc_phase == "after":
+			list.append({"id": "satchel", "pos": _satchel.global_position, "r": 2.4, "label": "E   Search the satchel"})
 		for k in _loot_nodes:
 			list.append({"id": "loot_" + k, "pos": (_loot_nodes[k] as Node3D).global_position, "r": 2.6, "label": "E   Pick up"})
 	return list
@@ -2408,6 +2940,7 @@ func _gaze_cast(cast: Dictionary) -> void:
 
 func _process(dt: float) -> void:
 	_t += dt
+	_follow_tick(dt)
 	if _range_ryder and is_instance_valid(_range_ryder) and not _cutscene:
 		Attention.aim(_range_ryder, _range_look if _range_look is Vector3 else main.player.cam.global_position)
 	if _cutscene:

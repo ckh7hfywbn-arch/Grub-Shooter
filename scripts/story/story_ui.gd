@@ -12,6 +12,9 @@ var skipping := false
 var skippable := false
 var touch_mode := false
 var _bark: RichTextLabel
+var _note: Control
+var _note_done := false
+var _note_ready_at := 0
 var _bark_id := 0
 var _skip_label: Label
 var _deco: Control
@@ -48,6 +51,8 @@ const SPEAKER_COLORS := {
 	"DAD": Color(0.7, 0.8, 1.0),
 	"YOU": Color(0.88, 0.6, 1.0),
 	"GUPPY": Color(0.72, 0.25, 1.0),
+	"GRABBER": Color(1.0, 0.55, 0.2),
+	"RADIO": Color(0.75, 0.75, 0.7),
 }
 
 
@@ -257,6 +262,16 @@ func _process(dt: float) -> void:
 
 
 func _input(e: InputEvent) -> void:
+	if _note and _note.visible:
+		var close := false
+		if e is InputEventKey and e.pressed and not e.echo:
+			close = e.keycode in [KEY_E, KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE]
+		elif (e is InputEventMouseButton and e.pressed) or (e is InputEventScreenTouch and e.pressed):
+			close = true
+		if close and Time.get_ticks_msec() > _note_ready_at:
+			_note_done = true
+		get_viewport().set_input_as_handled()
+		return
 	if skippable and e is InputEventScreenTouch and e.pressed \
 			and _skip_label.get_global_rect().grow(24).has_point((e as InputEventScreenTouch).position):
 		request_skip()
@@ -479,6 +494,95 @@ func bark(speaker: String, text: String, secs: float = 0.0) -> void:
 	await get_tree().create_timer(secs).timeout
 	if id == _bark_id:
 		create_tween().tween_property(_bark, "modulate:a", 0.0, 0.35)
+
+
+## A paper document on screen (a found note). Waits until it's closed.
+func show_note(title: String, body: String, stamp: String = "") -> void:
+	if skipping:
+		return
+	if _note:
+		_note.queue_free()
+	_note = Control.new()
+	_note.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_note.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_note)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.6)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_note.add_child(dim)
+	var paper := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.93, 0.88, 0.74)
+	sb.border_color = Color(0.55, 0.44, 0.3)
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(4)
+	sb.shadow_color = Color(0, 0, 0, 0.5)
+	sb.shadow_size = 18
+	sb.content_margin_left = 44
+	sb.content_margin_right = 44
+	sb.content_margin_top = 34
+	sb.content_margin_bottom = 30
+	paper.add_theme_stylebox_override("panel", sb)
+	paper.custom_minimum_size = Vector2(620 if not touch_mode else 760, 0)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_note.add_child(center)
+	center.add_child(paper)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 14)
+	paper.add_child(col)
+	var t := Label.new()
+	t.text = title
+	t.add_theme_font_override("font", K.display())
+	t.add_theme_font_size_override("font_size", 34 if touch_mode else 30)
+	t.add_theme_color_override("font_color", Color(0.18, 0.12, 0.08))
+	col.add_child(t)
+	var line := ColorRect.new()
+	line.color = Color(0.45, 0.33, 0.2)
+	line.custom_minimum_size = Vector2(0, 3)
+	col.add_child(line)
+	var b := RichTextLabel.new()
+	b.bbcode_enabled = true
+	b.fit_content = true
+	b.scroll_active = false
+	b.text = body
+	b.add_theme_font_override("normal_font", K.body())
+	b.add_theme_font_size_override("normal_font_size", 25 if touch_mode else 21)
+	b.add_theme_color_override("default_color", Color(0.2, 0.14, 0.1))
+	col.add_child(b)
+	var hint := Label.new()
+	hint.text = "Tap to close" if touch_mode else "E / Click to close"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hint.add_theme_font_override("font", K.body())
+	hint.add_theme_font_size_override("font_size", 16)
+	hint.add_theme_color_override("font_color", Color(0.45, 0.35, 0.25))
+	col.add_child(hint)
+	if stamp != "":
+		var st := Label.new()
+		st.text = stamp
+		st.add_theme_font_override("font", K.display())
+		st.add_theme_font_size_override("font_size", 46)
+		st.add_theme_color_override("font_color", Color(0.75, 0.12, 0.1, 0.75))
+		st.add_theme_color_override("font_outline_color", Color(0.75, 0.12, 0.1, 0.35))
+		st.add_theme_constant_override("outline_size", 3)
+		st.rotation = 0.28
+		st.set_anchors_preset(Control.PRESET_CENTER)
+		st.position = Vector2(130 if not touch_mode else 190, -170)
+		_note.add_child(st)
+	_note.modulate.a = 0.0
+	create_tween().tween_property(_note, "modulate:a", 1.0, 0.25)
+	_note_done = false
+	_note_ready_at = Time.get_ticks_msec() + 700
+	while not _note_done and not skipping:
+		if auto_advance and Time.get_ticks_msec() > _note_ready_at + int(auto_read * 2500.0):
+			break
+		await get_tree().process_frame
+	var tw := create_tween()
+	tw.tween_property(_note, "modulate:a", 0.0, 0.2)
+	await tw.finished
+	_note.queue_free()
+	_note = null
 
 
 func clear_bark() -> void:

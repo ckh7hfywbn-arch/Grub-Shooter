@@ -28,7 +28,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var testing := false
 	for a in args:
-		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest="):
+		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie" or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest="):
 			testing = true
 	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
 	pc_mode = (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) and not ("--touch" in args)
@@ -98,7 +98,7 @@ func _ready() -> void:
 
 	var story_on := not testing or "--story" in args
 	for a in args:
-		if a.begins_with("--storytest=") or a.begins_with("--introtest=") or a.begins_with("--shotlab=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie":
+		if a.begins_with("--storytest=") or a.begins_with("--introtest=") or a.begins_with("--shotlab=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie":
 			story_on = true
 	if "--nostory" in args:
 		story_on = false
@@ -175,6 +175,10 @@ func _ready() -> void:
 			story.ui.auto_advance = true
 			story.ui.auto_read = 1.2
 			story.debrief_movie()
+		elif a == "--encmovie":
+			story.ui.auto_advance = true
+			story.ui.auto_read = 1.2
+			story.enc_movie()
 
 
 func _show_title() -> void:
@@ -239,6 +243,11 @@ func respawn_player() -> void:
 	player.velocity = Vector3.ZERO
 	player.yaw = PI * 0.92
 	player.pitch = 0.05
+	# the story can put you back at a checkpoint (the treeline above a fight)
+	if story and story.checkpoint != Vector2.ZERO:
+		player.global_position = world.ground_point(story.checkpoint.x, story.checkpoint.y) + Vector3(0, 0.1, 0)
+		player.yaw = story.checkpoint_yaw
+		player.rotation.y = player.yaw
 	player.health = 100.0
 	player.alive = true
 	hud.health = 1.0
@@ -712,6 +721,7 @@ func _run_storytest(dir: String) -> void:
 	story.grubs = GrubData.fresh()
 	story.arsenal_unlocked = false
 	story.seen = {}
+	story.pen_guests = []
 	story.ui.auto_advance = true
 	var n := 0
 	# Frames during the opening, one every 2.2s
@@ -785,21 +795,70 @@ func _run_storytest(dir: String) -> void:
 			tg.take_damage(10.0)
 			await _wait(0.3)
 	t = 0.0
-	while not story.missions.is_active():
+	while not story.missions.is_story():
 		await _wait(0.3)
 		t += 0.3
 		if t > 30.0:
-			print("TEST FAIL the Raider never showed")
+			print("TEST FAIL the story encounter never started")
 			get_tree().quit(1)
 			return
+	await _wait(2.0)
 	await _snap(dir, "c00f_raider_call")
-	_check("raider mission active", story.missions.is_active())
-	await _wait(1.0)
-	await _snap(dir, "c01_woods")
-	_place(world.ground_point(-4, -30) + Vector3(0, 0.1, 0), 0, 0)
-	await _wait(1.0)
-	await _snap(dir, "c01b_mission")
+	_check("first Raider is a story encounter, not a computer job", story.missions.is_story())
+	# the trail and the trap
+	_place(world.ground_point(-0.8, -22.5) + Vector3(0, 0.1, 0), 10, -8)
+	await _wait(1.2)
+	await _snap(dir, "c01_trail")
+	_place(world.ground_point(-2.2, -28.5) + Vector3(0, 0.1, 0), 20, -10)
+	await _wait(1.2)
+	await _snap(dir, "c01a_trap")
+	_place(world.ground_point(-3.0, -31.0) + Vector3(0, 0.1, 0), 5, 0)
+	await _wait(1.5)
+	await _snap(dir, "c01b_light")
+	_check("Raider waits, scripted", raider.scripted and raider.state == "idle")
+	# the reveal
+	_place(world.ground_point(-4.0, -33.5) + Vector3(0, 0.1, 0), 5, 0)
+	await _wait(1.4)
+	await _snap(dir, "c01c_reveal1")
+	await _wait(1.6)
+	await _snap(dir, "c01d_reveal2")
+	t = 0.0
+	while story.missions._stage != "fight":
+		await _wait(0.2)
+		t += 0.2
+		if t > 40.0:
+			print("TEST FAIL reveal never handed over to the fight")
+			get_tree().quit(1)
+			return
+	await _wait(0.6)
+	await _snap(dir, "c01e_fight")
+	_check("Raider engaged after reveal", raider.state == "fight" and not raider.scripted and raider.tutorial)
+	# let him wind up once (the tell)
+	t = 0.0
+	while raider._windup <= 0.0 and t < 8.0:
+		await _wait(0.05)
+		t += 0.05
+	await _wait(0.3)
+	await _snap(dir, "c01f_windup")
+	# die once: you come back at the treeline and he's still there
+	player.take_damage(500)
+	await _wait(3.4)
+	await _snap(dir, "c01g_respawn")
+	_check("respawn at the checkpoint", player.global_position.distance_to(world.ground_point(-3.5, -34.0)) < 3.0 and story.missions.is_story())
+	_place(world.ground_point(-4.0, -40.0) + Vector3(0, 0.1, 0), 5, 0)
+	await _wait(0.5)
 	raider.take_damage(500)
+	await _wait(0.25)
+	await _snap(dir, "c02_ko")
+	await _wait(3.0)
+	await _snap(dir, "c02a_smoke")
+	_check("cage ready after the story raider", story.missions.cage_ready)
+	var bp0: int = story.grubs.guppy.bp
+	_place(story.missions.cage_pos() + Vector3(0, 0.1, 2.6), 0, -15)
+	story.interacted.emit("cage")
+	story.interacted.emit("cage")
+	await _wait(1.2)
+	await _snap(dir, "c02b_freed")
 	while not moments.is_showing_results():
 		await _wait(0.2)
 	await _wait(2.8)
@@ -807,36 +866,42 @@ func _run_storytest(dir: String) -> void:
 	moments._close_results()
 	await _wait(2.3)
 	await _snap(dir, "c03_unlock_charge")
-	await _wait(0.6)
-	await _snap(dir, "c04_unlock_form")
-	await _wait(1.8)
+	await _wait(2.4)
 	await _snap(dir, "c05_unlock_roar")
 	while player.frozen:
 		await _wait(0.2)
 	await _wait(0.4)
 	await _snap(dir, "c06_power_lit")
 	_check("burst unlocked at 50%+", player.burst_unlocked and story.grubs.guppy.bond >= 50.0)
-	await _wait(1.0)
+	_check("mission reward granted once", story.grubs.guppy.bp > bp0 and story.grubs.guppy.missions == 1)
+	await _until_obj("satchel")
 	for k in story._loot_nodes.keys():
 		story.interacted.emit("loot_" + k)
 		await _wait(0.2)
-	await _until_obj("Ryder")
-	_place(story._range_ryder.global_position + Vector3(-2.0, 0.1, -2.0), 135, 0)
+	_place(story._satchel.global_position + Vector3(0, 0.1, 2.0), 0, -25)
+	await _wait(0.6)
+	await _snap(dir, "c07_satchel")
+	story.ui.auto_read = 1.0
+	story.interacted.emit("satchel")
+	await _wait(1.0)
+	await _snap(dir, "c08_job_order")
+	story.ui.auto_read = 0.0
+	await _wait(3.5)
+	await _snap(dir, "d00_aftermath")
 	await _wait(3.0)
-	await _snap(dir, "d00_debrief")
-	await _wait(3.0)
-	await _snap(dir, "d00b_debrief")
-	await _wait(4.0)
-	await _snap(dir, "d00c_debrief")
+	await _snap(dir, "d00b_aftermath")
 	t = 0.0
 	while not story.done:
 		await _wait(0.3)
 		t += 0.3
 		if t > 60.0:
-			print("TEST FAIL debrief never finished")
+			print("TEST FAIL aftermath never finished")
 			get_tree().quit(1)
 			return
 	await _wait(1.5)
+	await _snap(dir, "d00c_home")
+	_check("freed Grub joins the pen exactly once", story.pen_guests.size() == 1)
+	_check("encounter cleaned up", story._enc_nodes.is_empty() and not raider.visible and story.checkpoint == Vector2.ZERO)
 	story.interacted.emit("cabin_door")
 	await _wait(1.5)
 	story.interacted.emit("chest")

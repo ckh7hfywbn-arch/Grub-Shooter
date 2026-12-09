@@ -23,6 +23,9 @@ const RAIDER_SPOTS := [Vector2(-4, -46), Vector2(-30, -22), Vector2(22, -38), Ve
 const TARGET_SPOTS := [Vector2(14, -14), Vector2(-18, -6), Vector2(6, -52)]
 const RESCUE_SPOTS := [Vector2(-36, -40), Vector2(26, -20), Vector2(-14, 30)]
 const ARRIVE_DIST := 32.0
+## The story's first encounter: a Raider caging a wild Grub at the north clearing.
+const STORY_SPOT := Vector2(-5.0, -49.0)
+var last_grub: Node3D    # the Grub you freed in the story encounter
 
 var story: Story
 var main: Node
@@ -77,7 +80,7 @@ func all_done() -> bool:
 
 static func star_lines(m: Dictionary) -> Array:
 	var t: Dictionary = TYPES[m.type]
-	var par: float = t.par
+	var par: float = m.get("par", t.par)
 	var lines: Array = (t.stars as Array).duplicate()
 	lines[2] = lines[2] % ("%d:%02d" % [int(par) / 60, int(par) % 60])
 	return lines
@@ -122,6 +125,45 @@ func start(idx: int) -> void:
 	main.hud.banner(active.title, "Mission started", "alert", 2.6)
 
 
+## The first Raider, as part of the story (not picked from the computer).
+## Uses the rescue flow, so completion, stars, bond and rewards work as usual.
+func start_story() -> void:
+	if is_active():
+		abandon()
+	active = {"type": "rescue", "title": "FIRST CONTACT", "story": true, "idx": -1, "par": 150.0}
+	_spot = main.world.ground_point(STORY_SPOT.x, STORY_SPOT.y)
+	_arrived = false
+	_clock = 0.0
+	_min_health = 100.0
+	_hits = 0
+	_shots0 = main.shots_fired
+	cage_ready = false
+	last_grub = null
+	_beacon = null
+	_stage = "stalk"
+	_build_cage(1)
+	var r: Raider = main.raider
+	r.activate(_spot + Vector3(-0.2, 0.3, 1.25))
+	r.scripted = true
+	r.tutorial = true
+	r.leash = 11.0
+
+
+func is_story() -> bool:
+	return is_active() and bool(active.get("story", false))
+
+
+## The reveal is over: he's seen you.
+func begin_fight() -> void:
+	if not is_story() or _stage != "stalk":
+		return
+	_stage = "fight"
+	_arrived = true
+	var r: Raider = main.raider
+	r.scripted = false
+	r._engage()
+
+
 func abandon() -> void:
 	_cleanup()
 	active = {}
@@ -129,6 +171,16 @@ func abandon() -> void:
 
 
 func on_player_respawn() -> void:
+	if is_story() and _stage == "fight":
+		# back at the treeline; he's licked his wounds a little, still a fight
+		var r: Raider = main.raider
+		var hp := r.health
+		r.activate(_spot + Vector3(-0.2, 0.3, 1.25))
+		r.tutorial = true
+		r.leash = 11.0
+		r.health = maxf(hp, r.max_health * 0.6)
+		main.hud.enemy = r.health / r.max_health
+		return
 	if is_active() and _stage == "fight":
 		# The Raider heals up and goes back to his post
 		var off := Vector3(3.0, 0.3, 2.0) if active.type == "rescue" else Vector3(0, 0.3, 0)
@@ -150,6 +202,8 @@ func _process(dt: float) -> void:
 		_min_health = minf(_min_health, p.health)
 	if _beacon:
 		_beacon.visible = not _arrived or _stage == "free"
+	if _stage == "stalk":
+		return
 	var where := "" if _arrived or story.place != "woods" else "  ·  %dm" % int(d)
 	var goal := ""
 	match _stage:
@@ -168,7 +222,7 @@ func _process(dt: float) -> void:
 
 
 func _on_raider_down() -> void:
-	if not is_active() or _stage != "fight":
+	if not is_active() or not (_stage == "fight" or (_stage == "stalk" and is_story())):
 		return
 	if active.type == "rescue":
 		_stage = "free"
@@ -184,6 +238,9 @@ func free_grub() -> void:
 	_stage = "done"
 	cage_ready = false
 	main.hud.set_hint("")
+	if is_story():
+		_free_story_grub()
+		return
 	# Door swings open, the Grub hops out, looks back, and bolts for the trees
 	var door: Node3D = _cage.get_node("Door")
 	var tw := create_tween()
@@ -207,6 +264,28 @@ func free_grub() -> void:
 	get_tree().create_timer(2.8).timeout.connect(_complete)
 
 
+## The story Grub doesn't run: it hops out, looks at you, and stays.
+func _free_story_grub() -> void:
+	var door: Node3D = _cage.get_node("Door")
+	var tw := create_tween()
+	tw.tween_property(door, "rotation:y", -1.9, 0.35).set_trans(Tween.TRANS_BACK)
+	main.sfx.play_at("cage_slam", _cage.global_position, -6.0)
+	var g := _cage_grub
+	last_grub = g
+	var pp: Vector3 = (main.player as Node3D).global_position
+	var toward: Vector3 = (pp - g.global_position) * Vector3(1, 0, 1)
+	var out: Vector3 = g.global_position + toward.normalized() * 1.5
+	var hop := create_tween()
+	hop.tween_interval(0.35)
+	hop.tween_property(g, "global_position", (g.global_position + out) * 0.5 + Vector3(0, 0.5, 0), 0.25).set_ease(Tween.EASE_OUT)
+	hop.tween_property(g, "global_position", out, 0.2).set_ease(Tween.EASE_IN)
+	hop.tween_callback(func():
+		g.look_at(Vector3(pp.x, g.global_position.y, pp.z))
+		main.sfx.play_at("wild_squeak", g.global_position, -2.0))
+	main.hud.banner("GRUB FREED", "It isn't running", "victory", 2.6)
+	get_tree().create_timer(1.6).timeout.connect(_complete)
+
+
 func _on_disc(_t: TrainTarget) -> void:
 	_hits += 1
 	main.sfx.play("ui_tick", -4.0)
@@ -220,7 +299,7 @@ func _complete() -> void:
 		return
 	var stars := 1
 	var checks := [true, false, false]
-	var par: float = TYPES[active.type].par
+	var par: float = active.get("par", TYPES[active.type].par)
 	if active.type == "targets":
 		var shots := maxi(main.shots_fired - _shots0, 1)
 		checks[1] = float(_hits) / shots >= 0.6
@@ -229,10 +308,10 @@ func _complete() -> void:
 	checks[2] = _clock <= par
 	stars = 1 + int(checks[1]) + int(checks[2])
 	var bp := stars * 10 + (5 if active.type != "targets" else 0)
-	var m: Dictionary = list[int(active.idx)]
+	var m: Dictionary = list[int(active.idx)] if int(active.idx) >= 0 else active.duplicate()
 	m.done = true
 	m.stars = stars
-	var result := {"title": active.title, "type": active.type, "stars": stars, "checks": checks,
+	var result := {"story": bool(active.get("story", false)), "title": active.title, "type": active.type, "stars": stars, "checks": checks,
 			"time": _clock, "bond": float(stars), "bp": bp, "lines": star_lines(m)}
 	_cleanup()
 	active = {}
@@ -297,7 +376,7 @@ func _build_course() -> void:
 		get_tree().create_timer(0.1 * i).timeout.connect(t.pop_up)
 
 
-func _build_cage() -> void:
+func _build_cage(color_i: int = -1) -> void:
 	_cage = Node3D.new()
 	main.add_child(_cage)
 	_cage.global_position = _spot
@@ -319,7 +398,7 @@ func _build_cage() -> void:
 	Mat.mesh(door, Mat.box(Vector3(1.24, 0.06, 0.06)), rust, Vector3(0.62, 0.7, 0))
 	var cols := [[Color(0.42, 0.28, 0.22), Color(1.0, 0.4, 0.55)], [Color(0.25, 0.5, 0.62), Color(0.5, 1.0, 1.0)],
 			[Color(0.62, 0.4, 0.18), Color(1.0, 0.82, 0.4)], [Color(0.2, 0.45, 0.3), Color(0.4, 1.0, 0.5)]]
-	var c: Array = cols[_rng.randi() % cols.size()]
+	var c: Array = cols[color_i if color_i >= 0 else _rng.randi() % cols.size()]
 	_cage_grub = GrubModel.build(_cage, c[0], c[1], false, 1.8)
 	_cage_grub.scale = Vector3.ONE * 1.1
 	_cage_grub.position = Vector3(0, 0.15, 0)
