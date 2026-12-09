@@ -2,8 +2,15 @@ name: Build Windows game
 
 on:
   push:
-    branches: [main]
+    # main publishes the real game; claude/* branches publish a test copy
+    # at .../Grub-Shooter/preview/ and leave the main link alone
+    branches: [main, 'claude/**']
   workflow_dispatch:
+
+# Builds publish to the same gh-pages branch, so they take turns
+concurrency:
+  group: pages-publish
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -41,6 +48,7 @@ jobs:
           name: GrubShooter-Windows
           path: build
       - name: Publish the zip where anyone can download it without signing in
+        if: github.ref == 'refs/heads/main'
         run: |
           mkdir -p pkg/GrubShooter
           cp -r build/* pkg/GrubShooter/
@@ -63,10 +71,33 @@ jobs:
           ls -la build/web
       - name: Publish the browser version (GitHub Pages branch)
         run: |
-          cd build/web
+          REPO="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          # Start from what's live, so main keeps /preview/ and a preview keeps the main game
+          # (if gh-pages exists, a failed download stops the build rather than wiping the site)
+          if git ls-remote --exit-code --heads "$REPO" gh-pages > /dev/null; then
+            git clone -q --depth 1 --branch gh-pages "$REPO" site
+          else
+            mkdir -p site
+          fi
+          rm -rf site/.git
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            mv site/preview keep_preview 2>/dev/null || true
+            rm -rf site && mkdir site
+            cp -r build/web/. site/
+            mv keep_preview site/preview 2>/dev/null || true
+            MSG="Web build $GITHUB_SHA"
+          else
+            rm -rf site/preview && mkdir -p site/preview
+            cp -r build/web/. site/preview/
+            printf "Preview of branch %s\ncommit %s\n" "$GITHUB_REF_NAME" "$GITHUB_SHA" > site/preview/BUILD.txt
+            MSG="Preview build of $GITHUB_REF_NAME $GITHUB_SHA"
+          fi
+          touch site/.nojekyll
+          cd site
+          # one commit, no history, so the big game files don't pile up
           git init -q -b gh-pages
           git config user.email "builds@users.noreply.github.com"
           git config user.name "build"
           git add -A
-          git commit -q -m "Web build $GITHUB_SHA"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages
+          git commit -q -m "$MSG"
+          git push -f "$REPO" gh-pages
