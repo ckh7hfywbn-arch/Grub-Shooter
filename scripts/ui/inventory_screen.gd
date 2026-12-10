@@ -245,6 +245,8 @@ func _calc_area(vp: Vector2) -> Rect2:
 # ------------------------------------------------------------------ frame
 
 func _draw_bg() -> void:
+	if _area.size.x < 100.0:
+		return   # first frame, before layout
 	var vp := _bg.get_viewport_rect().size
 	var a := K.ease_out(minf(_open_t / K.T_BASE, 1.0))
 	_bg.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.0, 0.01, 0.03, 0.8 * a))
@@ -1138,6 +1140,8 @@ class CatButton extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
+		if size.x < 24.0 or size.y < 24.0:
+			return
 		var on: bool = scr._cat == cat.id
 		var r := Rect2(Vector2(_h * 4.0, 0), size)
 		var col := K.ELECTRIC_HI if on else K.STEEL_HI
@@ -1244,6 +1248,8 @@ class ItemCard extends Control:
 		return out
 
 	func _draw() -> void:
+		if size.x < 24.0 or size.y < 24.0:
+			return
 		var tier := int(e.get("tier", 0))
 		var col := K.rarity_color(tier)
 		var age := scr._t - born
@@ -1331,6 +1337,8 @@ class DetailPanel extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
+		if size.x < 24.0 or size.y < 24.0:
+			return
 		var r := Rect2(Vector2.ZERO, size)
 		if e.is_empty() or str(e.get("kind", "")) == "unknown":
 			K.panel(self, K.cut_rect(r, [18, 4, 18, 4]), "card", 0.7)
@@ -1454,6 +1462,8 @@ class SlotBox extends Control:
 		return out
 
 	func _draw() -> void:
+		if size.x < 24.0 or size.y < 24.0:
+			return
 		var sd := Items.slot_def(slot)
 		var r := Rect2(Vector2(0, -3.0 * _h), size)
 		var shape := K.cut_rect(r, [12, 3, 12, 3])
@@ -1553,6 +1563,8 @@ class PackDrop extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
+		if size.x < 24.0 or size.y < 24.0:
+			return
 		var r := Rect2(Vector2.ZERO, size)
 		K.fill_grad(self, K.cut_rect(r, [10, 2, 10, 2]), Color(0.05, 0.08, 0.15, 0.7), Color(0.02, 0.03, 0.08, 0.7))
 		draw_polyline(K.cut_rect(r, [10, 2, 10, 2]) + PackedVector2Array([K.cut_rect(r, [10, 2, 10, 2])[0]]),
@@ -1567,6 +1579,8 @@ class StatsPanel extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
+		if size.x < 24.0 or size.y < 24.0:
+			return
 		var r := Rect2(Vector2.ZERO, size)
 		K.panel(self, K.cut_rect(r, [12, 3, 12, 3]), "terminal")
 		var inv: Inventory = scr.story.inventory
@@ -1610,6 +1624,8 @@ class WearPanel extends Control:
 	var look: Dictionary
 
 	func _draw() -> void:
+		if size.x < 24.0 or size.y < 24.0:
+			return
 		var r := Rect2(Vector2.ZERO, size)
 		K.panel(self, K.cut_rect(r, [12, 3, 12, 3]), "card", 0.9)
 		K.text(self, K.body(), Vector2(14, 22), "WEARING", K.FS_CAPTION, K.TEXT_LABEL, HORIZONTAL_ALIGNMENT_LEFT, 3)
@@ -1633,6 +1649,8 @@ class ChipRow extends Control:
 	var chips: Array = []
 
 	func _draw() -> void:
+		if size.x < 24.0 or size.y < 24.0:
+			return
 		var n := chips.size()
 		var w := (size.x - (n - 1) * 8.0) / n
 		for i in n:
@@ -1648,6 +1666,8 @@ class DevTrack extends Control:
 	var bond := 0.0
 
 	func _draw() -> void:
+		if size.x < 24.0 or size.y < 24.0:
+			return
 		var marks: Array = []
 		for mv: Dictionary in GrubData.POWER_MOVES:
 			marks.append([float(mv.bond), str(mv.name), K.VIOLET_HOT])
@@ -1685,6 +1705,8 @@ class AbilityRow extends Control:
 	var g: Dictionary
 
 	func _draw() -> void:
+		if size.x < 24.0 or size.y < 24.0:
+			return
 		var w := (size.x - 10) / 2.0
 		var burst := GrubData.burst_unlocked(g)
 		var items := [
@@ -1711,6 +1733,8 @@ class RecipeCard extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
+		if size.x < 24.0 or size.y < 24.0:
+			return
 		var out: String = r.out
 		var d := Items.def(out)
 		var tier := int(d.get("rarity", 0))
