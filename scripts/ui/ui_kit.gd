@@ -477,6 +477,12 @@ static func icon(ci: CanvasItem, name: String, c: Vector2, s: float, col: Color,
 		"shard": _icon_shard(ci, c, s, col, alpha)
 		"lock": _icon_lock(ci, c, s, col, alpha)
 		"chest": _icon_chest(ci, c, s, col, alpha)
+		"fiber": _icon_fiber(ci, c, s, col, alpha)
+		"bandage": _icon_bandage(ci, c, s, col, alpha)
+		"mod_barrel": _icon_mod_barrel(ci, c, s, col, alpha)
+		"mod_focus": _icon_mod_focus(ci, c, s, col, alpha)
+		"mod_spring": _icon_mod_spring(ci, c, s, col, alpha)
+		"lockpad": _icon_lockpad(ci, c, s, col, alpha)
 
 
 static func _icon_health(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
@@ -616,6 +622,65 @@ static func _icon_chest(ci: CanvasItem, c: Vector2, s: float, col: Color, a: flo
 	inked(ci, cut_rect(box, [0, 0, 3 * u, 3 * u]), col.darkened(0.25), 2.5, a)
 	ci.draw_rect(Rect2(c + Vector2(-16, -3) * u, Vector2(32, 3) * u), Color(BRASS, a))
 	inked(ci, cut_rect(Rect2(c + Vector2(-4, -5) * u, Vector2(8, 9) * u), [2, 2, 2, 2]), BRASS, 1.5, a)
+
+
+static func _icon_fiber(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
+	# a twisted bundle of grass blades with a brass-wire tie
+	var u := s / 40.0
+	var green := Color(0.46, 0.82, 0.36)
+	for k in 5:
+		var x := (k - 2) * 4.5
+		var tip := c + Vector2(x * 1.6 + (k - 2) * 2.0, -17) * u
+		var p := PackedVector2Array([c + Vector2(x - 2.2, 14) * u, c + Vector2(x + 2.2, 14) * u, tip])
+		inked(ci, p, green.lerp(col, 0.25).darkened(0.1 * (k % 2)), 2.0, a)
+	inked(ci, cut_rect(Rect2(c + Vector2(-11, 2) * u, Vector2(22, 5) * u), [2, 2, 2, 2]), BRASS, 1.8, a)
+
+
+static func _icon_bandage(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
+	# a rolled bandage with a teal cross
+	var u := s / 40.0
+	var roll := cut_rect(Rect2(c + Vector2(-15, -11) * u, Vector2(30, 22) * u), [9 * u, 9 * u, 9 * u, 9 * u])
+	inked(ci, roll, Color(0.93, 0.9, 0.8), 2.5, a)
+	ci.draw_arc(c + Vector2(-8, 0) * u, 7 * u, -PI * 0.5, PI * 0.5, 10, Color(0.75, 0.7, 0.6, a), 1.6 * u)
+	var tail := PackedVector2Array([c + Vector2(8, 4) * u, c + Vector2(19, 12) * u, c + Vector2(16, 16) * u, c + Vector2(5, 9) * u])
+	inked(ci, tail, Color(0.88, 0.85, 0.74), 2.0, a)
+	ci.draw_rect(Rect2(c + Vector2(2, -6) * u, Vector2(4, 12) * u), Color(col, a))
+	ci.draw_rect(Rect2(c + Vector2(-2, -2) * u, Vector2(12, 4) * u), Color(col, a))
+
+
+static func _icon_mod_barrel(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
+	var u := s / 40.0
+	var body_p := cut_rect(Rect2(c + Vector2(-17, -7) * u, Vector2(30, 14) * u), [3, 0, 0, 3])
+	inked(ci, body_p, STEEL_HI, 2.5, a)
+	for k in 3:
+		ci.draw_rect(Rect2(c + Vector2(-12 + k * 8, -7) * u, Vector2(3, 14) * u), Color(STEEL.darkened(0.3), a))
+	inked(ci, cut_rect(Rect2(c + Vector2(13, -9) * u, Vector2(6, 18) * u), [2, 2, 2, 2]), BRASS, 2.0, a)
+	ci.draw_circle(c + Vector2(19, 0) * u, 3.0 * u, Color(col, a))
+
+
+static func _icon_mod_focus(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
+	var u := s / 40.0
+	inked(ci, ngon(c, 16 * u, 6, PI / 6), GUNMETAL, 2.5, a)
+	inked(ci, ngon(c, 12 * u, 6, PI / 6), BRASS_DK, 1.5, a)
+	var gem := PackedVector2Array([c + Vector2(0, -10) * u, c + Vector2(6, 0) * u, c + Vector2(0, 10) * u, c + Vector2(-6, 0) * u])
+	inked(ci, gem, col, 1.8, a)
+	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -10) * u, c + Vector2(6, 0) * u, c]), Color(1, 1, 1, 0.4 * a))
+
+
+static func _icon_mod_spring(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
+	var u := s / 40.0
+	var pts := PackedVector2Array()
+	for k in 25:
+		var t := float(k) / 24.0
+		pts.append(c + Vector2(-15 + t * 30, sin(t * TAU * 3.0) * 8) * u)
+	ci.draw_polyline(pts, Color(INK, a), 6.0 * u, true)
+	ci.draw_polyline(pts, Color(col, a), 3.0 * u, true)
+	for sx: float in [-1.0, 1.0]:
+		inked(ci, cut_rect(Rect2(c + Vector2(sx * 17 - 3, -10) * u, Vector2(6, 20) * u), [2, 2, 2, 2]), BRASS, 1.8, a)
+
+
+static func _icon_lockpad(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
+	_icon_lock(ci, c, s, col, a)
 
 
 # ---------------------------------------------------------------- Guppy

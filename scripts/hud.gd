@@ -51,6 +51,10 @@ var _hitmark := 0.0
 var _hitmark_power := false
 var _numbers: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
+var _toasts: Array[Dictionary] = []   # item acquired: {id, n, t}
+var _heal := 0.0
+var quick_rect := Rect2()             # the quick-use chip (touch taps it)
+var pack_rect := Rect2()              # the touch pack button
 
 
 func _ready() -> void:
@@ -59,6 +63,24 @@ func _ready() -> void:
 
 
 # ================================================================ API
+
+## "Item acquired" card on the right edge. Repeats of the same item merge.
+func item_toast(id: String, n: int) -> void:
+	if not Items.exists(id):
+		return
+	for q: Dictionary in _toasts:
+		if q.id == id and float(q.t) < 1.6:
+			q["n"] = int(q.n) + n
+			q["t"] = minf(float(q.t), 0.3)
+			q["bump"] = 1.0
+			return
+	_toasts.append({"id": id, "n": n, "t": 0.0, "bump": 0.0})
+	if _toasts.size() > 4:
+		_toasts.pop_front()
+
+
+func heal_flash() -> void:
+	_heal = 1.0
 
 func banner(title: String, sub: String = "", style: String = "zone", dur: float = 2.6) -> void:
 	_banners.append({"title": title, "sub": sub, "style": style, "dur": dur, "t": 0.0})
@@ -173,6 +195,12 @@ func _process(dt: float) -> void:
 	_update_banners(dt)
 	_update_hint(dt)
 	_update_parts(dt)
+	_heal = maxf(_heal - dt * 1.4, 0.0)
+	for i in range(_toasts.size() - 1, -1, -1):
+		_toasts[i]["t"] = float(_toasts[i].t) + dt
+		_toasts[i]["bump"] = maxf(float(_toasts[i].get("bump", 0.0)) - dt * 4.0, 0.0)
+		if float(_toasts[i].t) > TOAST_LIFE:
+			_toasts.remove_at(i)
 	queue_redraw()
 
 
@@ -275,6 +303,8 @@ func _draw() -> void:
 	_draw_hint(hint_y)
 	_draw_banner()
 	_draw_ready_callout()
+	_draw_quick(Vector2(ins.x, ins.y + 78))
+	_draw_toasts()
 	_draw_parts()
 
 
@@ -299,6 +329,7 @@ func _edge(col: Color, a: float, depth: float) -> void:
 
 
 func _draw_vignettes() -> void:
+	_edge(K.TEAL, _heal * 0.4, 0.2)
 	_edge(K.DANGER, _hurt * 0.45, 0.22)
 	if health < 0.3 and health > 0.0:
 		var beat := pow(maxf(sin(_t * 5.5), 0.0), 3.0)
@@ -566,6 +597,68 @@ func _draw_rig(r: Rect2) -> void:
 		K.text(self, K.display(), Vector2(uc.x, plate_r.position.y - 72), "POWER MOVE UNLOCKED", 30, K.WHITE, HORIZONTAL_ALIGNMENT_CENTER, -1, ua)
 	_draw_chamber(_chamber_center())
 	_draw_capsules(Vector2(r.position.x - 30, r.position.y + 30))
+
+
+const TOAST_LIFE := 3.0
+
+
+## Item acquired cards: slide in from the right with a small overshoot,
+## rarity-colored, then fade. Uses the shared item language (icon, rarity).
+func _draw_toasts() -> void:
+	var ins := UiLayout.insets(size)
+	var y := size.y * 0.34
+	for q: Dictionary in _toasts:
+		var d := Items.def(q.id)
+		var t := float(q.t)
+		var a := clampf(t / K.T_BASE, 0.0, 1.0) * clampf((TOAST_LIFE - t) / 0.4, 0.0, 1.0)
+		var slide := (1.0 - K.ease_back(t / K.T_SLOW)) * 260.0
+		var col := K.rarity_color(int(d.get("rarity", 0)))
+		var w := 280.0
+		var r := Rect2(Vector2(size.x - ins.z - w + slide, y), Vector2(w, 58))
+		var shape := K.cut_rect(r, [12, 2, 12, 2])
+		if float(q.get("bump", 0.0)) > 0.0 or t < 0.3:
+			draw_colored_polygon(K.grow(shape, 6.0), Color(col, 0.3 * a * maxf(float(q.get("bump", 0.0)), 1.0 - t / 0.3)))
+		K.panel(self, shape, "card", a, col.darkened(0.15))
+		draw_rect(Rect2(r.position + Vector2(5, 6), Vector2(4, r.size.y - 12)), Color(col, a))
+		var ic := r.position + Vector2(38, r.size.y * 0.5)
+		draw_circle(ic, 22, Color(col, 0.16 * a))
+		K.icon(self, str(d.get("icon", "objective")), ic, 34, col.lerp(K.WHITE, 0.2), a)
+		var tag := "NEW WEAPON" if str(d.get("cat", "")) == "weapons" else ("CRAFTED" if str(d.get("cat", "")) == "equipment" else "ACQUIRED")
+		K.text(self, K.body(), r.position + Vector2(68, 21), tag, K.FS_MICRO, Color(col.lightened(0.2), 1.0), HORIZONTAL_ALIGNMENT_LEFT, 3, a)
+		K.text(self, K.display(), r.position + Vector2(68, 45), str(d.get("name", q.id)).to_upper(), K.FS_H3, K.TEXT_HI, HORIZONTAL_ALIGNMENT_LEFT, -1, a)
+		K.text(self, K.display(), Vector2(r.end.x - 14, r.position.y + 42), "+%d" % int(q.n), K.FS_H2 - 4, col.lerp(K.WHITE, 0.35), HORIZONTAL_ALIGNMENT_RIGHT, -1, a)
+		y += 66.0
+
+
+## Quick-use chip under the vitals: [X] bandage x2. Phones tap it.
+func _draw_quick(o: Vector2) -> void:
+	quick_rect = Rect2()
+	pack_rect = Rect2()
+	var st: Variant = main.get("story") if main else null
+	if st == null or not (st is Story):
+		return
+	var story: Story = st
+	var touch: bool = main != null and not main.pc_mode
+	if touch:
+		# pack button, left of the pause chip
+		pack_rect = Rect2(Vector2(size.x - 214, 14), Vector2(56, 48))
+		K.plate(self, K.cut_rect(pack_rect.grow(-4), [6, 6, 6, 6]), Color(K.MIDNIGHT_HI, 0.8), Color(K.MIDNIGHT, 0.8), K.ELECTRIC.darkened(0.2), 3.0, 2.0)
+		K.icon(self, "chest", pack_rect.get_center(), 30, K.ELECTRIC_HI)
+	var id := str(story.inventory.equipped.get("quick", ""))
+	if id == "":
+		return
+	var n := story.inventory.count(id)
+	var d := Items.def(id)
+	var w := 132.0
+	var r := Rect2(o, Vector2(w, 40))
+	quick_rect = r.grow(8)
+	var can := n > 0 and health < 0.999
+	K.plate(self, K.skew_rect(r, 8), Color(K.MIDNIGHT_HI, 0.86), Color(K.MIDNIGHT, 0.88), K.TEAL.darkened(0.2) if can else K.GUNMETAL, 3.0, 2.0)
+	var x := r.position.x + 12.0
+	if not touch:
+		x += K.keycap(self, Vector2(x, r.position.y + 7), "X", 26.0, K.AMBER if can else K.STEEL) + 8.0
+	K.icon(self, str(d.icon), Vector2(x + 14, r.get_center().y), 26, K.TEAL if n > 0 else K.TEXT_OFF)
+	K.text(self, K.display(), Vector2(r.end.x - 14, r.position.y + 29), "x%d" % n, K.FS_H3, K.TEXT_HI if n > 0 else K.TEXT_OFF, HORIZONTAL_ALIGNMENT_RIGHT, -1)
 
 
 ## Empty capsules in your bag, on a little brass tag left of the chamber.

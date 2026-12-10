@@ -28,6 +28,8 @@ var grub: Dictionary = GrubData.fresh()["guppy"]   # the loaded Grub's saved dat
 var trim_color := GrubModel.GUPPY_PURPLE
 var burst_hold := false      # meter can fill but the Burst can't fire yet
 var sens_mult := 1.0
+var mods: Array = []            # equipped blaster mods (story pushes these from the pack)
+var weapon_equipped := true     # primary slot holds the blaster (pack's equipment screen)
 
 var head: Node3D
 var cam: Camera3D
@@ -329,7 +331,7 @@ func _physics_process(dt: float) -> void:
 	if (touch and touch.fire_held) or Input.is_key_pressed(KEY_F) or _mouse_fire:
 		try_fire()
 	if touch:
-		if touch.consume_holster() and armed and carried == null and not holster_locked:
+		if touch.consume_holster() and armed and carried == null and not holster_locked and weapon_equipped:
 			set_drawn(not drawn)
 		if touch.consume_drop() and carried:
 			_drop_carried(false)
@@ -355,8 +357,12 @@ func _unhandled_input(e: InputEvent) -> void:
 	if not pc_mode:
 		return
 	if e is InputEventKey and e.pressed and not e.echo and not frozen and alive:
-		if e.keycode == KEY_H and armed and carried == null and not holster_locked:
+		if e.keycode == KEY_H and armed and carried == null and not holster_locked and weapon_equipped:
 			set_drawn(not drawn)
+		elif e.keycode == KEY_X and main.story and main.story.pack_allowed():
+			main.story.quick_use()
+		elif e.keycode == KEY_I and main.story and main.story.pack_allowed():
+			main.story.open_inventory()
 		elif e.keycode == KEY_E:
 			_use_or_drop()
 			_body_oneshot("interact")
@@ -381,10 +387,15 @@ func _unhandled_input(e: InputEvent) -> void:
 			_mouse_power = true
 
 
+## The blaster's live numbers: your Grub's skills times the equipped mods.
+func stats() -> Dictionary:
+	return Items.blaster_stats(grub, mods)
+
+
 func set_drawn(on: bool) -> void:
 	drawn = on
-	viewmodel.visible = on and armed and not third_person
-	_shoulder.visible = armed and not on and not third_person
+	viewmodel.visible = on and armed and weapon_equipped and not third_person
+	_shoulder.visible = armed and (not on or not weapon_equipped) and not third_person
 
 
 func _use_or_drop() -> void:
@@ -619,15 +630,16 @@ func try_fire() -> void:
 		_throw_cd = 0.4
 		_mouse_fire = false
 		return
-	if not _guppy_ready or not alive or not armed or frozen or not drawn:
+	if not _guppy_ready or not alive or not armed or frozen or not drawn or not weapon_equipped:
 		return
 	_guppy_ready = false
-	_cooldown = GrubData.return_time(grub)
+	var st := stats()
+	_cooldown = float(st["return"])
 	_return_total = _cooldown
 	chamber_guppy.visible = false
 	_landed = false
 	var fdir := _aim_dir()
-	main.spawn_shot(shot_origin(), fdir, GrubData.speed(grub), true, GrubData.damage(grub), false, self)
+	main.spawn_shot(shot_origin(), fdir, float(st.speed), true, float(st.damage), false, self)
 	FX.muzzle(main, shot_origin(), fdir, trim_color.lerp(Color(0.4, 0.95, 1.0), 0.4))
 	main.sfx.play("muzzle", -9.0)
 	_last_shot_power = false
@@ -639,7 +651,7 @@ func try_fire() -> void:
 
 
 func try_power() -> void:
-	if power < 100.0 or not _guppy_ready or not alive or not armed or frozen or not drawn or carried:
+	if power < 100.0 or not _guppy_ready or not alive or not armed or frozen or not drawn or carried or not weapon_equipped:
 		return
 	if not burst_unlocked or burst_hold:
 		return
@@ -683,7 +695,8 @@ func _launch_burst() -> void:
 	chamber_guppy.visible = false
 	_landed = false
 	var bdir := _aim_dir()
-	main.spawn_shot(shot_origin(), bdir, GrubData.speed(grub) * 0.86, true, GrubData.burst_damage(grub), true, self)
+	var bst := stats()
+	main.spawn_shot(shot_origin(), bdir, float(bst.speed) * 0.86, true, float(bst.burst), true, self)
 	FX.muzzle(main, shot_origin(), bdir, GrubModel.GUPPY_PURPLE, true)
 	_shards.visible = false
 	_body_oneshot("shoot")
@@ -783,7 +796,8 @@ func add_power(dmg: float) -> void:
 	if not burst_unlocked:
 		return
 	var was := power
-	power = minf(100.0, power + dmg / GrubData.damage(grub) * 12.0 * GrubData.charge_rate(grub))
+	var cst := stats()
+	power = minf(100.0, power + dmg / float(cst.damage) * 12.0 * float(cst.charge))
 	if was < 100.0 and power >= 100.0:
 		main.sfx.play("power_ready", -3.0, 0.0)
 		Sfx.buzz(60)
@@ -877,9 +891,9 @@ func set_third_person(on: bool) -> void:
 
 func _apply_view() -> void:
 	if viewmodel:
-		viewmodel.visible = drawn and armed and not third_person
+		viewmodel.visible = drawn and armed and weapon_equipped and not third_person
 	if _shoulder:
-		_shoulder.visible = armed and not drawn and not third_person
+		_shoulder.visible = armed and (not drawn or not weapon_equipped) and not third_person
 	if _tp_fill:
 		_tp_fill.visible = third_person
 	if body:
@@ -955,7 +969,7 @@ func _body_oneshot(anim: String, hold: float = -1.0) -> void:
 func _update_body(dt: float) -> void:
 	if body == null:
 		return
-	var weapon_up := armed and drawn and carried == null
+	var weapon_up := armed and drawn and weapon_equipped and carried == null
 	var guppy_home := _guppy_ready
 	if _tp_blaster:
 		_tp_blaster.visible = weapon_up

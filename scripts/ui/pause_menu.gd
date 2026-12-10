@@ -104,7 +104,7 @@ func _process(dt: float) -> void:
 		_fps.text = "%d FPS" % Engine.get_frames_per_second()
 	# the lab terminal has its own CLOSE in that corner
 	var terminal_open: bool = main != null and main.story != null and main.story.computer != null \
-			and main.story.computer.is_open()
+			and (main.story.computer.is_open() or (main.story.pack_ui != null and main.story.pack_ui.is_open()))
 	_pause_btn.visible = main != null and not main.pc_mode and not is_open() and not blocked and not terminal_open
 
 

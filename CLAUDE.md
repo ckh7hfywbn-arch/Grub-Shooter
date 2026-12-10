@@ -23,6 +23,12 @@ Pushes to `claude/**` branches publish a test copy at https://ckh7hfywbn-arch.gi
 - Save: `user://story.json` via `Story.load_save()` / `save()`. New Game = `Story.erase_save_file()` + `story.reset_progress()`;
   any new saved field must also be reset there. Continue is offered for any valid save; a save from before the
   opening is finished replays the opening with only the look kept (so opening rewards can't be granted twice).
+- **Inventory** (Dec 2026): one pack, `story.inventory` (`scripts/story/inventory.gd`). Every item is defined in
+  `scripts/story/items.gd` (DEFS, SLOTS, RECIPES, `blaster_stats`); `story.capsules` / `story.stash` are views of it.
+  Saved under `"inv"` (old `"stash"` saves migrate). The screen is `scripts/ui/inventory_screen.gd`
+  (I key / touch pack button / chest / bench). Mods change `player.stats()`, which every shot uses. Bandages
+  (3 grass fiber; pull grass with E) heal 35, with X = quick use. Unequipping the blaster is allowed only at home with no job running.
+  Tests: `--savetest` covers the pack rules, and the storytest drives the pack screen (`_packtest`, shots `f0*`).
 - `scripts/story/story.gd` — opening, hub, cutscenes, first Raider encounter (`_first_contact`, `_enc_reveal`,
   `_fight_tips`, `_on_story_raider_down`, `_enc_read_order`, `_enc_aftermath`), checkpoints, save/load.
 - `scripts/story/missions.gd` — mission system (`start_story`, `begin_fight`, `_complete` grants rewards once).

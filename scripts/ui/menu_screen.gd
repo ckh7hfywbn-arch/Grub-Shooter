@@ -317,11 +317,13 @@ func fill_controls() -> void:
 	if _is_touch():
 		add_keys([["LEFT", "Drag to move"], ["RIGHT", "Drag to look"], ["FIRE", "Launch Guppy (hold and drag to aim)"],
 				["POWER", "Obsidian Burst when the meter is full"], ["JUMP", "Jump"], ["TAP", "Tap the yellow prompt to use things"],
-				["H", "Holster / draw the blaster"], ["DROP", "Drop what you're carrying (fire throws it)"]])
+				["H", "Holster / draw the blaster"], ["DROP", "Drop what you're carrying (fire throws it)"],
+				["PACK", "Chest button, top right: items, gear, Grubs, crafting"], ["BANDAGE", "Quick-use chip under your health"]])
 	else:
 		add_keys([["WASD", "Move"], ["SHIFT", "Sprint"], ["SPACE", "Jump"], ["MOUSE", "Look"],
 				["L-CLICK", "Launch Guppy  /  throw what you carry"], ["R-CLICK", "Obsidian Burst (meter full)"],
-				["E", "Use, talk, pick up"], ["G", "Drop what you carry"], ["H", "Holster / draw the blaster"],
+				["E", "Use, talk, pick up, pull grass"], ["G", "Drop what you carry"], ["H", "Holster / draw the blaster"],
+				["I", "Pack: items, gear, Grubs, crafting"], ["X", "Quick use (bandage)"],
 				["TAB", "Skip cutscene"], ["ESC", "Menu"], ["F3", "FPS counter"]])
 
 

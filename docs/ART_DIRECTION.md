@@ -120,7 +120,15 @@ Every item is shown with `K.item_tile`:
 - the name in `FS_H3`
 - the rarity name plus 5 pips
 
-Items you haven't found yet show as a dim silhouette tile marked "NOT FOUND YET". The Stash tab on the lab terminal is the first screen built this way.
+Items you haven't found yet show as a dim "?" card.
+
+**Ryder's pack** (`scripts/ui/inventory_screen.gd`, opened with I, the touch pack button, the stash chest or the upgrade bench) is the one inventory screen. It uses the terminal panel with four tabs: ITEMS, EQUIPMENT, GRUBS and CRAFTING.
+- Cards share one look: rarity rim and band, a glow behind the icon, a count badge, and a tag (EQUIPPED / QUICK USE / NEW / BRING HOME).
+- Important items get a slow sheen and a gem in the corner.
+- Selecting a card lights its rim white and fills the detail panel.
+- Arrivals pop. Cards fade in, staggered, when a page opens.
+- Hovering a card for a moment shows a tooltip.
+- Nothing on the pack screen is smaller than `FS_CAPTION`.
 
 ## 7. Rarity
 

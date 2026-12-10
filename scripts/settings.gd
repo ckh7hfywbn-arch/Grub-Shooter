@@ -61,8 +61,9 @@ static func apply(tree: SceneTree) -> void:
 		else:
 			l.shadow_enabled = authored and quality >= 2
 	Look.set_outlines(quality >= 1)
-	# Grass and spores scale with quality (Low 0%, Medium 55%, High 100%)
-	var dens: float = [0.0, 0.55, 1.0][quality]
+	# Grass and spores scale with quality (Low 15%, Medium 55%, High 100%).
+	# Low keeps a sparse 15%: grass is pulled for fiber, so some must show.
+	var dens: float = [0.15, 0.55, 1.0][quality]
 	for n in tree.get_nodes_in_group("scaled_mm"):
 		var mm: MultiMesh = (n as MultiMeshInstance3D).multimesh
 		mm.visible_instance_count = int(mm.instance_count * dens)

@@ -44,7 +44,7 @@ func _ready() -> void:
 	bar.name = "Tabs"
 	bar.add_theme_constant_override("separation", 8)
 	_root.add_child(bar)
-	for t: Array in [["training", "TRAINING", "reward"], ["arsenal", "GRUB ARSENAL", "accent"], ["stash", "STASH", "info"]]:
+	for t: Array in [["training", "TRAINING", "reward"], ["arsenal", "GRUB ARSENAL", "accent"], ["stash", "PACK", "info"]]:
 		var b := PlateButton.new(t[1], func(): _switch(t[0]), K.role(t[2]))
 		b.compact = true
 		b.custom_minimum_size = Vector2(210, 44)
@@ -80,6 +80,11 @@ func close_ui() -> void:
 
 
 func _switch(tab: String) -> void:
+	if tab == "stash":
+		# the stash lives in Ryder's pack now: open it over the terminal
+		if story.pack_ui:
+			story.pack_ui.open("items", "materials")
+		return
 	if tab == "arsenal" and not story.arsenal_unlocked:
 		_toast_msg("LOCKED  /  FINISH YOUR FIRST MISSION")
 		return
@@ -171,8 +176,6 @@ func _rebuild() -> void:
 		c.queue_free()
 	if _tab == "training":
 		_build_training()
-	elif _tab == "stash":
-		_build_stash()
 	elif _grub_id == "":
 		_build_arsenal()
 	else:
@@ -271,37 +274,6 @@ func _build_arsenal() -> void:
 			MenuScreen.tick()
 			_rebuild())
 		grid.add_child(gc)
-
-
-## The stash chest at home, shown as inventory tiles. Every item uses the
-## shared item tile: rarity rim, band, gem pips and a count badge.
-func _build_stash() -> void:
-	var col := VBoxContainer.new()
-	col.set_anchors_preset(Control.PRESET_FULL_RECT)
-	col.add_theme_constant_override("separation", 14)
-	_content.add_child(col)
-	col.add_child(_label("STASH", K.FS_H1 - 6, K.ELECTRIC_HI, K.display()))
-	var total := 0
-	for k in story.stash:
-		total += int(story.stash[k])
-	col.add_child(_label("Loot you brought home to the chest by the Grub station.  %d item%s stashed." % [total, "" if total == 1 else "s"], K.FS_SMALL, K.TEXT, null, true))
-	var grid := HBoxContainer.new()
-	grid.add_theme_constant_override("separation", 18)
-	col.add_child(grid)
-	var items: Array = Story.LOOT.duplicate()
-	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("rarity", 0)) > int(b.get("rarity", 0)))
-	for d: Dictionary in items:
-		var tile := ItemTile.new()
-		tile.icon_name = str(d.get("icon", d.id))
-		tile.item_name = str(d.name)
-		tile.tier = int(d.get("rarity", 0))
-		tile.count = int(story.stash.get(d.id, 0))
-		tile.custom_minimum_size = Vector2(210, 250)
-		grid.add_child(tile)
-	# rarity legend, so the color ladder is learned once and read everywhere
-	var legend := RarityLegend.new()
-	legend.custom_minimum_size = Vector2(0, 40)
-	col.add_child(legend)
 
 
 func _build_grub() -> void:
@@ -586,48 +558,6 @@ class GrubCard extends Control:
 		K.cell_bg(self, br, 4.0)
 		K.cell_fill(self, br, 4.0, col, float(g.bond) / 100.0)
 		K.text(self, K.body(), r.position + Vector2(size.x * 0.5, 264), "GRUB BOND %d%%" % int(g.bond), 13, col.lightened(0.3), HORIZONTAL_ALIGNMENT_CENTER, 3)
-
-
-class ItemTile extends Control:
-	var icon_name := ""
-	var item_name := ""
-	var tier := 0
-	var count := 0
-	var _h := 0.0
-	var _t := 0.0
-	var _over := false
-
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_STOP
-		mouse_entered.connect(func(): _over = true)
-		mouse_exited.connect(func(): _over = false)
-
-	func _process(dt: float) -> void:
-		_t += dt
-		_h = move_toward(_h, 1.0 if _over else 0.0, dt / K.T_FAST)
-		queue_redraw()
-
-	func _draw() -> void:
-		var r := Rect2(Vector2.ZERO, size)
-		if count <= 0:
-			# not found yet: a dim silhouette tile, rarity still shown
-			K.panel(self, K.cut_rect(r, [14, 4, 14, 4]), "card", 0.6, K.STEEL.darkened(0.3))
-			K.icon(self, icon_name, r.position + Vector2(size.x * 0.5, size.y * 0.4), size.x * 0.42, Color(0.18, 0.18, 0.24), 0.8)
-			K.text(self, K.display(), Vector2(size.x * 0.5, size.y - 38), item_name.to_upper(), K.FS_H3, K.TEXT_OFF, HORIZONTAL_ALIGNMENT_CENTER, -1)
-			K.text(self, K.body(), Vector2(size.x * 0.5, size.y - 14), "NOT FOUND YET", K.FS_CAPTION, K.TEXT_OFF, HORIZONTAL_ALIGNMENT_CENTER, 3)
-			return
-		K.item_tile(self, r, icon_name, item_name, count, tier, _h, _t)
-
-
-class RarityLegend extends Control:
-	func _draw() -> void:
-		var x := 0.0
-		K.text(self, K.body(), Vector2(x, 24), "RARITY", K.FS_CAPTION, K.TEXT_LABEL, HORIZONTAL_ALIGNMENT_LEFT, 3)
-		x += K.text_w(K.body(), "RARITY", K.FS_CAPTION) + 22.0
-		for i in K.RARITY.size():
-			K.rarity_gem(self, Vector2(x + 8, 19), 8.0, i)
-			K.text(self, K.body(), Vector2(x + 22, 24), K.rarity_name(i), K.FS_CAPTION, K.rarity_color(i).lightened(0.1), HORIZONTAL_ALIGNMENT_LEFT, 3)
-			x += K.text_w(K.body(), K.rarity_name(i), K.FS_CAPTION) + 46.0
 
 
 class BondMeter extends Control:
