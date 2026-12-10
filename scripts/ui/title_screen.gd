@@ -39,9 +39,9 @@ func begin() -> void:
 func _fill_main() -> void:
 	_confirm_new = false
 	if has_save:
-		add_button("CONTINUE", func(): _start(false), K.TEAL,
+		add_button("CONTINUE", func(): _start(false), K.role("primary"),
 				"Back to the cabin" if save_done else "Back to the opening, your look is kept")
-	var ng := add_button("NEW GAME", func(): pass, K.VIOLET, "Start from the opening")
+	var ng := add_button("NEW GAME", func(): pass, K.role("accent"), "Start from the opening")
 	ng.pressed.connect(func():
 		if has_save and not _confirm_new:
 			_confirm_new = true
@@ -50,11 +50,11 @@ func _fill_main() -> void:
 			ng.accent = K.DANGER
 			return
 		_start(true))
-	add_button("SETTINGS", func(): show_page("settings"), K.GUNMETAL.lightened(0.35))
-	add_button("CONTROLS", func(): show_page("controls"), K.GUNMETAL.lightened(0.35))
-	add_button("CREDITS", func(): show_page("credits"), K.GUNMETAL.lightened(0.35))
+	add_button("SETTINGS", func(): show_page("settings"), K.role("secondary"))
+	add_button("CONTROLS", func(): show_page("controls"), K.role("secondary"))
+	add_button("CREDITS", func(): show_page("credits"), K.role("secondary"))
 	if not OS.has_feature("web") and OS.get_name() not in ["iOS", "Android"]:
-		add_button("QUIT", func(): get_tree().quit(), K.DANGER)
+		add_button("QUIT", func(): get_tree().quit(), K.role("danger"))
 
 
 func _start(new_game: bool) -> void:

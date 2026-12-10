@@ -31,6 +31,9 @@ Pushes to `claude/**` branches publish a test copy at https://ckh7hfywbn-arch.gi
   unstick, leash; `scripted`, `tutorial`, `force_anim` for story control).
 - `scripts/player.gd`, `scripts/touch_controls.gd`, `scripts/hud.gd`, `scripts/ui/loading_screen.gd`.
 - `scripts/art/` — procedural models/materials; `models/*.glb` override built-in stand-ins.
+- **Design system** (Dec 2026): `docs/ART_DIRECTION.md`. UI tokens live in `scripts/ui/ui_kit.gd` (`K.role()`,
+  `K.FS_*` type scale, `K.RARITY`, `K.T_*` motion, `K.panel()`, `K.keycap()`, `K.item_tile()`); lighting grades
+  (ADVENTURE / MYSTERY / COZY / TECH) and practical light colors in `scripts/art/moods.gd`. Use tokens, not raw colors.
 - `tools/blender/` — headless Blender 5 build scripts (`kit.py`; use `_fcurves` helper for layered channelbags).
   Facing in Godot: ParentModel yaw = atan2(dx, dz); Ryder/player add PI.
 - Locomotion (Dec 2026 pass): one shared gait in `kit.py` (`kit.gait`, `kit.human_locomotion`: heel-toe roll,

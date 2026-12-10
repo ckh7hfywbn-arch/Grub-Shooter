@@ -44,13 +44,13 @@ func _ready() -> void:
 	bar.name = "Tabs"
 	bar.add_theme_constant_override("separation", 8)
 	_root.add_child(bar)
-	for t: Array in [["training", "TRAINING"], ["arsenal", "GRUB ARSENAL"]]:
-		var b := PlateButton.new(t[1], func(): _switch(t[0]), K.AMBER if t[0] == "training" else K.VIOLET)
+	for t: Array in [["training", "TRAINING", "reward"], ["arsenal", "GRUB ARSENAL", "accent"], ["stash", "STASH", "info"]]:
+		var b := PlateButton.new(t[1], func(): _switch(t[0]), K.role(t[2]))
 		b.compact = true
 		b.custom_minimum_size = Vector2(210, 44)
 		bar.add_child(b)
 		_tab_btns[t[0]] = b
-	var close := PlateButton.new("CLOSE", close_ui, K.GUNMETAL.lightened(0.3))
+	var close := PlateButton.new("CLOSE", close_ui, K.role("secondary"))
 	close.compact = true
 	close.name = "Close"
 	close.custom_minimum_size = Vector2(120, 44)
@@ -138,22 +138,22 @@ func _draw_frame() -> void:
 	var vp := _frame.get_viewport_rect().size
 	_frame.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.0, 0.01, 0.03, 0.82))
 	var a := _area(vp)
-	K.plate(_frame, K.cut_rect(a, [20, 20, 20, 20]), Color(0.06, 0.08, 0.12, 0.98), Color(0.02, 0.03, 0.06, 0.98), K.BRASS.darkened(0.15), 5.0, 3.0)
-	# screen glass
+	# A Ryder-Net terminal: the "terminal" panel surface in a brass housing
+	K.plate(_frame, K.cut_rect(a, [20, 20, 20, 20]), Color(0.07, 0.07, 0.11, 0.98), Color(0.03, 0.03, 0.06, 0.98), K.BRASS.darkened(0.15), 5.0, 3.0)
 	var scr := a.grow(-14)
-	_frame.draw_rect(scr, Color(0.02, 0.06, 0.08, 0.7))
+	K.panel(_frame, K.cut_rect(scr, [12, 12, 12, 12]), "terminal")
 	for i in int(scr.size.y / 4.0):
-		_frame.draw_line(Vector2(scr.position.x, scr.position.y + i * 4.0), Vector2(scr.end.x, scr.position.y + i * 4.0), Color(0.3, 1.0, 0.9, 0.025), 1.0)
+		_frame.draw_line(Vector2(scr.position.x, scr.position.y + i * 4.0), Vector2(scr.end.x, scr.position.y + i * 4.0), Color(K.ELECTRIC_HI, 0.022), 1.0)
 	# boot sweep
 	if _scan < 1.0:
 		var y := scr.position.y + scr.size.y * _scan
-		_frame.draw_rect(Rect2(scr.position.x, y - 10, scr.size.x, 10), Color(0.4, 1.0, 0.9, 0.25 * (1.0 - _scan)))
-	_frame.draw_line(Vector2(scr.position.x + 16, a.position.y + 74), Vector2(scr.end.x - 16, a.position.y + 74), Color(K.TEAL, 0.5), 2.0)
+		_frame.draw_rect(Rect2(scr.position.x, y - 10, scr.size.x, 10), Color(K.ELECTRIC_HI, 0.25 * (1.0 - _scan)))
+	_frame.draw_line(Vector2(scr.position.x + 16, a.position.y + 74), Vector2(scr.end.x - 16, a.position.y + 74), Color(K.ELECTRIC, 0.55), 2.0)
 	# Bond chip in the header
 	var g: Dictionary = story.grubs.guppy
 	var label := "%s  /  GRUB BOND %d%%  /  %d BP" % [GrubData.display_name(g).to_upper(), int(g.bond), int(g.bp)]
-	K.text(_frame, K.body(), Vector2(a.end.x - 170, a.position.y + 46), label, 14, K.CYAN, HORIZONTAL_ALIGNMENT_RIGHT, 3)
-	K.text(_frame, K.body(), Vector2(a.position.x + 30, a.end.y - 14), "RYDER-NET  //  LAB TERMINAL", 11, Color(K.TEAL, 0.6), HORIZONTAL_ALIGNMENT_LEFT, 2)
+	K.text(_frame, K.body(), Vector2(a.end.x - 170, a.position.y + 46), label, K.FS_SMALL - 1, K.ELECTRIC_HI, HORIZONTAL_ALIGNMENT_RIGHT, 3)
+	K.text(_frame, K.body(), Vector2(a.position.x + 30, a.end.y - 14), "RYDER-NET  //  LAB TERMINAL", K.FS_MICRO, Color(K.ELECTRIC_HI, 0.6), HORIZONTAL_ALIGNMENT_LEFT, 2)
 	if _toast_t > 0.0:
 		var ta := clampf(_toast_t / 0.3, 0.0, 1.0)
 		var tw := K.text_w(K.display(), _toast, 24) + 60
@@ -171,6 +171,8 @@ func _rebuild() -> void:
 		c.queue_free()
 	if _tab == "training":
 		_build_training()
+	elif _tab == "stash":
+		_build_stash()
 	elif _grub_id == "":
 		_build_arsenal()
 	else:
@@ -196,7 +198,7 @@ func _build_training() -> void:
 	col.add_theme_constant_override("separation", 14)
 	_content.add_child(col)
 	col.add_child(_label("DAILY TRAINING", 34, K.AMBER, K.display()))
-	col.add_child(_label("Finish all three for a new set. Stars grow your Grub Bond (1 star = +1%) and earn Bond Points.", 15, Color(0.75, 0.9, 0.9), null, true))
+	col.add_child(_label("Finish all three for a new set. Stars grow your Grub Bond (1 star = +1%) and earn Bond Points.", 15, K.TEXT, null, true))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 18)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -218,11 +220,11 @@ func _mission_card(i: int, m: Dictionary) -> Control:
 	card.add_child(v)
 	card.resized.connect(func(): v.size.x = card.size.x - 44)
 	v.add_child(_label(m.title, 28, K.WHITE, K.display()))
-	v.add_child(_label(Missions.description(m), 14, Color(0.8, 0.85, 0.9), null, true))
+	v.add_child(_label(Missions.description(m), 14, K.TEXT, null, true))
 	var lines := Missions.star_lines(m)
 	for k in 3:
 		var got: bool = m.done and k < int(m.stars)
-		v.add_child(_label(("★ " if got else "☆ ") + str(lines[k]), 14, K.AMBER if got else Color(0.65, 0.65, 0.72)))
+		v.add_child(_label(("★ " if got else "☆ ") + str(lines[k]), 14, K.AMBER if got else K.TEXT_OFF))
 	v.add_child(_label("REWARD:  +1 to 3%% BOND  /  up to %d BP" % (30 + (5 if m.type != "targets" else 0)), 13, K.CYAN))
 	var sp := Control.new()
 	sp.custom_minimum_size = Vector2(0, 6)
@@ -254,7 +256,7 @@ func _build_arsenal() -> void:
 	col.add_theme_constant_override("separation", 14)
 	_content.add_child(col)
 	col.add_child(_label("GRUB ARSENAL", 34, K.VIOLET_HOT, K.display()))
-	col.add_child(_label("Your Grubs. Pick one to see its stats, skills, power moves and look.", 15, Color(0.8, 0.8, 0.9)))
+	col.add_child(_label("Your Grubs. Pick one to see its stats, skills, power moves and look.", 15, K.TEXT))
 	var grid := HBoxContainer.new()
 	grid.add_theme_constant_override("separation", 18)
 	col.add_child(grid)
@@ -271,6 +273,37 @@ func _build_arsenal() -> void:
 		grid.add_child(gc)
 
 
+## The stash chest at home, shown as inventory tiles. Every item uses the
+## shared item tile: rarity rim, band, gem pips and a count badge.
+func _build_stash() -> void:
+	var col := VBoxContainer.new()
+	col.set_anchors_preset(Control.PRESET_FULL_RECT)
+	col.add_theme_constant_override("separation", 14)
+	_content.add_child(col)
+	col.add_child(_label("STASH", K.FS_H1 - 6, K.ELECTRIC_HI, K.display()))
+	var total := 0
+	for k in story.stash:
+		total += int(story.stash[k])
+	col.add_child(_label("Loot you brought home to the chest by the Grub station.  %d item%s stashed." % [total, "" if total == 1 else "s"], K.FS_SMALL, K.TEXT, null, true))
+	var grid := HBoxContainer.new()
+	grid.add_theme_constant_override("separation", 18)
+	col.add_child(grid)
+	var items: Array = Story.LOOT.duplicate()
+	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("rarity", 0)) > int(b.get("rarity", 0)))
+	for d: Dictionary in items:
+		var tile := ItemTile.new()
+		tile.icon_name = str(d.get("icon", d.id))
+		tile.item_name = str(d.name)
+		tile.tier = int(d.get("rarity", 0))
+		tile.count = int(story.stash.get(d.id, 0))
+		tile.custom_minimum_size = Vector2(210, 250)
+		grid.add_child(tile)
+	# rarity legend, so the color ladder is learned once and read everywhere
+	var legend := RarityLegend.new()
+	legend.custom_minimum_size = Vector2(0, 40)
+	col.add_child(legend)
+
+
 func _build_grub() -> void:
 	var g: Dictionary = story.grubs[_grub_id]
 	var row := HBoxContainer.new()
@@ -284,7 +317,7 @@ func _build_grub() -> void:
 	row.add_child(left)
 	var back := PlateButton.new("< ARSENAL", func():
 		_grub_id = ""
-		_rebuild(), K.GUNMETAL.lightened(0.3))
+		_rebuild(), K.role("secondary"))
 	back.compact = true
 	back.custom_minimum_size = Vector2(160, 40)
 	left.add_child(back)
@@ -381,12 +414,12 @@ func _page_stats(page: VBoxContainer, g: Dictionary) -> void:
 			sb.fill = clampf((GrubData.BASE["return"] * 1.25 - r[1]) / (GrubData.BASE["return"] * 0.5), 0.0, 1.0)
 		sb.custom_minimum_size = Vector2(0, 48)
 		page.add_child(sb)
-	page.add_child(_label("MISSIONS DONE: %d     STARS EARNED: %d     BURST DAMAGE: %.0f" % [int(g.missions), int(g.stars), GrubData.burst_damage(g)], 14, Color(0.8, 0.85, 0.9)))
+	page.add_child(_label("MISSIONS DONE: %d     STARS EARNED: %d     BURST DAMAGE: %.0f" % [int(g.missions), int(g.stars), GrubData.burst_damage(g)], 14, K.TEXT))
 
 
 func _page_skills(page: VBoxContainer, g: Dictionary) -> void:
 	page.add_child(_label("%d BOND POINTS TO SPEND" % int(g.bp), 22, K.CYAN, K.display()))
-	page.add_child(_label("Earn Bond Points from missions and fights. Each rank is +5%, up to +25%. Ranks get pricey.", 13, Color(0.75, 0.78, 0.85), null, true))
+	page.add_child(_label("Earn Bond Points from missions and fights. Each rank is +5%, up to +25%. Ranks get pricey.", 13, K.TEXT, null, true))
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 12)
 	page.add_child(cols)
@@ -427,7 +460,7 @@ func _page_moves(page: VBoxContainer, g: Dictionary) -> void:
 
 
 func _page_custom(page: VBoxContainer, g: Dictionary) -> void:
-	page.add_child(_label("NICKNAME", 16, K.BRASS.lightened(0.35)))
+	page.add_child(_label("NICKNAME", 16, K.TEXT_LABEL))
 	var nrow := HBoxContainer.new()
 	nrow.add_theme_constant_override("separation", 10)
 	page.add_child(nrow)
@@ -453,7 +486,7 @@ func _page_custom(page: VBoxContainer, g: Dictionary) -> void:
 	save.compact = true
 	save.custom_minimum_size = Vector2(170, 44)
 	nrow.add_child(save)
-	page.add_child(_label("COLOR VARIANT", 16, K.BRASS.lightened(0.35)))
+	page.add_child(_label("COLOR VARIANT", 16, K.TEXT_LABEL))
 	var vrow := HBoxContainer.new()
 	vrow.add_theme_constant_override("separation", 10)
 	page.add_child(vrow)
@@ -464,6 +497,7 @@ func _page_custom(page: VBoxContainer, g: Dictionary) -> void:
 		sw.need = v[3]
 		sw.locked = float(g.bond) < float(v[3])
 		sw.selected = g.variant == v[0]
+		sw.tier = GrubData.VARIANTS.find(v)
 		sw.custom_minimum_size = Vector2(118, 120)
 		var vid: String = v[0]
 		sw.pressed.connect(func():
@@ -554,6 +588,48 @@ class GrubCard extends Control:
 		K.text(self, K.body(), r.position + Vector2(size.x * 0.5, 264), "GRUB BOND %d%%" % int(g.bond), 13, col.lightened(0.3), HORIZONTAL_ALIGNMENT_CENTER, 3)
 
 
+class ItemTile extends Control:
+	var icon_name := ""
+	var item_name := ""
+	var tier := 0
+	var count := 0
+	var _h := 0.0
+	var _t := 0.0
+	var _over := false
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		mouse_entered.connect(func(): _over = true)
+		mouse_exited.connect(func(): _over = false)
+
+	func _process(dt: float) -> void:
+		_t += dt
+		_h = move_toward(_h, 1.0 if _over else 0.0, dt / K.T_FAST)
+		queue_redraw()
+
+	func _draw() -> void:
+		var r := Rect2(Vector2.ZERO, size)
+		if count <= 0:
+			# not found yet: a dim silhouette tile, rarity still shown
+			K.panel(self, K.cut_rect(r, [14, 4, 14, 4]), "card", 0.6, K.STEEL.darkened(0.3))
+			K.icon(self, icon_name, r.position + Vector2(size.x * 0.5, size.y * 0.4), size.x * 0.42, Color(0.18, 0.18, 0.24), 0.8)
+			K.text(self, K.display(), Vector2(size.x * 0.5, size.y - 38), item_name.to_upper(), K.FS_H3, K.TEXT_OFF, HORIZONTAL_ALIGNMENT_CENTER, -1)
+			K.text(self, K.body(), Vector2(size.x * 0.5, size.y - 14), "NOT FOUND YET", K.FS_CAPTION, K.TEXT_OFF, HORIZONTAL_ALIGNMENT_CENTER, 3)
+			return
+		K.item_tile(self, r, icon_name, item_name, count, tier, _h, _t)
+
+
+class RarityLegend extends Control:
+	func _draw() -> void:
+		var x := 0.0
+		K.text(self, K.body(), Vector2(x, 24), "RARITY", K.FS_CAPTION, K.TEXT_LABEL, HORIZONTAL_ALIGNMENT_LEFT, 3)
+		x += K.text_w(K.body(), "RARITY", K.FS_CAPTION) + 22.0
+		for i in K.RARITY.size():
+			K.rarity_gem(self, Vector2(x + 8, 19), 8.0, i)
+			K.text(self, K.body(), Vector2(x + 22, 24), K.rarity_name(i), K.FS_CAPTION, K.rarity_color(i).lightened(0.1), HORIZONTAL_ALIGNMENT_LEFT, 3)
+			x += K.text_w(K.body(), K.rarity_name(i), K.FS_CAPTION) + 46.0
+
+
 class BondMeter extends Control:
 	var bond := 0.0
 
@@ -574,7 +650,7 @@ class StatBar extends Control:
 	var fill := 0.0
 
 	func _draw() -> void:
-		K.text(self, K.body(), Vector2(0, 16), label, 14, K.BRASS.lightened(0.35), HORIZONTAL_ALIGNMENT_LEFT, 3)
+		K.text(self, K.body(), Vector2(0, 16), label, 14, K.TEXT_LABEL, HORIZONTAL_ALIGNMENT_LEFT, 3)
 		K.text(self, K.display(), Vector2(size.x, 18), value_text, 22, K.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, -1)
 		var n := 20
 		var cw := size.x / n - 3.0
@@ -606,8 +682,8 @@ class SkillBranch extends Control:
 			var on := i < rank
 			var hexp := K.ngon(Vector2(x, y), 15.0, 6, PI / 6)
 			K.plate(self, hexp, col if on else Color(0.12, 0.13, 0.18), col.darkened(0.5) if on else Color(0.06, 0.07, 0.1), col.lightened(0.3) if on else Color(0.3, 0.3, 0.36), 2.5, 1.5)
-			K.text(self, K.display(), Vector2(x + 26, y + 6), "+%d%%" % ((i + 1) * 5), 14, K.WHITE if on else Color(0.5, 0.5, 0.56), HORIZONTAL_ALIGNMENT_LEFT, 3)
-		K.text(self, K.body(), Vector2(size.x * 0.5, size.y - 18), "RANK %d / 5" % rank, 12, Color(0.8, 0.8, 0.88), HORIZONTAL_ALIGNMENT_CENTER, 3)
+			K.text(self, K.display(), Vector2(x + 26, y + 6), "+%d%%" % ((i + 1) * 5), 14, K.WHITE if on else K.TEXT_OFF, HORIZONTAL_ALIGNMENT_LEFT, 3)
+		K.text(self, K.body(), Vector2(size.x * 0.5, size.y - 18), "RANK %d / 5" % rank, 12, K.TEXT, HORIZONTAL_ALIGNMENT_CENTER, 3)
 
 
 class MoveCard extends Control:
@@ -631,8 +707,8 @@ class MoveCard extends Control:
 			K.guppy(self, ic, 0.9, _t)
 		else:
 			draw_circle(ic, 34, Color(0.1, 0.1, 0.14))
-			K.text(self, K.display(), ic + Vector2(0, 14), "?", 40, Color(0.5, 0.5, 0.56), HORIZONTAL_ALIGNMENT_CENTER, -1)
-		K.text(self, K.display(), Vector2(124, 42), mv.name, 30, K.WHITE if unlocked else Color(0.6, 0.6, 0.66), HORIZONTAL_ALIGNMENT_LEFT, -1)
+			K.text(self, K.display(), ic + Vector2(0, 14), "?", 40, K.TEXT_OFF, HORIZONTAL_ALIGNMENT_CENTER, -1)
+		K.text(self, K.display(), Vector2(124, 42), mv.name, 30, K.WHITE if unlocked else K.TEXT_OFF, HORIZONTAL_ALIGNMENT_LEFT, -1)
 		var tag := "UNLOCKED" if unlocked else "UNLOCKS AT %d%% GRUB BOND" % int(mv.bond)
 		K.text(self, K.body(), Vector2(size.x - 20, 34), tag, 13, K.VIOLET_HOT if unlocked else K.AMBER, HORIZONTAL_ALIGNMENT_RIGHT, 3)
 		# wrap the description by hand into two lines
@@ -641,11 +717,11 @@ class MoveCard extends Control:
 		var y := 72.0
 		for w in words:
 			if K.text_w(K.body(), line + w, 14) > size.x - 150:
-				K.text(self, K.body(), Vector2(124, y), line, 14, Color(0.82, 0.8, 0.9), HORIZONTAL_ALIGNMENT_LEFT, 3)
+				K.text(self, K.body(), Vector2(124, y), line, 14, K.TEXT, HORIZONTAL_ALIGNMENT_LEFT, 3)
 				line = ""
 				y += 20.0
 			line += w + " "
-		K.text(self, K.body(), Vector2(124, y), line, 14, Color(0.82, 0.8, 0.9), HORIZONTAL_ALIGNMENT_LEFT, 3)
+		K.text(self, K.body(), Vector2(124, y), line, 14, K.TEXT, HORIZONTAL_ALIGNMENT_LEFT, 3)
 
 
 class Swatch extends Control:
@@ -655,6 +731,7 @@ class Swatch extends Control:
 	var need := 0.0
 	var locked := false
 	var selected := false
+	var tier := 0
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_STOP
@@ -674,4 +751,6 @@ class Swatch extends Control:
 		draw_circle(c, 17, col if not locked else Color(0.25, 0.25, 0.3))
 		if locked:
 			K.text(self, K.body(), Vector2(size.x * 0.5, 52), "%d%%" % int(need), 14, K.AMBER, HORIZONTAL_ALIGNMENT_CENTER, 3)
-		K.text(self, K.display(), Vector2(size.x * 0.5, size.y - 18), vname, 15, K.WHITE if not locked else Color(0.55, 0.55, 0.6), HORIZONTAL_ALIGNMENT_CENTER, 3)
+		K.text(self, K.display(), Vector2(size.x * 0.5, size.y - 26), vname, 15, K.WHITE if not locked else K.TEXT_OFF, HORIZONTAL_ALIGNMENT_CENTER, 3)
+		K.rarity_pips(self, Vector2(size.x * 0.5 - 20.0, size.y - 15), tier, 1.0 if not locked else 0.5)
+		K.rarity_gem(self, Vector2(size.x - 14, 14), 6.0, tier, 1.0 if not locked else 0.5)

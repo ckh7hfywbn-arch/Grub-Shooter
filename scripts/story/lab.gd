@@ -185,7 +185,7 @@ func build() -> void:
 		Mat.mesh(self, Mat.cyl(0.02, 0.02, 0.4, 6), metal, lp + Vector3(0, 0.2, 0))
 		Mat.mesh(self, Mat.sphere(0.18, 10, 6), warm, lp)
 		var ol := OmniLight3D.new()
-		ol.light_color = Color(1.0, 0.72, 0.45)
+		ol.light_color = Moods.LAMP_WARM
 		ol.light_energy = 2.0
 		ol.omni_range = 8.0
 		ol.position = lp - Vector3(0, 0.4, 0)
@@ -222,9 +222,9 @@ func build() -> void:
 	symbol_screen.visible = false
 	add_child(symbol_screen)
 	var cl := OmniLight3D.new()
-	cl.light_color = Color(0.3, 1.0, 0.9)
-	cl.light_energy = 1.6
-	cl.omni_range = 4.0
+	cl.light_color = Moods.TECH_TEAL
+	cl.light_energy = 1.8
+	cl.omni_range = 5.5
 	cl.position = c + Vector3(0, 1.6, 0.6)
 	add_child(cl)
 

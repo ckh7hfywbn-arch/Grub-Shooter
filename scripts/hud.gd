@@ -743,10 +743,12 @@ func _draw_hint(y: float) -> void:
 # ---------------------------------------------------------------- banners
 
 const STYLES := {
-	"zone": {"accent": Color(0.25, 0.95, 0.95), "body": Color(0.09, 0.05, 0.17), "title": Color(0.88, 0.98, 1.0)},
-	"alert": {"accent": Color(1.0, 0.66, 0.2), "body": Color(0.22, 0.06, 0.05), "title": Color(1.0, 0.76, 0.3)},
-	"victory": {"accent": Color(0.18, 0.82, 0.7), "body": Color(0.04, 0.13, 0.13), "title": Color(0.85, 1.0, 0.92)},
-	"power": {"accent": Color(0.66, 0.3, 1.0), "body": Color(0.13, 0.04, 0.22), "title": Color(0.92, 0.75, 1.0)},
+	# banner kinds follow the panel family in ui_kit (menu / alert / reward / accent)
+	"zone": {"accent": K.CYAN, "body": K.MIDNIGHT, "title": Color(0.88, 0.98, 1.0)},
+	"alert": {"accent": K.AMBER, "body": Color(0.22, 0.06, 0.05), "title": K.AMBER_HI},
+	"victory": {"accent": K.TEAL, "body": Color(0.04, 0.13, 0.13), "title": Color(0.85, 1.0, 0.92)},
+	"power": {"accent": K.VIOLET, "body": Color(0.13, 0.04, 0.22), "title": Color(0.92, 0.75, 1.0)},
+	"loot": {"accent": K.ELECTRIC, "body": Color(0.04, 0.07, 0.16), "title": K.ELECTRIC_HI},
 }
 
 

@@ -37,10 +37,10 @@ func _ready() -> void:
 
 func _fill_main() -> void:
 	set_title("PAUSED")
-	add_button("RESUME", close, K.TEAL)
-	add_button("SETTINGS", func(): show_page("settings"), K.VIOLET)
-	add_button("CONTROLS", func(): show_page("controls"), K.VIOLET)
-	var restart := add_button("RESTART STORY", func(): pass, K.AMBER, "Starts over from the opening")
+	add_button("RESUME", close, K.role("primary"))
+	add_button("SETTINGS", func(): show_page("settings"), K.role("secondary"))
+	add_button("CONTROLS", func(): show_page("controls"), K.role("secondary"))
+	var restart := add_button("RESTART STORY", func(): pass, K.role("warning"), "Starts over from the opening")
 	restart.pressed.connect(func():
 		# Two presses so nobody wipes their progress by accident
 		if restart.text != "PRESS AGAIN TO RESTART":
@@ -54,10 +54,10 @@ func _fill_main() -> void:
 	add_button("TITLE SCREEN", func():
 		get_tree().paused = false
 		main.skip_title_once = false
-		get_tree().reload_current_scene(), K.GUNMETAL.lightened(0.3))
+		get_tree().reload_current_scene(), K.role("secondary"))
 	# Quitting from a browser tab just freezes the page, so only desktop gets it
 	if not OS.has_feature("web") and OS.get_name() not in ["iOS", "Android"]:
-		add_button("QUIT GAME", func(): get_tree().quit(), K.DANGER)
+		add_button("QUIT GAME", func(): get_tree().quit(), K.role("danger"))
 
 
 func on_back_from_root() -> void:
@@ -102,7 +102,10 @@ func _process(dt: float) -> void:
 	_fps.visible = GameSettings.show_fps
 	if _fps.visible:
 		_fps.text = "%d FPS" % Engine.get_frames_per_second()
-	_pause_btn.visible = main != null and not main.pc_mode and not is_open() and not blocked
+	# the lab terminal has its own CLOSE in that corner
+	var terminal_open: bool = main != null and main.story != null and main.story.computer != null \
+			and main.story.computer.is_open()
+	_pause_btn.visible = main != null and not main.pc_mode and not is_open() and not blocked and not terminal_open
 
 
 class PauseChip extends Control:

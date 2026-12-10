@@ -11,7 +11,7 @@ var text := ""
 var sub := ""            # small line under the label (optional)
 var accent := K.VIOLET
 var icon := ""           # UiKit icon name (optional)
-var font_size := 30
+var font_size := K.FS_H2
 var selected := false    # for choice segments: shows as picked
 var compact := false     # smaller, for option segments
 
@@ -38,7 +38,7 @@ func _init(label: String = "", cb: Callable = Callable(), col: Color = Color(0.6
 func _process(dt: float) -> void:
 	_t += dt
 	var want := 1.0 if (_over or has_focus()) else 0.0
-	_hover = move_toward(_hover, want, dt * 7.0)
+	_hover = move_toward(_hover, want, dt / K.T_FAST)
 	_press = maxf(_press - dt * 5.0, 0.0)
 	queue_redraw()
 
@@ -94,14 +94,14 @@ func _draw() -> void:
 		K.icon(self, icon, Vector2(x + 10, r.get_center().y), 24, K.WHITE.lerp(accent, 0.3))
 		x += 32.0
 	var fs := font_size if not compact else 20
-	var col := K.WHITE if (h > 0.3 or on or not compact) else Color(0.75, 0.72, 0.85)
-	var ty := r.get_center().y + fs * 0.34 - (7.0 if sub != "" else 0.0)
+	var col := K.TEXT_HI if (h > 0.3 or on or not compact) else K.TEXT_DIM
+	var ty := r.get_center().y + fs * 0.34 - (8.0 if sub != "" else 0.0)
 	if compact:
 		K.text(self, K.display(), Vector2(r.get_center().x, ty), text, fs, col, HORIZONTAL_ALIGNMENT_CENTER, -1)
 	else:
 		K.text(self, K.display(), Vector2(x, ty), text, fs, col, HORIZONTAL_ALIGNMENT_LEFT, -1)
 	if sub != "":
-		K.text(self, K.body(), Vector2(x, ty + 18), sub, 12, Color(accent.lightened(0.4), 0.9), HORIZONTAL_ALIGNMENT_LEFT, 2)
+		K.text(self, K.body(), Vector2(x, ty + 19), sub, K.FS_CAPTION, K.TEXT_DIM.lerp(accent.lightened(0.55), 0.4 + 0.4 * h), HORIZONTAL_ALIGNMENT_LEFT, 3)
 	# chevron that pops out on hover
 	if h > 0.01 and not compact:
 		var cx := r.end.x - 34.0 + h * 6.0

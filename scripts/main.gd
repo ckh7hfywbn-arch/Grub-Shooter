@@ -932,6 +932,12 @@ func _run_storytest(dir: String) -> void:
 	pc._switch("arsenal")
 	await _wait(0.6)
 	await _snap(dir, "d02_arsenal")
+	pc._switch("stash")
+	await _wait(0.6)
+	_check("stash tab lists every loot item", pc._content.get_child(0).get_child(2).get_child_count() == Story.LOOT.size())
+	await _snap(dir, "d02b_stash")
+	pc._switch("arsenal")
+	await _wait(0.3)
 	story.grubs.guppy.bp = 75
 	pc._grub_id = "guppy"
 	for sub in ["stats", "skills", "moves", "custom"]:

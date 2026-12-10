@@ -87,7 +87,7 @@ func _rebuild() -> void:
 		var sp := Control.new()
 		sp.custom_minimum_size = Vector2(0, 4)
 		_list.add_child(sp)
-		var b := add_button("BACK", back, K.GUNMETAL.lightened(0.3))
+		var b := add_button("BACK", back, K.role("secondary"))
 		b.custom_minimum_size.y = 46
 		b.font_size = 24
 	_panel_in = 0.0
@@ -167,7 +167,7 @@ func add_slider(label: String, value: float, lo: float, hi: float, cb: Callable,
 	return row
 
 
-func add_text(text: String, fs: int = 16, col: Color = Color(0.85, 0.82, 0.95)) -> Label:
+func add_text(text: String, fs: int = K.FS_BODY - 2, col: Color = K.TEXT) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -194,8 +194,10 @@ func add_keys(rows: Array) -> void:
 		var l := Label.new()
 		l.text = r[1]
 		l.add_theme_font_override("font", K.body())
-		l.add_theme_font_size_override("font_size", 15)
-		l.add_theme_color_override("font_color", K.WHITE)
+		l.add_theme_font_size_override("font_size", K.FS_SMALL + 1)
+		l.add_theme_color_override("font_color", K.TEXT)
+		l.add_theme_color_override("font_outline_color", K.INK)
+		l.add_theme_constant_override("outline_size", 3)
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		grid.add_child(l)
 	_list.add_child(grid)
@@ -207,8 +209,8 @@ func _row_label(t: String) -> Label:
 	l.custom_minimum_size = Vector2(170, 0)
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.add_theme_font_override("font", K.body())
-	l.add_theme_font_size_override("font_size", 16)
-	l.add_theme_color_override("font_color", K.BRASS.lightened(0.35))
+	l.add_theme_font_size_override("font_size", K.FS_SMALL + 1)
+	l.add_theme_color_override("font_color", K.TEXT_LABEL)
 	l.add_theme_color_override("font_outline_color", K.INK)
 	l.add_theme_constant_override("outline_size", 3)
 	return l
@@ -220,12 +222,12 @@ func _process(dt: float) -> void:
 	if not _root.visible:
 		return
 	_t += dt
-	_panel_in = minf(_panel_in + dt * 5.0, 1.0)
+	_panel_in = minf(_panel_in + dt / K.T_BASE, 1.0)
 	var vp := _root.get_viewport_rect().size
 	var ls := _list.get_combined_minimum_size()
 	var w := maxf(ls.x, 460.0) + 76.0
 	var h := ls.y + 120.0
-	var e := 1.0 - pow(1.0 - _panel_in, 3.0)
+	var e := K.ease_out(_panel_in)
 	_panel.size = Vector2(w, h)
 	_panel.position = (vp - _panel.size) * 0.5 + panel_offset + Vector2(0, (1.0 - e) * 30.0)
 	if panel_top >= 0.0:
@@ -258,7 +260,7 @@ func _draw_bg() -> void:
 func _draw_panel() -> void:
 	var s := _panel.size
 	var body := K.cut_rect(Rect2(Vector2(0, 30), s - Vector2(0, 30)), [22, 6, 22, 6])
-	K.plate(_panel, body, Color(K.MIDNIGHT_HI, 0.96), Color(K.MIDNIGHT, 0.97), K.BRASS.darkened(0.15), 4.0, 3.0)
+	K.panel(_panel, body, "menu")
 	K.scratches(_panel, Rect2(Vector2(0, 30), s), 31, 6)
 	for p: Vector2 in [Vector2(16, 46), Vector2(s.x - 16, 46), Vector2(16, s.y - 16), Vector2(s.x - 16, s.y - 16)]:
 		K.bolt(_panel, p, 3.0)
@@ -266,12 +268,12 @@ func _draw_panel() -> void:
 	K.hazard(_panel, Rect2(Vector2(40, s.y - 14), Vector2(s.x - 80, 6)), Color(K.BRASS, 0.55), 6.0)
 	# Title tab sticking up from the plate
 	if _title != "":
-		var tw := K.text_w(K.display(), _title, 40) + 70.0
+		var tw := K.text_w(K.display(), _title, K.FS_H1) + 70.0
 		var tab := K.skew_rect(Rect2(Vector2(26, 0), Vector2(tw, 60)), 14.0)
 		K.plate(_panel, tab, K.VIOLET.darkened(0.15), K.VIOLET.darkened(0.55), K.VIOLET_HOT, 4.0, 2.5)
-		K.text(_panel, K.display(), Vector2(26 + tw * 0.5, 44), _title, 40, K.WHITE, HORIZONTAL_ALIGNMENT_CENTER, -1)
+		K.text(_panel, K.display(), Vector2(26 + tw * 0.5, 44), _title, K.FS_H1, K.TEXT_HI, HORIZONTAL_ALIGNMENT_CENTER, -1)
 		if _sub != "":
-			K.text(_panel, K.body(), Vector2(tw + 46, 52), _sub, 13, Color(K.CYAN, 0.85), HORIZONTAL_ALIGNMENT_LEFT, 3)
+			K.text(_panel, K.body(), Vector2(tw + 46, 52), _sub, K.FS_CAPTION, K.CYAN, HORIZONTAL_ALIGNMENT_LEFT, 3)
 
 
 # ------------------------------------------------------------------ shared pages
@@ -307,7 +309,7 @@ func fill_settings() -> void:
 	var q := ["Low: no grass, outlines or shadows. Best for older phones and cards.",
 			"Medium: half grass, outlines, sun shadows. Made for cards like a GTX 960.",
 			"High: full grass, all shadows, smoothing."]
-	add_text(q[GameSettings.quality], 13, Color(0.7, 0.68, 0.82))
+	add_text(q[GameSettings.quality], K.FS_CAPTION + 1, K.TEXT_DIM)
 
 
 func fill_controls() -> void:
@@ -325,10 +327,11 @@ func fill_controls() -> void:
 
 func fill_credits() -> void:
 	set_title("CREDITS")
-	add_text("GRUB SHOOTER", 30, K.VIOLET_HOT)
-	add_text("Created by Stewey\nStory, world, characters and Grub designs by Stewey", 17, K.WHITE)
-	add_text("Built in Godot 4.7, with code help from Claude", 14)
-	add_text("Fonts: Bangers and Chakra Petch (SIL Open Font License)", 13, Color(0.7, 0.68, 0.82))
+	var head := add_text("GRUB SHOOTER", K.FS_H2, K.VIOLET_HOT)
+	head.add_theme_font_override("font", K.display())
+	add_text("Created by Stewey\nStory, world, characters and Grub designs by Stewey", K.FS_BODY - 1, K.TEXT_HI)
+	add_text("Built in Godot 4.7, with code help from Claude", K.FS_SMALL - 1, K.TEXT)
+	add_text("Fonts: Bangers and Chakra Petch (SIL Open Font License)", K.FS_CAPTION, K.TEXT_DIM)
 
 
 func _is_touch() -> bool:
@@ -341,14 +344,13 @@ class KeyCap extends Control:
 	var key := ""
 
 	func _init() -> void:
-		custom_minimum_size = Vector2(110, 31)
+		custom_minimum_size = Vector2(110, 36)
 
 	func _draw() -> void:
-		var w := maxf(44.0, K.text_w(K.display(), key, 20) + 24.0)
-		var r := Rect2(Vector2(size.x - w, 2), Vector2(w, size.y - 6))
-		K.plate(self, K.cut_rect(r, [5, 5, 5, 5]), K.GUNMETAL.lightened(0.15), K.GUNMETAL_DK, K.BRASS, 3.0, 2.0)
-		draw_rect(Rect2(r.position + Vector2(4, r.size.y - 6), Vector2(r.size.x - 8, 3)), Color(K.INK, 0.5))
-		K.text(self, K.display(), Vector2(r.get_center().x, r.get_center().y + 6), key, 20, K.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 3)
+		# reference keys are steel; live prompts in the world are amber
+		var h := size.y - 6.0
+		var w := K.keycap_w(key, h)
+		K.keycap(self, Vector2(size.x - w, 2), key, h, K.STEEL_HI)
 
 
 class CellSlider extends Control:

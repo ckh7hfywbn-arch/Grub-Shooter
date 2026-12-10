@@ -207,6 +207,7 @@ func _build() -> void:
 	_skip_label.add_theme_font_size_override("font_size", 18)
 	_skip_label.add_theme_color_override("font_color", K.BRASS)
 	_skip_label.visible = false
+	_skip_label.modulate.a = 0.0   # drawn as a keycap chip; the label keeps the hit area
 	add_child(_skip_label)
 	if touch_mode:
 		# phones: a big skip button on the left, away from the pause button,
@@ -426,6 +427,28 @@ func prompt_rect() -> Rect2:
 
 func _draw_deco() -> void:
 	var vp := _deco.get_viewport_rect().size
+	# Subtitles sit on a soft scrim so they read over any scene
+	if _bark.modulate.a > 0.01 and _bark.text != "":
+		var br := Rect2(_bark.position, _bark.size)
+		var tw := minf(br.size.x, _bark.get_content_width() + 120.0) if _bark.get_content_width() > 0 else br.size.x
+		K.scrim(_deco, Rect2(Vector2(br.get_center().x - tw * 0.5, br.position.y - 6), Vector2(tw, br.size.y + 12)), _bark.modulate.a)
+	# Skip hint: a keycap chip (TAB) on PC, a tappable chip on phones
+	if _skip_label.visible:
+		var armed := _skip_armed > 0.0
+		var what := "SKIP ALL" if armed else "SKIP"
+		var sr := _skip_label.get_global_rect()
+		if touch_mode:
+			var label := ("TAP AGAIN: SKIP ALL" if armed else "SKIP  >>")
+			var w := K.text_w(K.display(), label, K.FS_H3 + 4) + 40.0
+			var r := Rect2(sr.position, Vector2(w, 46))
+			K.plate(_deco, K.skew_rect(r, 10.0), Color(K.INK, 0.8), Color(K.INK, 0.8), K.AMBER if armed else K.STEEL_HI, 3.0, 2.0)
+			K.text(_deco, K.display(), r.get_center() + Vector2(0, 9), label, K.FS_H3 + 4, K.TEXT_HI, HORIZONTAL_ALIGNMENT_CENTER, 0)
+		else:
+			var tw2 := K.text_w(K.display(), what, K.FS_H3)
+			var right := vp.x - 24.0
+			var y := 14.0
+			K.text(_deco, K.display(), Vector2(right, y + 23), what, K.FS_H3, K.AMBER_HI if armed else K.TEXT_HI, HORIZONTAL_ALIGNMENT_RIGHT, -1)
+			K.keycap(_deco, Vector2(right - tw2 - 12.0 - K.keycap_w("TAB", 30.0), y + 1), "TAB", 30.0, K.AMBER if armed else K.STEEL_HI)
 	# Dialogue plate with the speaker's name on a tab
 	if _panel.visible:
 		var r := Rect2(_panel.position + Vector2(0, 22), _panel.size - Vector2(0, 22))
@@ -443,7 +466,7 @@ func _draw_deco() -> void:
 			var cy := r.end.y - 22.0 + sin(_t * 7.0) * 3.0
 			_deco.draw_colored_polygon(PackedVector2Array([Vector2(cx - 10, cy - 6), Vector2(cx + 10, cy - 6), Vector2(cx, cy + 6)]), K.INK)
 			_deco.draw_colored_polygon(PackedVector2Array([Vector2(cx - 7, cy - 4), Vector2(cx + 7, cy - 4), Vector2(cx, cy + 4)]), col.lightened(0.3))
-			K.text(_deco, K.body(), Vector2(cx - 18, cy + 5), "TAP" if touch_mode else "E / CLICK", 11, Color(K.BRASS.lightened(0.3), 0.85), HORIZONTAL_ALIGNMENT_RIGHT, 2)
+			K.text(_deco, K.body(), Vector2(cx - 18, cy + 5), "TAP" if touch_mode else "E / CLICK", K.FS_CAPTION, K.TEXT_DIM, HORIZONTAL_ALIGNMENT_RIGHT, 3)
 	# Objective tracker
 	if _obj_box.visible:
 		var r := Rect2(_obj_box.position, _obj_box.size)

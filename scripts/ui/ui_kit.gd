@@ -20,6 +20,86 @@ const AMBER := Color(1.0, 0.66, 0.2)
 const DANGER := Color(1.0, 0.3, 0.22)
 const WHITE := Color(0.97, 0.96, 1.0)
 
+# ================================================================ DESIGN SYSTEM
+# Every screen pulls from these tokens. See docs/ART_DIRECTION.md.
+#
+# PRIMARY palette: the identity. Deep purple surfaces, electric violet energy,
+# electric blue tech, teal "go / good".
+const PURPLE_DEEP := Color(0.06, 0.035, 0.12)     # deepest surface (behind panels)
+const ELECTRIC := Color(0.24, 0.56, 1.0)          # electric blue: tech, info, rare
+const ELECTRIC_HI := Color(0.6, 0.82, 1.0)
+# SECONDARY palette: warmth and industry. Amber = cozy light / reward / call to
+# action in the world; steel = neutral hardware for secondary controls.
+const STEEL := Color(0.4, 0.44, 0.53)             # muted industrial metal
+const STEEL_HI := Color(0.62, 0.66, 0.76)
+const AMBER_HI := Color(1.0, 0.82, 0.5)
+
+# Text colors (on dark surfaces). Contrast stays >= 4.5:1 down to TEXT_DIM.
+const TEXT_HI := WHITE                            # titles, values
+const TEXT := Color(0.88, 0.86, 0.96)             # body copy
+const TEXT_DIM := Color(0.7, 0.68, 0.82)          # secondary copy, hints
+const TEXT_OFF := Color(0.5, 0.5, 0.58)           # locked / disabled
+const TEXT_LABEL := Color(0.95, 0.78, 0.5)        # field labels (warm brass)
+
+# Semantic roles. Buttons and chips take a role, never a raw color.
+const ROLE := {
+	"primary": TEAL,       # the main forward action (Continue, Resume, Start)
+	"accent": VIOLET,      # Grub / power / identity actions
+	"secondary": STEEL,    # everything else (Settings, Back, Close)
+	"reward": AMBER,       # missions, loot, rewards
+	"warning": AMBER,      # needs a second look (restart, overwrite)
+	"info": ELECTRIC,      # tech, data, terminals
+	"danger": DANGER,      # destructive or hostile
+}
+
+static func role(r: String) -> Color:
+	return ROLE.get(r, VIOLET)
+
+# Typography hierarchy. DISPLAY face (Bangers) for anything shouted: titles,
+# buttons, values. BODY face (Chakra Petch) for anything read: copy, labels.
+# Nothing in the game is smaller than FS_MICRO.
+const FS_HERO := 64      # logo-scale moments (KO, title cards)
+const FS_H1 := 40        # screen titles
+const FS_H2 := 30        # section heads, primary buttons
+const FS_H3 := 22        # card titles, objective text, values
+const FS_BODY := 18      # body copy
+const FS_SMALL := 15     # labels, hints
+const FS_CAPTION := 13   # tags, sub-lines
+const FS_MICRO := 12     # tiny tags on the HUD only
+
+# Rarity. Five tiers, a fixed hue ladder from cool to hot, so the color alone
+# reads at a glance: steel, teal-green, electric blue, violet, amber-gold.
+const RARITY := [
+	{"id": "common", "name": "COMMON", "color": Color(0.7, 0.74, 0.82)},
+	{"id": "uncommon", "name": "UNCOMMON", "color": Color(0.34, 0.92, 0.58)},
+	{"id": "rare", "name": "RARE", "color": Color(0.3, 0.62, 1.0)},
+	{"id": "epic", "name": "EPIC", "color": Color(0.74, 0.38, 1.0)},
+	{"id": "legendary", "name": "LEGENDARY", "color": Color(1.0, 0.72, 0.22)},
+]
+
+static func rarity_color(tier: int) -> Color:
+	return RARITY[clampi(tier, 0, RARITY.size() - 1)].color
+
+static func rarity_name(tier: int) -> String:
+	return RARITY[clampi(tier, 0, RARITY.size() - 1)].name
+
+# Motion. Every hover, open and banner uses these timings and curves.
+const T_FAST := 0.12     # hover, press feedback
+const T_BASE := 0.22     # panels in/out, tab switches
+const T_SLOW := 0.45     # banners, reveals
+const T_SCENE := 0.8     # fades between places
+
+## Smooth arrival (panels, cards sliding in).
+static func ease_out(t: float) -> float:
+	var x := clampf(t, 0.0, 1.0)
+	return 1.0 - pow(1.0 - x, 3.0)
+
+## A small overshoot for things that "land" (banners, rewards, stamps).
+static func ease_back(t: float) -> float:
+	var x := clampf(t, 0.0, 1.0)
+	var c := 1.7
+	return 1.0 + (c + 1.0) * pow(x - 1.0, 3.0) + c * pow(x - 1.0, 2.0)
+
 # ---------------------------------------------------------------- fonts
 static var _display: Font
 static var _body: Font
@@ -224,6 +304,136 @@ static func cell_fill(ci: CanvasItem, r: Rect2, skew: float, col: Color, fill: f
 	ci.draw_colored_polygon(skew_rect(gr, sk * 0.32), Color(1, 1, 1, 0.22 * col.a))
 
 
+# ---------------------------------------------------------------- panels
+## The panel family. One shape language (cut-corner riveted plate), five
+## surfaces so every screen reads its purpose before you read a word:
+##   menu      deep purple + brass rim: menus, dialogue (identity)
+##   terminal  blue-black glass + electric rim: Ryder-Net, data, inventory
+##   card      raised purple: cards inside a panel
+##   alert     ember red + amber rim: hostile / warnings
+##   reward    deep teal + teal rim: results, success
+static func panel(ci: CanvasItem, p: PackedVector2Array, kind: String = "menu", alpha: float = 1.0,
+		rim_override: Color = Color(0, 0, 0, 0)) -> void:
+	var top: Color
+	var bot: Color
+	var rim: Color
+	match kind:
+		"terminal":
+			top = Color(0.05, 0.08, 0.15, 0.97)
+			bot = Color(0.02, 0.03, 0.08, 0.97)
+			rim = ELECTRIC.darkened(0.35)
+		"card":
+			top = Color(0.13, 0.08, 0.22, 0.96)
+			bot = Color(0.06, 0.035, 0.11, 0.96)
+			rim = STEEL.darkened(0.2)
+		"alert":
+			top = Color(0.24, 0.07, 0.06, 0.94)
+			bot = Color(0.1, 0.03, 0.04, 0.95)
+			rim = AMBER.darkened(0.25)
+		"reward":
+			top = Color(0.04, 0.16, 0.16, 0.96)
+			bot = Color(0.02, 0.07, 0.08, 0.97)
+			rim = TEAL.darkened(0.2)
+		_:
+			top = Color(MIDNIGHT_HI, 0.96)
+			bot = Color(MIDNIGHT, 0.97)
+			rim = BRASS.darkened(0.15)
+	if rim_override.a > 0.0:
+		rim = rim_override
+	plate(ci, p, top, bot, rim, 4.0, 3.0, alpha)
+
+
+## Soft dark scrim behind free-floating text (subtitles, captions): readable
+## over any scene without a hard box. Fades out at both ends.
+static func scrim(ci: CanvasItem, r: Rect2, alpha: float = 1.0) -> void:
+	var a := 0.62 * alpha
+	var fade := minf(r.size.x * 0.18, 90.0)
+	var c0 := Color(PURPLE_DEEP, 0.0)
+	var c1 := Color(PURPLE_DEEP, a)
+	var x0 := r.position.x
+	var x1 := r.position.x + fade
+	var x2 := r.end.x - fade
+	var x3 := r.end.x
+	var y0 := r.position.y
+	var y1 := r.end.y
+	ci.draw_polygon(PackedVector2Array([Vector2(x0, y0), Vector2(x1, y0), Vector2(x1, y1), Vector2(x0, y1)]),
+			PackedColorArray([c0, c1, c1, c0]))
+	ci.draw_rect(Rect2(x1, y0, x2 - x1, y1 - y0), c1)
+	ci.draw_polygon(PackedVector2Array([Vector2(x2, y0), Vector2(x3, y0), Vector2(x3, y1), Vector2(x2, y1)]),
+			PackedColorArray([c1, c0, c0, c1]))
+
+
+## A key or button cap: the one way a control is ever shown on screen
+## (prompts, the skip hint, the controls page). Returns its width.
+static func keycap(ci: CanvasItem, pos: Vector2, key: String, h: float = 30.0, col: Color = AMBER,
+		alpha: float = 1.0) -> float:
+	var fs := int(h * 0.62)
+	var w := keycap_w(key, h)
+	var r := Rect2(pos, Vector2(w, h))
+	plate(ci, cut_rect(r, [5, 5, 5, 5]), col, col.darkened(0.35), INK, 2.5, 0.0, alpha)
+	ci.draw_rect(Rect2(r.position + Vector2(3, h - 5), Vector2(w - 6, 2)), Color(INK, 0.35 * alpha))
+	text(ci, display(), Vector2(r.get_center().x, r.position.y + h * 0.5 + fs * 0.36), key, fs, INK,
+			HORIZONTAL_ALIGNMENT_CENTER, 0, alpha)
+	return w
+
+
+static func keycap_w(key: String, h: float = 30.0) -> float:
+	return maxf(h * 1.15, text_w(display(), key, int(h * 0.62)) + h * 0.7)
+
+
+## Rarity gem: a small faceted diamond in the tier color with pips for the
+## tier number, so rarity never relies on color alone.
+static func rarity_gem(ci: CanvasItem, c: Vector2, s: float, tier: int, alpha: float = 1.0) -> void:
+	var col := rarity_color(tier)
+	var d := PackedVector2Array([c + Vector2(0, -s), c + Vector2(s * 0.8, 0), c + Vector2(0, s), c + Vector2(-s * 0.8, 0)])
+	inked(ci, d, col, 2.0, alpha)
+	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -s), c + Vector2(s * 0.8, 0), c]), Color(1, 1, 1, 0.35 * alpha))
+
+
+static func rarity_pips(ci: CanvasItem, pos: Vector2, tier: int, alpha: float = 1.0) -> void:
+	var col := rarity_color(tier)
+	for i in RARITY.size():
+		var on := i <= tier
+		var r := Rect2(pos + Vector2(i * 9.0, 0), Vector2(6, 6))
+		ci.draw_rect(r.grow(1.5), Color(INK, alpha))
+		ci.draw_rect(r, Color(col if on else Color(0.2, 0.2, 0.26), alpha))
+
+
+## Inventory tile: the standard way any item is presented. Rarity shows in
+## three places (rim, top band, gem + pips); the icon sits on a radial glow in
+## the rarity color; count and name in the type scale.
+static func item_tile(ci: CanvasItem, r: Rect2, icon_name: String, item_name: String, count: int,
+		tier: int, hover: float = 0.0, t: float = 0.0, alpha: float = 1.0) -> void:
+	var col := rarity_color(tier)
+	var rr := Rect2(r.position + Vector2(0, -4.0 * hover), r.size)
+	var shape := cut_rect(rr, [14, 4, 14, 4])
+	if hover > 0.01:
+		ci.draw_colored_polygon(grow(shape, 7.0), Color(col, 0.22 * hover * alpha))
+	panel(ci, shape, "card", alpha, col.darkened(0.25).lerp(col, hover))
+	# tier band across the top
+	var band := cut_rect(Rect2(rr.position + Vector2(6, 6), Vector2(rr.size.x - 12, 5)), [3, 0, 0, 0])
+	ci.draw_colored_polygon(band, Color(col, 0.9 * alpha))
+	# icon on a soft glow
+	var ic := rr.position + Vector2(rr.size.x * 0.5, rr.size.y * 0.4)
+	for k in 4:
+		ci.draw_circle(ic, rr.size.x * (0.34 - k * 0.06), Color(col, (0.05 + k * 0.03) * alpha))
+	icon(ci, icon_name, ic + Vector2(0, sin(t * 2.0) * 2.0 * hover), rr.size.x * 0.42, col.lerp(WHITE, 0.2), alpha)
+	# count badge
+	if count > 1:
+		var cs := "x%d" % count
+		var cw := text_w(display(), cs, FS_H3) + 16
+		var cr := Rect2(Vector2(rr.end.x - cw - 8, rr.position.y + 16), Vector2(cw, 26))
+		plate(ci, skew_rect(cr, 6), Color(INK, 0.85), Color(INK, 0.85), col.darkened(0.2), 2.0, 1.5, alpha)
+		text(ci, display(), cr.get_center() + Vector2(0, 8), cs, FS_H3 - 2, TEXT_HI, HORIZONTAL_ALIGNMENT_CENTER, 0, alpha)
+	text(ci, display(), Vector2(rr.get_center().x, rr.end.y - 38), item_name.to_upper(), FS_H3, TEXT_HI,
+			HORIZONTAL_ALIGNMENT_CENTER, -1, alpha)
+	var rn := rarity_name(tier)
+	var rw := text_w(body(), rn, FS_CAPTION) + 18 + 5 * 9.0
+	var rx := rr.get_center().x - rw * 0.5
+	text(ci, body(), Vector2(rx, rr.end.y - 14), rn, FS_CAPTION, col.lightened(0.15), HORIZONTAL_ALIGNMENT_LEFT, 3, alpha)
+	rarity_pips(ci, Vector2(rx + text_w(body(), rn, FS_CAPTION) + 10, rr.end.y - 22), tier, alpha)
+
+
 # ---------------------------------------------------------------- text
 
 static func text(ci: CanvasItem, font: Font, pos: Vector2, s: String, fs: int, col: Color,
@@ -263,6 +473,10 @@ static func icon(ci: CanvasItem, name: String, c: Vector2, s: float, col: Color,
 		"objective": _icon_objective(ci, c, s, col, alpha)
 		"jump": _icon_jump(ci, c, s, col, alpha)
 		"guppy": guppy(ci, c, s / 46.0, 0.0, 1.0, alpha)
+		"scrap": _icon_scrap(ci, c, s, col, alpha)
+		"shard": _icon_shard(ci, c, s, col, alpha)
+		"lock": _icon_lock(ci, c, s, col, alpha)
+		"chest": _icon_chest(ci, c, s, col, alpha)
 
 
 static func _icon_health(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
@@ -351,6 +565,57 @@ static func _icon_jump(ci: CanvasItem, c: Vector2, s: float, col: Color, a: floa
 			c + o + Vector2(7, 6) * u, c + o + Vector2(0, -1) * u, c + o + Vector2(-7, 6) * u,
 			c + o + Vector2(-12, 2) * u])
 		inked(ci, ch, col if k == 0 else Color(col, 0.55), 2.0, a)
+
+
+## Item icons follow the same rules as the HUD icons: a chunky silhouette with
+## a 2-3 px ink outline, one accent color, one white glint, and brass for
+## anything mechanical.
+static func _icon_scrap(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
+	var u := s / 40.0
+	inked(ci, gear(c + Vector2(-5, 3) * u, 8 * u, 12 * u, 7, 0.3), BRASS, 2.5, a)
+	ci.draw_circle(c + Vector2(-5, 3) * u, 3.5 * u, Color(INK, a))
+	var plate_p := PackedVector2Array([c + Vector2(2, -14) * u, c + Vector2(16, -10) * u, c + Vector2(13, 6) * u, c + Vector2(0, 2) * u])
+	inked(ci, plate_p, STEEL_HI, 2.5, a)
+	ci.draw_circle(c + Vector2(8, -6) * u, 1.8 * u, Color(INK, a))
+	var strap := PackedVector2Array([c + Vector2(-16, 9) * u, c + Vector2(16, 3) * u, c + Vector2(17, 7) * u, c + Vector2(-15, 13) * u])
+	inked(ci, strap, col, 2.0, a)
+
+
+static func _icon_shard(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
+	var u := s / 40.0
+	for k in 3:
+		var o: Vector2 = [Vector2(0, 0), Vector2(-9, 5), Vector2(9, 6)][k]
+		var h: float = [18.0, 11.0, 10.0][k]
+		var w: float = [6.0, 4.5, 4.5][k]
+		var tilt: float = [0.0, -0.4, 0.45][k]
+		var base := c + o * u + Vector2(0, 10) * u
+		var tip := base + Vector2(sin(tilt), -cos(tilt)) * h * 1.6 * u
+		var side := Vector2(cos(tilt), sin(tilt)) * w * u
+		var p := PackedVector2Array([base - side, base - side * 0.9 + (tip - base) * 0.7, tip, base + side * 0.9 + (tip - base) * 0.7, base + side])
+		inked(ci, p, col if k == 0 else col.darkened(0.2), 2.2, a)
+		ci.draw_line(base + (tip - base) * 0.2, base + (tip - base) * 0.75, Color(1, 1, 1, 0.55 * a), 1.6 * u)
+	ci.draw_circle(c + Vector2(0, -12) * u, 2.0 * u, Color(1, 1, 1, 0.8 * a))
+
+
+static func _icon_lock(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
+	var u := s / 40.0
+	ci.draw_arc(c + Vector2(0, -4) * u, 8.5 * u, PI, TAU, 16, Color(INK, a), 9.0 * u)
+	ci.draw_arc(c + Vector2(0, -4) * u, 8.5 * u, PI, TAU, 16, Color(STEEL_HI, a), 4.5 * u)
+	var body_p := cut_rect(Rect2(c + Vector2(-13, -5) * u, Vector2(26, 21) * u), [4 * u, 4 * u, 4 * u, 4 * u])
+	inked(ci, body_p, col, 2.5, a)
+	ci.draw_circle(c + Vector2(0, 3) * u, 3.4 * u, Color(INK, a))
+	ci.draw_rect(Rect2(c + Vector2(-1.4, 4) * u, Vector2(2.8, 7) * u), Color(INK, a))
+	ci.draw_line(c + Vector2(-10, -2) * u, c + Vector2(-10, 12) * u, Color(1, 1, 1, 0.35 * a), 1.5 * u)
+
+
+static func _icon_chest(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
+	var u := s / 40.0
+	var lid := cut_rect(Rect2(c + Vector2(-16, -12) * u, Vector2(32, 10) * u), [6 * u, 6 * u, 0, 0])
+	inked(ci, lid, col, 2.5, a)
+	var box := Rect2(c + Vector2(-16, -2) * u, Vector2(32, 16) * u)
+	inked(ci, cut_rect(box, [0, 0, 3 * u, 3 * u]), col.darkened(0.25), 2.5, a)
+	ci.draw_rect(Rect2(c + Vector2(-16, -3) * u, Vector2(32, 3) * u), Color(BRASS, a))
+	inked(ci, cut_rect(Rect2(c + Vector2(-4, -5) * u, Vector2(8, 9) * u), [2, 2, 2, 2]), BRASS, 1.5, a)
 
 
 # ---------------------------------------------------------------- Guppy

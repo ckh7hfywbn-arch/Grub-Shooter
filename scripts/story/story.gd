@@ -12,9 +12,10 @@ const INTRO_OFF := Vector3(1000, 0, 0)
 const LAB_OFF := Vector3(3000, 0, 0)
 const SAVE_PATH := "user://story.json"
 const LOOT := [
-	{"id": "scrap", "name": "Scrap Bundle", "color": Color(1.0, 0.6, 0.2)},
-	{"id": "shard", "name": "Glow Shard", "color": Color(0.7, 0.35, 1.0)},
-	{"id": "lock", "name": "Cage Lock", "color": Color(0.5, 0.9, 1.0)},
+	# rarity: UiKit.RARITY tier (0 common .. 4 legendary); icon: UiKit icon name
+	{"id": "scrap", "name": "Scrap Bundle", "color": Color(1.0, 0.6, 0.2), "rarity": 0, "icon": "scrap"},
+	{"id": "shard", "name": "Glow Shard", "color": Color(0.7, 0.35, 1.0), "rarity": 2, "icon": "shard"},
+	{"id": "lock", "name": "Cage Lock", "color": Color(0.5, 0.9, 1.0), "rarity": 1, "icon": "lock"},
 ]
 
 var main: Node
@@ -2759,7 +2760,7 @@ func _act(id: String) -> void:
 				carried.clear()
 				home.show_loot_glow(true)
 				save()
-				main.hud.banner("LOOT STASHED", "", "zone", 2.0)
+				main.hud.banner("LOOT STASHED", "", "loot", 2.0)
 				await _wait(1.0)
 		"hatch":
 			await ui.fade_to(1.0, 0.4)
