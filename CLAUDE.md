@@ -40,6 +40,12 @@ Pushes to `claude/**` branches publish a test copy at https://ckh7hfywbn-arch.gi
 - **Design system** (Dec 2026): `docs/ART_DIRECTION.md`. UI tokens live in `scripts/ui/ui_kit.gd` (`K.role()`,
   `K.FS_*` type scale, `K.RARITY`, `K.T_*` motion, `K.panel()`, `K.keycap()`, `K.item_tile()`); lighting grades
   (ADVENTURE / MYSTERY / COZY / TECH) and practical light colors in `scripts/art/moods.gd`. Use tokens, not raw colors.
+- **UI language** (Dec 2026 overhaul): see ART_DIRECTION §3, §10–12. Menus are `MenuScreen` pages in two styles
+  (`set_style("rail")` for title / pause main, default "panel" with `add_tabs`, `add_section`, help via row meta "help");
+  subclasses override `side_card_size()` / `draw_side_card()`. UI sounds: `MenuScreen.ui("hover"|"confirm"|"back"|
+  "open"|"close"|"tab"|"error"|"reward")`. Settings (`scripts/settings.gd`) cover graphics / audio (Music + SFX buses) /
+  controls / accessibility; nodes in group `settings_listeners` get `apply_settings()`. Prompts take a world position:
+  `ui.show_prompt(label, pos)`. The pack has a PROFILE tab (player turntable, vitals, loadout, field record).
 - `tools/blender/` — headless Blender 5 build scripts (`kit.py`; use `_fcurves` helper for layered channelbags).
   Facing in Godot: ParentModel yaw = atan2(dx, dz); Ryder/player add PI.
 - Locomotion (Dec 2026 pass): one shared gait in `kit.py` (`kit.gait`, `kit.human_locomotion`: heel-toe roll,
@@ -59,7 +65,10 @@ Pushes to `claude/**` branches publish a test copy at https://ckh7hfywbn-arch.gi
 - UI test: `godot --headless -- --uitest --nostory` (add `--touch`). Known pre-existing failure on touch:
   "POWER fires Obsidian Burst".
 - Save / New Game / Continue test (prints `SAVETEST DONE, fails=0`; restores your real save after):
-  `godot --headless -- --savetest`
+  `godot --headless -- --savetest` (also checks the pack rules and that every setting reaches its system)
+- Every interface screenshot (loading, title, HUD states, dialogue, results, pause, all settings tabs, controls,
+  lab, pack incl. PROFILE, note), prints `UISHOTS DONE`, restores the save:
+  `xvfb-run -a godot --rendering-driver opengl3 --resolution 1280x720 -- --uishots=DIR --hub`
 - Everyone walking/running/strafing (animation check): `godot -- --gaitmovie --nostory --write-movie /tmp/gait.avi --fixed-fps 30`
 - Screenshot tests need a display: in the cloud use `xvfb-run -a godot --rendering-driver opengl3 ...` (plain
   `--headless` hangs at the first screenshot).

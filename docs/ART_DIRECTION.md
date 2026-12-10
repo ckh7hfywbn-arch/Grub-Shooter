@@ -82,6 +82,24 @@ The shape language is one riveted plate with cut corners (`K.plate`), drawn as:
 
 Text that floats over the 3D scene, such as subtitles, sits on `K.scrim`. That's a soft fade-edged band, not a box.
 
+**Hardware details** (Dec 2026 UI pass). Every machined surface also gets these, so screens read as pieces of
+Ryder's underground tech:
+- `K.grain`: brushed-metal streaks.
+- `K.brackets`: corner brackets around the frame. Brass on menus, electric on terminals.
+- `K.lamp`: a status bulb that breathes.
+- `K.header`: an engraved title over a notched rule (`K.rule`), with an optional caption.
+- `K.stencil`: tiny serial labels such as "RYDER-NET // FIELD BOOT".
+
+**One language, a different job per screen:**
+
+| Screen | Surface | Its own idea |
+|---|---|---|
+| Title and pause main | `rail` page style | Numbered rows hang off a lit rail. A carriage follows the focused row. A side card shows real data: the SAVE FILE on the title, FIELD STATUS on pause. |
+| Settings, controls, credits | `panel` page style | Machined plate, engraved header, tabs (Q / E). A help strip explains the focused row. |
+| Pack and lab terminal | `terminal` | Same frame, grain and electric brackets. The lab keeps its brass wall housing and scan lines. |
+| Loading | boot console | A terminal plate that logs build steps, plus a FIELD NOTE tip card. |
+| Dialogue | comm channel | A portrait bay (Guppy drawn, people get their initial on their color), the name along a rule, and signal bars while typing. |
+
 ## 4. Buttons
 
 All buttons are a `PlateButton`: a skewed plate with an accent tab on the left.
@@ -187,5 +205,44 @@ Curves:
 - `K.ease_back` (a small overshoot) for things that land, such as stamps and rewards.
 
 Panels rise 30 px as they fade in. Nothing pops in on a single frame.
+
+Menu pages slide in the direction you travel: deeper pages come from the right, Back returns from the left. Side
+cards arrive a beat after their panel.
+
+**Interface sounds** (`MenuScreen.ui(name)`, files `sfx/ui_*.wav` from `tools/sfxgen/make_sfx_ui.py`):
+
+| Sound | When |
+|---|---|
+| hover | focus moves (rate-limited) |
+| confirm | press |
+| back | Back, Esc, Quit |
+| open / close | a menu, the pack or the terminal opens or closes |
+| tab | tabs, segments, a new objective |
+| error | refusals and two-press warnings |
+| reward | an item acquired, crafted, or a results screen |
+
+## 11. HUD
+
+The HUD shows only what you act on. It reads in a fixed order:
+- **Top-left:** vitals, and the quick-use chip under them.
+- **Top-center:** the Raider plate, only in a fight.
+- **Top-right:** the objective. It is a scrim, not a box. A new goal flashes and sweeps, then steps back to 60% after 6 s.
+- **Bottom-center:** one rig, read left to right:
+  - the weapon module: blaster name or HOLSTERED, three mod sockets (lit in the mod's rarity color when fitted), and capsules
+  - Guppy's chamber: the shot itself
+  - the Obsidian reactor: the power move. When it's ready the callout shows the key on PC.
+
+Use prompts are tied to the world. `ui.show_prompt(label, world_pos)` puts a marker on the object and hangs the chip
+beside it on a leader line, never over the crosshair. Anything off screen falls back to the center chip, and touch
+still taps the chip.
+
+## 12. Settings that change the look
+
+The accessibility settings feed the drawing code, so new UI must use them too:
+- `GameSettings.text_px(base)` for dialogue and subtitle sizes.
+- `text_bg` for their backing.
+- `shake_mult()` for any shake (camera or HUD).
+- `flash_mult()` for full-screen flashes. Partial `ui.white()` flashes scale with it; a full white scene cover doesn't.
+- `crosshair_scale()` for the reticle.
 
 Character movement uses the shared gait (`kit.gait`). Clips play at measured ground speed, so feet never skate (see CLAUDE.md).

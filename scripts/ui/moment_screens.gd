@@ -59,6 +59,7 @@ func results(title: String, sub: String, stats: Array, extra: Dictionary = {}) -
 	_btn.visible = false
 	await get_tree().create_timer(0.9).timeout
 	_btn.visible = true
+	MenuScreen.ui("reward")
 	_btn.grab_focus()
 
 

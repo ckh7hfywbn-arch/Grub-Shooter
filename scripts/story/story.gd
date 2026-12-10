@@ -3178,14 +3178,16 @@ func _process(dt: float) -> void:
 	var best := ""
 	var best_d := 1e9
 	var label := ""
+	var at := Vector3.INF
 	for it: Dictionary in _interactables():
 		var d: float = p.global_position.distance_to(it.pos)
 		if d < float(it.r) and d < best_d:
 			best_d = d
 			best = it.id
 			label = it.label
+			at = it.pos
 	_prompt_id = best
-	ui.show_prompt(label)
+	ui.show_prompt(label, at)
 
 
 ## Phones: tap the prompt itself to use things.

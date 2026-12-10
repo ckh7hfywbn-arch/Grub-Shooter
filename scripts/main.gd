@@ -192,6 +192,20 @@ func _ready() -> void:
 			story.enc_movie()
 
 
+## What the title's save card shows, read from the loaded save.
+func _save_info() -> Dictionary:
+	var g: Dictionary = story.grubs.get("guppy", {})
+	var jobs := 0
+	var stars := 0
+	if story.missions:
+		for m in story.missions.list:
+			if bool(m.get("done", false)):
+				jobs += 1
+				stars += int(m.get("stars", 0))
+	return {"name": GrubData.display_name(g), "bond": float(g.get("bond", 44.0)), "bp": int(g.get("bp", 0)),
+			"jobs": maxi(jobs, int(g.get("missions", 0))), "stars": maxi(stars, int(g.get("stars", 0)))}
+
+
 func _show_title() -> void:
 	hud.visible = false
 	player.frozen = true
@@ -200,6 +214,7 @@ func _show_title() -> void:
 	title.main = self
 	title.has_save = story.has_resumable_save()
 	title.save_done = story.done
+	title.save_info = _save_info()
 	add_child(title)
 	title.begin()
 	_fullscreen_tip(title)
@@ -1791,6 +1806,7 @@ func _run_savetest() -> void:
 	apply_title_choice(false)
 	player.apply_grub(story.grubs.guppy)   # story.run() does this in the game
 	await _invtest_checks()
+	await _settingstest_checks()
 	# 6. Restart Story's erase
 	Story.erase_save_file()
 	_check("erase removes the file", not FileAccess.file_exists(Story.SAVE_PATH))
@@ -1884,6 +1900,12 @@ func _run_uishots(dir: String) -> void:
 	pause_menu.show_page("settings")
 	await _wait(0.5)
 	await _snap(dir, "u11_settings")
+	for ti in [1, 2, 3]:
+		pause_menu._tab_cycle.call(1)
+		await _wait(0.4)
+		await _snap(dir, "u11%s_settings" % ["", "b", "c", "d"][ti])
+	pause_menu._tab_cycle.call(1)
+	await _wait(0.2)
 	pause_menu.show_page("controls")
 	await _wait(0.5)
 	await _snap(dir, "u12_controls")
@@ -1916,6 +1938,9 @@ func _run_uishots(dir: String) -> void:
 	story.pack_ui.switch_tab("grubs")
 	await _wait(0.8)
 	await _snap(dir, "u19_pack_character")
+	story.pack_ui.switch_tab("profile")
+	await _wait(1.0)
+	await _snap(dir, "u19b_pack_profile")
 	story.pack_ui.close_ui()
 	await _wait(0.3)
 	# a note (the job order style)
@@ -1940,6 +1965,7 @@ func _title_shots(dir: String) -> void:
 	t.main = self
 	t.has_save = true
 	t.save_done = true
+	t.save_info = _save_info()
 	add_child(t)
 	t.begin()
 	await _wait(1.0)
@@ -2115,6 +2141,76 @@ func _packtest(dir: String) -> void:
 
 
 ## Every pack rule against the real story, player and save file.
+## Every option on the settings page reaches the system it names. Restores the
+## player's own settings file afterwards.
+func _settingstest_checks() -> void:
+	var cf := ConfigFile.new()
+	var had := cf.load(GameSettings.PATH) == OK
+	var tree := get_tree()
+	GameSettings.fov = 92.0
+	GameSettings.apply(tree)
+	await _wait(0.1)
+	_check("FOV setting moves the camera", is_equal_approx(player.cam.fov, 92.0))
+	GameSettings.sens = 2.0
+	GameSettings.apply(tree)
+	_check("look speed reaches the player", is_equal_approx(player.sens_mult, 2.0))
+	GameSettings.music_vol = 0.5
+	GameSettings.sfx_vol = 0.25
+	GameSettings.apply(tree)
+	_check("music volume sets the Music bus", absf(AudioServer.get_bus_volume_db(GameSettings.bus("Music")) - linear_to_db(0.5)) < 0.01)
+	_check("effects volume sets the SFX bus", absf(AudioServer.get_bus_volume_db(GameSettings.bus("SFX")) - linear_to_db(0.25)) < 0.01)
+	GameSettings.sfx_vol = 0.0
+	GameSettings.apply(tree)
+	_check("effects at 0 mutes the SFX bus", AudioServer.is_bus_mute(GameSettings.bus("SFX")))
+	var sp: AudioStreamPlayer = null
+	for c in sfx.get_children():
+		if c is AudioStreamPlayer:
+			sp = c
+			break
+	_check("sound effects play on the SFX bus", sp == null or sp.bus == "SFX")
+	GameSettings.render_scale = 0.6
+	GameSettings.quality = 2
+	GameSettings.apply(tree)
+	_check("render scale sets the 3D resolution", is_equal_approx(tree.root.scaling_3d_scale, 0.6))
+	GameSettings.quality = 0
+	GameSettings.render_scale = 1.0
+	GameSettings.apply(tree)
+	_check("Low quality caps render scale at 75%", is_equal_approx(tree.root.scaling_3d_scale, 0.75))
+	GameSettings.max_fps = 60
+	GameSettings.apply(tree)
+	_check("frame cap sets the engine limit", Engine.max_fps == 60)
+	GameSettings.text_size = 2
+	story.ui._apply_text_settings()
+	_check("large subtitles grow the dialogue text", story.ui._text.get_theme_font_size("font_size") == GameSettings.text_px(32 if story.ui.touch_mode else 24) and GameSettings.text_px(24) == 30)
+	GameSettings.shake = 0
+	_check("shake off zeroes the shake multiplier", GameSettings.shake_mult() == 0.0)
+	GameSettings.flashes = false
+	_check("soft flashes dim full-screen flashes", GameSettings.flash_mult() < 0.5)
+	GameSettings.crosshair = 2
+	_check("large crosshair scales up", GameSettings.crosshair_scale() > 1.0)
+	GameSettings.invert_y = true
+	_check("invert look is stored", GameSettings.invert_y)
+	# put everything back the way the player had it
+	if had:
+		cf.save(GameSettings.PATH)
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(GameSettings.PATH))
+	GameSettings.fov = 78.0
+	GameSettings.render_scale = 1.0
+	GameSettings.quality = 1
+	GameSettings.max_fps = 0
+	GameSettings.music_vol = 0.8
+	GameSettings.sfx_vol = 1.0
+	GameSettings.sens = 1.0
+	GameSettings.text_size = 1
+	GameSettings.shake = 2
+	GameSettings.flashes = true
+	GameSettings.crosshair = 1
+	GameSettings.invert_y = false
+	GameSettings.load_settings()
+	GameSettings.apply(tree)
+
+
 func _invtest_checks() -> void:
 	var inv: Inventory = story.inventory
 	var p: Player = player

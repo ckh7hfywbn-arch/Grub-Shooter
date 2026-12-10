@@ -9,7 +9,8 @@ extends CanvasLayer
 ## the player's shots, the HUD and the save file all use.
 
 const K := preload("res://scripts/ui/ui_kit.gd")
-const TABS := [["items", "ITEMS", "info"], ["equip", "EQUIPMENT", "primary"], ["grubs", "GRUBS", "accent"], ["craft", "CRAFTING", "reward"]]
+const TABS := [["items", "ITEMS", "info"], ["equip", "EQUIPMENT", "primary"], ["grubs", "GRUBS", "accent"], ["craft", "CRAFTING", "reward"],
+		["profile", "PROFILE", "secondary"]]
 const BAG_CATS := ["ammo", "materials", "consumables", "equipment"]
 const DISC_ICONS := {"station": "guppy", "marks": "objective", "rack": "blaster", "chest": "chest",
 		"pen": "guppy", "capsules": "ammo", "bench": "interact", "train": "enemy"}
@@ -118,6 +119,9 @@ func open(tab: String = "items", cat: String = "", bench: bool = false) -> void:
 	if story.main and story.main.player:
 		story.main.player.release_inputs()
 	_tab = ""
+	# lay out before the first build, or a page built on open sees a zero-size area
+	_layout()
+	MenuScreen.ui("open")
 	switch_tab(tab)
 
 
@@ -125,6 +129,7 @@ func close_ui() -> void:
 	if not is_open():
 		return
 	_root.visible = false
+	MenuScreen.ui("close")
 	_clear_model()
 	_free_content()
 	_new.clear()
@@ -139,7 +144,7 @@ func switch_tab(tab: String) -> void:
 	_switch_t = 0.0
 	_confirm = ""
 	_cmp = ""
-	MenuScreen.tick()
+	MenuScreen.ui("tab")
 	rebuild()
 
 
@@ -208,15 +213,9 @@ func _process(dt: float) -> void:
 	_open_t += dt
 	_switch_t = minf(_switch_t + dt / K.T_BASE, 1.0)
 	_toast_t = maxf(_toast_t - dt, 0.0)
-	var vp := _root.get_viewport_rect().size
-	_area = _calc_area(vp)
-	var bar: Control = _root.get_node("Tabs")
-	bar.position = _area.position + Vector2(24, 14)
-	_close_btn.position = Vector2(_area.end.x - 144, _area.position.y + 14)
-	_close_btn.size = Vector2(120, 44)
+	_layout()
 	var e := K.ease_out(_switch_t)
-	_content.position = _area.position + Vector2(24, 72 + (1.0 - e) * 14.0)
-	_content.size = _area.size - Vector2(48, 72 + 40)
+	_content.position.y += (1.0 - e) * 14.0
 	_content.modulate.a = e
 	for k in _tab_btns:
 		(_tab_btns[k] as PlateButton).selected = k == _tab
@@ -236,6 +235,17 @@ func _process(dt: float) -> void:
 	_fg.queue_redraw()
 
 
+func _layout() -> void:
+	var vp := _root.get_viewport_rect().size
+	_area = _calc_area(vp)
+	var bar: Control = _root.get_node("Tabs")
+	bar.position = _area.position + Vector2(24, 14)
+	_close_btn.position = Vector2(_area.end.x - 144, _area.position.y + 14)
+	_close_btn.size = Vector2(120, 44)
+	_content.position = _area.position + Vector2(24, 72)
+	_content.size = _area.size - Vector2(48, 72 + 40)
+
+
 func _calc_area(vp: Vector2) -> Rect2:
 	var w := minf(vp.x - 24.0, 1280.0)
 	var h := minf(vp.y - 16.0, 720.0)
@@ -252,6 +262,8 @@ func _draw_bg() -> void:
 	_bg.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.0, 0.01, 0.03, 0.8 * a))
 	var r := _area
 	K.panel(_bg, K.cut_rect(r, [22, 6, 22, 6]), "terminal", a)
+	K.grain(_bg, r.grow(-8), 63, a)
+	K.brackets(_bg, r.grow(6), 22.0, K.ELECTRIC, 2.5, a)
 	# angular header strip and a hazard notch, the gear-plate look
 	var hdr := Rect2(r.position + Vector2(10, 64), Vector2(r.size.x - 20, 2))
 	_bg.draw_rect(hdr, Color(K.ELECTRIC, 0.35 * a))
@@ -358,6 +370,7 @@ func rebuild(animate: bool = true) -> void:
 		"equip": _build_equip()
 		"grubs": _build_grubs()
 		"craft": _build_craft()
+		"profile": _build_profile()
 
 
 func _lbl(text: String, fs: int, col: Color, font: Font = null, wrap := false) -> Label:
@@ -596,7 +609,7 @@ func select_cat(cat: String) -> void:
 	_cat = cat
 	_sel = ""
 	_confirm = ""
-	MenuScreen.tick()
+	MenuScreen.ui("tab")
 	rebuild()
 
 
@@ -675,7 +688,7 @@ func _do_equip(slot: String, id: String) -> void:
 	var why := story.inventory.equip(slot, id)
 	if why != "":
 		toast(why)
-		MenuScreen.tick()
+		MenuScreen.ui("error")
 		return
 	story.main.sfx.play("lockin", -6.0, 0.0)
 	_cmp = ""
@@ -705,7 +718,7 @@ func _do_use(id: String) -> void:
 func _do_discard(ckey: String, id: String, n: int) -> void:
 	if _confirm != ckey:
 		_confirm = ckey
-		MenuScreen.tick()
+		MenuScreen.ui("error")
 		_fill_detail(_detail.e)
 		# keep focus on the same button
 		for b in _acts.get_children():
@@ -848,6 +861,45 @@ func _add_blaster_preview(host: Control) -> void:
 	cam.look_at_from_position(Vector3(1.55, 0.45, 0.0), Vector3(0, 0.02, 0))
 	_lights(vp, K.ELECTRIC)
 	_model = pivot
+
+
+## PROFILE: you. A turntable of your character in the look you picked at the
+## wardrobe, your vitals and loadout, and the field record (every job on the
+## board with its stars). Everything is read from the live game.
+func _build_profile() -> void:
+	var w := _content.size.x
+	var h := _content.size.y
+	var left := _vbox(4)
+	left.position = Vector2.ZERO
+	left.size = Vector2(330, h)
+	_content.add_child(left)
+	var svc := SubViewportContainer.new()
+	svc.stretch = true
+	svc.custom_minimum_size = Vector2(330, maxf(h - 150.0, 220.0))
+	left.add_child(svc)
+	var vp := SubViewport.new()
+	vp.own_world_3d = true
+	vp.transparent_bg = true
+	svc.add_child(vp)
+	var mroot := Node3D.new()
+	vp.add_child(mroot)
+	var cam := Camera3D.new()
+	cam.fov = 30.0
+	vp.add_child(cam)
+	cam.look_at_from_position(Vector3(0, 1.05, 4.6), Vector3(0, 0.95, 0))
+	_lights(vp, PlayerLook.jacket_color(PlayerLook.normalize(story.look)))
+	var pivot := Node3D.new()
+	mroot.add_child(pivot)
+	PlayerModel.build(pivot, story.look, true, "pose", 1.6)
+	pivot.rotation.y = PI
+	_model = pivot
+	left.add_child(_lbl("YOU", K.FS_H1, K.TEXT_HI, K.display()))
+	left.add_child(_lbl("FIELD PROFILE  ·  " + ("HOME" if story.place != "woods" else "IN THE WOODS"), K.FS_SMALL, K.TEXT_LABEL))
+	var card := ProfileCard.new()
+	card.story = story
+	card.position = Vector2(354, 0)
+	card.size = Vector2(w - 354, h)
+	_content.add_child(card)
 
 
 func _lights(vp: SubViewport, rim_col: Color) -> void:
@@ -1078,9 +1130,10 @@ func _do_craft(rid: String) -> void:
 	var why := story.inventory.craft(rid, at_bench)
 	if why != "":
 		toast(why)
-		MenuScreen.tick()
+		MenuScreen.ui("error")
 		return
 	story.main.sfx.play("power_ready", -6.0, 0.0)
+	MenuScreen.ui("reward")
 	var out: String = Items.recipe(rid).out
 	var focus := _root.get_viewport().gui_get_focus_owner()
 	var idx := -1
@@ -1667,6 +1720,101 @@ class WearPanel extends Control:
 			if K.text_w(K.body(), v, fs) > colw - vx - 10:
 				v = v.split(" + ")[0]   # still too long: first part only
 			K.text(self, K.body(), Vector2(x + vx, y), v, fs, K.TEXT, HORIZONTAL_ALIGNMENT_LEFT, 3)
+
+
+## The right side of PROFILE: vitals, loadout and the field record.
+class ProfileCard extends Control:
+	var story: Story
+	var _t := 0.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _process(dt: float) -> void:
+		_t += dt
+		queue_redraw()
+
+	func _draw() -> void:
+		if size.x < 200.0 or size.y < 200.0 or story == null:
+			return
+		var p: Player = story.main.player
+		var colw := (size.x - 20.0) * 0.5
+		# --- vitals + loadout
+		var a := Rect2(Vector2.ZERO, Vector2(colw, size.y))
+		K.panel(self, K.cut_rect(a, [14, 4, 14, 4]), "card")
+		K.grain(self, a.grow(-5), 7)
+		K.header(self, Vector2(18, 12), colw - 36, "VITALS", "", K.BRASS, K.TEAL, _t, K.FS_H3)
+		var hp := clampf(p.health / 100.0, 0.0, 1.0) if p else 1.0
+		K.icon(self, "health", Vector2(30, 72), 22, K.TEAL if hp > 0.3 else K.DANGER)
+		K.cell(self, Rect2(Vector2(50, 63), Vector2(colw - 170, 16)), 5.0, K.TEAL if hp > 0.3 else K.DANGER, hp)
+		K.text(self, K.display(), Vector2(colw - 18, 80), "%d / 100" % int(round(hp * 100.0)), K.FS_H3, K.TEXT_HI, HORIZONTAL_ALIGNMENT_RIGHT, -1)
+		var inv: Inventory = story.inventory
+		var bandages := inv.count("bandage")
+		K.text(self, K.body(), Vector2(50, 104), "%d BANDAGE%s  ·  HEAL 35 EACH" % [bandages, "" if bandages == 1 else "S"], K.FS_CAPTION, K.TEXT_DIM, HORIZONTAL_ALIGNMENT_LEFT, 3)
+		K.header(self, Vector2(18, 124), colw - 36, "LOADOUT", "", K.BRASS, K.ELECTRIC, _t, K.FS_H3)
+		var rows := []
+		var wpn := str(inv.equipped.get("primary", ""))
+		rows.append(["blaster", "WEAPON", (str(Items.def(wpn).name) if wpn != "" else "Nothing equipped").to_upper(),
+				("HOLSTERED" if p and not p.drawn else "DRAWN") if wpn != "" else ""])
+		var g: Dictionary = story.grubs.get("guppy", {})
+		rows.append(["guppy", "CHAMBERED", GrubData.display_name(g).to_upper(), "BOND %d%%" % int(float(g.get("bond", 0.0)))])
+		var mods := inv.equipped_mods()
+		rows.append(["mod_barrel", "MODS", "%d / 3 FITTED" % mods.size(), ""])
+		rows.append(["ammo", "CAPSULES", "%d / 9" % inv.count("capsule"), ""])
+		var y := 182.0
+		for r in rows:
+			if y > size.y - 30.0:
+				break
+			if r[0] == "guppy":
+				K.guppy(self, Vector2(32, y), 0.42, _t, 0.8)
+			else:
+				K.icon(self, r[0], Vector2(32, y), 24, K.ELECTRIC_HI)
+			K.text(self, K.body(), Vector2(56, y - 6), r[1], K.FS_MICRO, K.TEXT_LABEL, HORIZONTAL_ALIGNMENT_LEFT, 3)
+			K.text(self, K.display(), Vector2(56, y + 16), r[2], K.FS_H3 - 2, K.TEXT_HI, HORIZONTAL_ALIGNMENT_LEFT, -1)
+			if r[3] != "":
+				K.text(self, K.body(), Vector2(colw - 18, y + 12), r[3], K.FS_CAPTION, K.TEXT_DIM, HORIZONTAL_ALIGNMENT_RIGHT, 3)
+			y += 50.0
+		# --- field record
+		var b := Rect2(Vector2(colw + 20.0, 0), Vector2(colw, size.y))
+		K.panel(self, K.cut_rect(b, [14, 4, 14, 4]), "card")
+		K.grain(self, b.grow(-5), 8)
+		var jobs := 0
+		var stars := 0
+		var list: Array = story.missions.list if story.missions else []
+		for m in list:
+			jobs += int(bool(m.get("done", false)))
+			stars += int(m.get("stars", 0))
+		K.header(self, b.position + Vector2(18, 12), colw - 36, "FIELD RECORD", "THIS BOARD", K.BRASS, K.AMBER, _t, K.FS_H3)
+		var yy := b.position.y + 74.0
+		if list.is_empty():
+			K.text(self, K.body(), b.position + Vector2(20, 80), "No jobs posted yet. Check the lab computer.", K.FS_SMALL, K.TEXT_DIM, HORIZONTAL_ALIGNMENT_LEFT, 3)
+		for m in list:
+			var done := bool(m.get("done", false))
+			var row := Rect2(Vector2(b.position.x + 14, yy), Vector2(colw - 28, 46))
+			draw_rect(row, Color(K.INK, 0.35))
+			draw_rect(Rect2(row.position, Vector2(3, row.size.y)), K.TEAL if done else K.STEEL)
+			K.text(self, K.display(), row.position + Vector2(14, 29), str(m.get("title", "JOB")), K.FS_H3 - 2, K.TEXT_HI if done else K.TEXT_DIM, HORIZONTAL_ALIGNMENT_LEFT, -1)
+			for k in 3:
+				var sc := Vector2(row.end.x - 70 + k * 22, row.get_center().y)
+				_star(sc, 8.0, k < int(m.get("stars", 0)))
+			yy += 54.0
+		var cells := [["JOBS DONE", str(maxi(jobs, int(g.get("missions", 0)))), K.TEXT_HI], ["STARS", str(maxi(stars, int(g.get("stars", 0)))), K.AMBER_HI],
+				["IN THE PEN", str(story.pen_guests.size()), K.ELECTRIC_HI]]
+		var cw := (colw - 36.0) / 3.0
+		for i in 3:
+			var x := b.position.x + 18 + i * cw
+			K.text(self, K.body(), Vector2(x, size.y - 50), cells[i][0], K.FS_CAPTION, K.TEXT_LABEL, HORIZONTAL_ALIGNMENT_LEFT, 3)
+			K.text(self, K.display(), Vector2(x, size.y - 18), cells[i][1], K.FS_H2, cells[i][2], HORIZONTAL_ALIGNMENT_LEFT, -1)
+
+	func _star(c: Vector2, r: float, on: bool) -> void:
+		var pts := PackedVector2Array()
+		for i in 10:
+			var rr := r if i % 2 == 0 else r * 0.45
+			pts.append(c + Vector2.from_angle(-PI / 2 + i * PI / 5) * rr)
+		draw_colored_polygon(pts, K.AMBER if on else Color(0.16, 0.15, 0.22))
+		var closed := pts.duplicate()
+		closed.append(pts[0])
+		draw_polyline(closed, K.INK, 2.0, true)
 
 
 class ChipRow extends Control:

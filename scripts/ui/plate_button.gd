@@ -15,6 +15,8 @@ var font_size := K.FS_H2
 var selected := false    # for choice segments: shows as picked
 var compact := false     # smaller, for option segments
 var sound := "confirm"   # MenuScreen.ui() sound on press ("back", "tab", ...)
+var rail := false        # main-menu row: numbered, hangs off the menu's rail
+var index := 0           # row number shown on rail rows
 
 var _hover := 0.0
 var _press := 0.0
@@ -64,6 +66,9 @@ func _fire() -> void:
 
 
 func _draw() -> void:
+	if rail:
+		_draw_rail()
+		return
 	var h := _hover
 	var sk := 12.0 if not compact else 8.0
 	var slide := h * (10.0 if not compact else 0.0)
@@ -110,3 +115,43 @@ func _draw() -> void:
 		var cy := r.get_center().y
 		draw_colored_polygon(PackedVector2Array([Vector2(cx, cy - 9), Vector2(cx + 10, cy), Vector2(cx, cy + 9),
 			Vector2(cx - 4, cy + 9), Vector2(cx + 5, cy), Vector2(cx - 4, cy - 9)]), Color(K.WHITE, h))
+
+
+## Main-menu row: quiet when idle (number + label on a faint strip), and on
+## focus an accent plate slides out from the rail with a chevron.
+func _draw_rail() -> void:
+	var h := _hover
+	var r := Rect2(Vector2.ZERO, size).grow(-2.0)
+	r = Rect2(r.position + r.size * 0.02 * _press, r.size * (1.0 - 0.04 * _press))
+	var cy := r.get_center().y
+	# connector from the rail
+	draw_line(Vector2(-26, cy), Vector2(r.position.x, cy), Color(K.INK, 0.9), 4.0)
+	draw_line(Vector2(-26, cy), Vector2(r.position.x, cy), Color(K.STEEL.lerp(accent, h), 0.5 + 0.5 * h), 1.5)
+	var strip := K.skew_rect(r, 10.0)
+	draw_colored_polygon(strip, Color(K.INK, 0.32 + 0.1 * h))
+	draw_rect(Rect2(Vector2(r.position.x, r.end.y - 1), Vector2(r.size.x, 1)), Color(K.STEEL, 0.25))
+	if h > 0.01:
+		var lit := Rect2(r.position, Vector2(r.size.x * K.ease_out(h), r.size.y))
+		var p := K.skew_rect(lit, minf(10.0, lit.size.x * 0.4))
+		if lit.size.x > 24.0:
+			draw_colored_polygon(K.grow(p, 6.0), Color(accent, 0.18 * h))
+			K.plate(self, p, accent.darkened(0.3), accent.darkened(0.65), accent.lightened(0.15), 3.0, 1.5, h)
+			var sx := r.position.x + fmod(_t * 300.0, r.size.x + 200.0) - 100.0
+			var band := PackedVector2Array([Vector2(sx, r.position.y), Vector2(sx + 22, r.position.y),
+				Vector2(sx + 12, r.end.y), Vector2(sx - 10, r.end.y)])
+			for cp in Geometry2D.intersect_polygons(band, p):
+				draw_colored_polygon(cp, Color(1, 1, 1, 0.1 * h))
+	var num := "%02d" % index
+	K.text(self, K.display(), Vector2(r.position.x + 16, cy + 8), num, 20,
+			K.STEEL_HI.lerp(K.WHITE, h) if accent != K.DANGER else K.DANGER.lightened(0.3), HORIZONTAL_ALIGNMENT_LEFT, -1)
+	var x := r.position.x + 52.0 + h * 8.0
+	var ty := cy + font_size * 0.34 - (8.0 if sub != "" else 0.0)
+	K.text(self, K.display(), Vector2(x, ty), text, font_size, K.TEXT.lerp(K.TEXT_HI, h), HORIZONTAL_ALIGNMENT_LEFT, -1)
+	if sub != "":
+		K.text(self, K.body(), Vector2(x, ty + 18), sub, K.FS_CAPTION, K.TEXT_DIM.lerp(K.WHITE, 0.5 * h), HORIZONTAL_ALIGNMENT_LEFT, 3)
+	# role tick on the right edge so Continue / Quit read before the words
+	draw_rect(Rect2(Vector2(r.end.x - 8, r.position.y + 8), Vector2(3, r.size.y - 16)), Color(accent, 0.55 + 0.45 * h))
+	if h > 0.01:
+		var cx := r.end.x - 30.0 + h * 6.0
+		draw_colored_polygon(PackedVector2Array([Vector2(cx, cy - 8), Vector2(cx + 9, cy), Vector2(cx, cy + 8),
+			Vector2(cx - 4, cy + 8), Vector2(cx + 5, cy), Vector2(cx - 4, cy - 8)]), Color(K.WHITE, h))

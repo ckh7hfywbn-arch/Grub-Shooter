@@ -265,6 +265,80 @@ static func scratches(ci: CanvasItem, r: Rect2, seed_val: int, n: int = 5, alpha
 		ci.draw_line(a, b, Color(1, 1, 1, 0.07 * alpha), 1.0, true)
 
 
+## Brushed-metal grain: faint horizontal streaks, seeded so they hold still.
+## Every machined surface (menu plates, terminals, the loading frame) gets it.
+static func grain(ci: CanvasItem, r: Rect2, seed_val: int, alpha: float = 1.0) -> void:
+	if r.size.x < 30.0 or r.size.y < 12.0:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+	var y := r.position.y + 3.0
+	while y < r.end.y - 3.0:
+		var x0 := rng.randf_range(r.position.x + 6.0, r.end.x - 40.0)
+		var ln := rng.randf_range(24.0, minf(r.size.x * 0.6, 260.0))
+		var a := rng.randf_range(0.015, 0.045) * alpha
+		ci.draw_line(Vector2(x0, y), Vector2(minf(x0 + ln, r.end.x - 6.0), y), Color(1, 1, 1, a), 1.0)
+		y += rng.randf_range(2.0, 6.0)
+
+
+## Corner brackets: the "machined frame" mark. Four L shapes just outside r.
+static func brackets(ci: CanvasItem, r: Rect2, ln: float = 16.0, col: Color = BRASS, w: float = 2.5,
+		alpha: float = 1.0) -> void:
+	var c := Color(col, col.a * alpha)
+	var k := Color(INK, alpha)
+	for corner in [[r.position, 1.0, 1.0], [Vector2(r.end.x, r.position.y), -1.0, 1.0],
+			[Vector2(r.position.x, r.end.y), 1.0, -1.0], [r.end, -1.0, -1.0]]:
+		var p: Vector2 = corner[0]
+		var sx: float = corner[1]
+		var sy: float = corner[2]
+		var pts := PackedVector2Array([p + Vector2(sx * ln, 0), p, p + Vector2(0, sy * ln)])
+		ci.draw_polyline(pts, k, w + 3.0)
+		ci.draw_polyline(pts, c, w)
+
+
+## Status lamp: a small glass bulb that glows (pulse 0..1 breathes it).
+static func lamp(ci: CanvasItem, c: Vector2, r: float, col: Color, on: bool = true, pulse: float = 0.0,
+		alpha: float = 1.0) -> void:
+	ci.draw_circle(c, r + 2.0, Color(INK, alpha))
+	if on:
+		var g := 0.75 + 0.25 * pulse
+		ci.draw_circle(c, r * 2.6, Color(col, 0.08 * g * alpha))
+		ci.draw_circle(c, r * 1.7, Color(col, 0.16 * g * alpha))
+		ci.draw_circle(c, r, Color(col.lerp(WHITE, 0.15), alpha))
+		ci.draw_circle(c + Vector2(-r * 0.3, -r * 0.3), r * 0.38, Color(1, 1, 1, 0.7 * alpha))
+	else:
+		ci.draw_circle(c, r, Color(col.darkened(0.75), alpha))
+
+
+## A notched rule: a thin line with a raised notch block at `at` (0..1).
+static func rule(ci: CanvasItem, a: Vector2, b: Vector2, col: Color = BRASS, at: float = 0.0,
+		alpha: float = 1.0) -> void:
+	ci.draw_line(a + Vector2(0, 1), b + Vector2(0, 1), Color(INK, 0.8 * alpha), 3.0)
+	ci.draw_line(a, b, Color(col, 0.75 * alpha), 1.5)
+	var n := a.lerp(b, at)
+	ci.draw_rect(Rect2(n + Vector2(0, -2), Vector2(34, 4)), Color(col, alpha))
+
+
+## Engraved header: big display title, a notched rule under it, a caption on
+## the right end of the rule, and a lamp. Returns the height used.
+static func header(ci: CanvasItem, pos: Vector2, w: float, title: String, caption: String = "",
+		col: Color = BRASS, lamp_col: Color = TEAL, t: float = 0.0, fs: int = FS_H1) -> float:
+	text(ci, display(), pos + Vector2(22, fs * 0.82), title, fs, TEXT_HI, HORIZONTAL_ALIGNMENT_LEFT, -1)
+	lamp(ci, pos + Vector2(7, fs * 0.5), 4.5, lamp_col, true, 0.5 + 0.5 * sin(t * 2.4))
+	var y := pos.y + fs + 8.0
+	rule(ci, Vector2(pos.x, y), Vector2(pos.x + w, y), col, 0.0)
+	if caption != "":
+		text(ci, body(), Vector2(pos.x + w, y - 6.0), caption.to_upper(), FS_CAPTION, TEXT_DIM,
+				HORIZONTAL_ALIGNMENT_RIGHT, 3)
+	return fs + 16.0
+
+
+## Tiny stencilled serial text (panel IDs, "RN-04"): the hardware's own labels.
+static func stencil(ci: CanvasItem, pos: Vector2, s: String, col: Color = STEEL, alpha: float = 1.0,
+		align: int = HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	text(ci, body(), pos, s, FS_MICRO, Color(col, 0.75), align, 0, alpha)
+
+
 static func hazard(ci: CanvasItem, r: Rect2, col: Color = AMBER, stripe: float = 9.0,
 		alpha: float = 1.0) -> void:
 	ci.draw_rect(r, Color(INK, alpha))

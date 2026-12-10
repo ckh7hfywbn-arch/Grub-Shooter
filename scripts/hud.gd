@@ -3,9 +3,11 @@ extends Control
 ## Grub Shooter HUD. Drawn by hand with UiKit so it reads like gear built in
 ## Ryder's workshop: riveted plates, brass, ink outlines, glowing Grub energy.
 ##
-## Layout: vitals top-left, Raider plate top-center, objective under it,
-## Guppy chamber + reactor bottom-center, banners upper-middle. The middle of
-## the screen stays clear for aiming.
+## Layout: vitals top-left (+ quick-use chip), Raider plate top-center,
+## objective top-right (story_ui), and one bottom-center rig read left to right:
+## weapon module (blaster, mod sockets, capsules) > Guppy's chamber (the shot)
+## > Obsidian reactor (the power move). Banners upper-middle, item toasts on
+## the right edge. The middle of the screen stays clear for aiming.
 
 const K := preload("res://scripts/ui/ui_kit.gd")
 
@@ -75,6 +77,7 @@ func item_toast(id: String, n: int) -> void:
 			q["bump"] = 1.0
 			return
 	_toasts.append({"id": id, "n": n, "t": 0.0, "bump": 0.0})
+	MenuScreen.ui("reward")
 	if _toasts.size() > 4:
 		_toasts.pop_front()
 
@@ -337,8 +340,8 @@ func _draw_vignettes() -> void:
 	if power_charge > 0.0:
 		_edge(K.VIOLET, power_charge * 0.45, 0.18 + power_charge * 0.12)
 	if _burst > 0.0:
-		_edge(K.VIOLET, _burst * 0.6, 0.35)
-		draw_rect(Rect2(Vector2.ZERO, size), Color(K.VIOLET_HOT, pow(_burst, 3.0) * 0.22))
+		_edge(K.VIOLET, _burst * 0.6 * GameSettings.flash_mult(), 0.35)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(K.VIOLET_HOT, pow(_burst, 3.0) * 0.22 * GameSettings.flash_mult()))
 
 
 func _draw_crosshair() -> void:
@@ -347,18 +350,19 @@ func _draw_crosshair() -> void:
 	var loaded := player == null or player.guppy_ready
 	var col := K.DANGER if on_enemy else K.WHITE
 	var a := 1.0 if loaded else 0.45
-	var r := 9.0 if on_enemy else 12.0
+	var k := GameSettings.crosshair_scale()
+	var r := (9.0 if on_enemy else 12.0) * k
 	var rot := PI / 4 if on_enemy else 0.0
 	for i in 4:
 		var ang := rot + i * PI / 2 + PI / 4
 		var corner := c + Vector2.from_angle(ang) * r
-		var d1 := Vector2.from_angle(ang + PI * 0.75) * 6.0
-		var d2 := Vector2.from_angle(ang - PI * 0.75) * 6.0
+		var d1 := Vector2.from_angle(ang + PI * 0.75) * 6.0 * k
+		var d2 := Vector2.from_angle(ang - PI * 0.75) * 6.0 * k
 		var pts := PackedVector2Array([corner + d1, corner, corner + d2])
 		draw_polyline(pts, Color(K.INK, 0.7 * a), 5.0, true)
 		draw_polyline(pts, Color(col, a), 2.2, true)
-	draw_circle(c, 3.6, Color(K.INK, 0.7 * a))
-	draw_circle(c, 2.2, Color(K.VIOLET_HOT if not on_enemy else K.DANGER, a))
+	draw_circle(c, 3.6 * k, Color(K.INK, 0.7 * a))
+	draw_circle(c, 2.2 * k, Color(K.VIOLET_HOT if not on_enemy else K.DANGER, a))
 
 
 func _draw_hitmark() -> void:
@@ -418,7 +422,7 @@ func _health_color() -> Color:
 
 
 func _draw_health(o: Vector2) -> void:
-	var shake := Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * 5.0 * _hurt * _hurt
+	var shake := Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * 5.0 * _hurt * _hurt * GameSettings.shake_mult()
 	o += shake
 	var col := _health_color()
 	var crit := health < 0.3
@@ -596,7 +600,7 @@ func _draw_rig(r: Rect2) -> void:
 		draw_colored_polygon(K.grow(pp, 14.0 * ua), Color(K.VIOLET_HOT, 0.35 * ua))
 		K.text(self, K.display(), Vector2(uc.x, plate_r.position.y - 72), "POWER MOVE UNLOCKED", 30, K.WHITE, HORIZONTAL_ALIGNMENT_CENTER, -1, ua)
 	_draw_chamber(_chamber_center())
-	_draw_capsules(Vector2(r.position.x - 30, r.position.y + 30))
+	_draw_weapon(r)
 
 
 const TOAST_LIFE := 3.0
@@ -661,24 +665,57 @@ func _draw_quick(o: Vector2) -> void:
 	K.text(self, K.display(), Vector2(r.end.x - 14, r.position.y + 29), "x%d" % n, K.FS_H3, K.TEXT_HI if n > 0 else K.TEXT_OFF, HORIZONTAL_ALIGNMENT_RIGHT, -1)
 
 
-## Empty capsules in your bag, on a little brass tag left of the chamber.
-func _draw_capsules(c: Vector2) -> void:
+## The weapon module, left of Guppy's chamber: what you're holding, its three
+## mod sockets (lit when a mod is fitted) and the empty capsules you carry.
+## Holstered, it says so (and on PC shows the H key).
+func _draw_weapon(rig: Rect2) -> void:
 	var st: Variant = main.get("story") if main else null
-	if st == null or int(st.capsules) <= 0:
+	var story: Story = st if st is Story else null
+	var caps := int(story.capsules) if story else 0
+	var armed := player != null and player.armed
+	if not armed and caps <= 0:
 		return
-	var n := int(st.capsules)
-	var r := Rect2(c - Vector2(46, 20), Vector2(64, 40))
-	K.plate(self, K.cut_rect(r, [8, 2, 8, 2]), Color(K.MIDNIGHT_HI, 0.9), Color(K.MIDNIGHT, 0.9), K.BRASS.darkened(0.2), 3.0, 2.0)
-	# capsule icon
-	var cc := r.position + Vector2(18, 20)
-	draw_circle(cc + Vector2(0, -7), 7.5, K.INK)
-	draw_circle(cc + Vector2(0, 7), 7.5, K.INK)
-	draw_rect(Rect2(cc - Vector2(7.5, 7), Vector2(15, 14)), K.INK)
-	draw_circle(cc + Vector2(0, -7), 5.5, Color(K.CYAN, 0.6))
-	draw_circle(cc + Vector2(0, 7), 5.5, K.BRASS)
-	draw_rect(Rect2(cc - Vector2(5.5, 7), Vector2(11, 7)), Color(K.CYAN, 0.6))
-	draw_rect(Rect2(cc - Vector2(5.5, 0), Vector2(11, 7)), K.BRASS)
-	K.text(self, K.display(), Vector2(r.end.x - 10, r.position.y + 30), "x%d" % n, 22, K.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, -1)
+	var touch: bool = main != null and not main.pc_mode
+	var w := 140.0 if touch else 172.0
+	var r := Rect2(Vector2(rig.position.x - w + 4.0, rig.position.y + 10), Vector2(w, 56))
+	var holstered := armed and not player.drawn
+	var rim := K.GUNMETAL.lerp(K.AMBER, 0.5) if holstered else K.GUNMETAL
+	K.plate(self, K.cut_rect(r, [14, 0, 0, 4]), Color(K.MIDNIGHT_HI, 0.88), Color(K.MIDNIGHT, 0.9), rim, 3.5, 2.0)
+	K.scratches(self, r, 29, 3)
+	var x := r.position.x + 14.0
+	if armed:
+		var cap := "HOLSTERED" if holstered else "GRUB BLASTER"
+		K.text(self, K.body(), Vector2(x, r.position.y + 17), cap, K.FS_MICRO,
+				K.AMBER_HI if holstered else K.TEXT_LABEL, HORIZONTAL_ALIGNMENT_LEFT, 3)
+		if holstered and not touch:
+			K.keycap(self, Vector2(r.end.x - 40, r.position.y + 4), "H", 18.0, K.AMBER)
+		# mod sockets
+		if story:
+			var slots := ["mod_barrel", "mod_core", "mod_spring"]
+			for k in 3:
+				var id := str(story.inventory.equipped.get(slots[k], ""))
+				var sc := Vector2(x + 8 + k * 20, r.position.y + 38)
+				var dm := PackedVector2Array([sc + Vector2(0, -7), sc + Vector2(7, 0), sc + Vector2(0, 7), sc + Vector2(-7, 0)])
+				if id != "":
+					var col := K.rarity_color(int(Items.def(id).get("rarity", 0)))
+					K.inked(self, dm, col, 2.0)
+					draw_colored_polygon(PackedVector2Array([dm[0], dm[1], sc]), Color(1, 1, 1, 0.35))
+				else:
+					K.inked(self, dm, Color(0.08, 0.07, 0.12), 2.0)
+					draw_polyline(PackedVector2Array([dm[0], dm[1], dm[2], dm[3], dm[0]]), Color(K.STEEL, 0.5), 1.0)
+	# capsules: the jars you catch Grubs in
+	if caps > 0:
+		var cc := Vector2(r.end.x - (58.0 if touch else 70.0), r.position.y + 38)
+		draw_circle(cc + Vector2(0, -5), 6.0, K.INK)
+		draw_circle(cc + Vector2(0, 5), 6.0, K.INK)
+		draw_rect(Rect2(cc - Vector2(6, 5), Vector2(12, 10)), K.INK)
+		draw_circle(cc + Vector2(0, -5), 4.2, Color(K.CYAN, 0.65))
+		draw_circle(cc + Vector2(0, 5), 4.2, K.BRASS)
+		draw_rect(Rect2(cc - Vector2(4.2, 5), Vector2(8.4, 5)), Color(K.CYAN, 0.65))
+		draw_rect(Rect2(cc - Vector2(4.2, 0), Vector2(8.4, 5)), K.BRASS)
+		K.text(self, K.display(), Vector2(cc.x + 12, cc.y + 8), "x%d" % caps, 21, K.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1)
+		if not armed:
+			K.text(self, K.body(), Vector2(x, r.position.y + 17), "CAPSULES", K.FS_MICRO, K.TEXT_LABEL, HORIZONTAL_ALIGNMENT_LEFT, 3)
 
 
 func _draw_chamber(c: Vector2) -> void:
@@ -721,9 +758,6 @@ func _draw_chamber(c: Vector2) -> void:
 	# Guppy
 	if holstered:
 		K.guppy(self, c + Vector2(-2, 2), 0.62, _t, 0.4, 0.45)
-		var kr := Rect2(c + Vector2(-13, 14), Vector2(26, 20))
-		K.plate(self, K.cut_rect(kr, [4, 4, 4, 4]), K.AMBER, K.AMBER.darkened(0.35), K.INK, 2.0, 0.0)
-		K.text(self, K.display(), kr.get_center() + Vector2(0, 6), "H" if (main and main.pc_mode) else "", 16, K.INK, HORIZONTAL_ALIGNMENT_CENTER, 0)
 	elif ready:
 		var sc := 0.82
 		if lock < 1.0:
@@ -755,7 +789,7 @@ func _draw_enemy(top: float) -> float:
 			var f := clampf(_enemy_t / 0.45, 0.0, 1.0)
 			y = lerpf(top + 6.0, top - 80.0, f * f)
 			a = 1.0 - f
-	var shake := Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * 4.0 * _enemy_hit * _enemy_hit
+	var shake := Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * 4.0 * _enemy_hit * _enemy_hit * GameSettings.shake_mult()
 	var r := Rect2(Vector2(size.x * 0.5 - w * 0.5, y) + shake, Vector2(w, h))
 	var pp := K.cut_rect(r, [16, 4, 16, 4])
 	var defeated := _enemy_state in ["defeat", "outro"]
@@ -924,6 +958,8 @@ func _draw_ready_callout() -> void:
 	K.plate(self, K.skew_rect(r, 12), K.VIOLET.lightened(0.1), K.VIOLET.darkened(0.45), K.VIOLET_HOT, 4.0, 2.0, a)
 	K.icon(self, "power", Vector2(-w * 0.5 + 22, -2), 24, K.WHITE, a)
 	K.text(self, K.display(), Vector2(8, 9), label, 30, K.WHITE, HORIZONTAL_ALIGNMENT_CENTER, -1, a)
+	if main and main.pc_mode:
+		K.keycap(self, Vector2(w * 0.5 - 14, -16), "R-CLICK", 26.0, K.AMBER, a)
 	draw_set_transform(Vector2.ZERO)
 
 

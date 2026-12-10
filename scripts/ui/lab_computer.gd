@@ -68,6 +68,7 @@ func open(tab: String = "training") -> void:
 	_root.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_scan = 0.0
+	MenuScreen.ui("open")
 	_switch(tab)
 
 
@@ -75,6 +76,7 @@ func close_ui() -> void:
 	if not _root.visible:
 		return
 	_root.visible = false
+	MenuScreen.ui("close")
 	_clear_model()
 	closed.emit()
 
@@ -87,6 +89,7 @@ func _switch(tab: String) -> void:
 		return
 	if tab == "arsenal" and not story.arsenal_unlocked:
 		_toast_msg("LOCKED  /  FINISH YOUR FIRST MISSION")
+		MenuScreen.ui("error")
 		return
 	_tab = tab
 	_grub_id = ""
@@ -147,6 +150,8 @@ func _draw_frame() -> void:
 	K.plate(_frame, K.cut_rect(a, [20, 20, 20, 20]), Color(0.07, 0.07, 0.11, 0.98), Color(0.03, 0.03, 0.06, 0.98), K.BRASS.darkened(0.15), 5.0, 3.0)
 	var scr := a.grow(-14)
 	K.panel(_frame, K.cut_rect(scr, [12, 12, 12, 12]), "terminal")
+	K.grain(_frame, scr.grow(-6), 63)
+	K.brackets(_frame, a.grow(4), 24.0, K.ELECTRIC, 2.5)
 	for i in int(scr.size.y / 4.0):
 		_frame.draw_line(Vector2(scr.position.x, scr.position.y + i * 4.0), Vector2(scr.end.x, scr.position.y + i * 4.0), Color(K.ELECTRIC_HI, 0.022), 1.0)
 	# boot sweep
@@ -158,7 +163,8 @@ func _draw_frame() -> void:
 	var g: Dictionary = story.grubs.guppy
 	var label := "%s  /  GRUB BOND %d%%  /  %d BP" % [GrubData.display_name(g).to_upper(), int(g.bond), int(g.bp)]
 	K.text(_frame, K.body(), Vector2(a.end.x - 170, a.position.y + 46), label, K.FS_SMALL - 1, K.ELECTRIC_HI, HORIZONTAL_ALIGNMENT_RIGHT, 3)
-	K.text(_frame, K.body(), Vector2(a.position.x + 30, a.end.y - 14), "RYDER-NET  //  LAB TERMINAL", K.FS_MICRO, Color(K.ELECTRIC_HI, 0.6), HORIZONTAL_ALIGNMENT_LEFT, 2)
+	K.lamp(_frame, Vector2(a.position.x + 34, a.end.y - 19), 3.5, K.TEAL, true, 0.5 + 0.5 * sin(_t * 2.2))
+	K.stencil(_frame, Vector2(a.position.x + 46, a.end.y - 14), "RYDER-NET  //  LAB TERMINAL", K.ELECTRIC_HI)
 	if _toast_t > 0.0:
 		var ta := clampf(_toast_t / 0.3, 0.0, 1.0)
 		var tw := K.text_w(K.display(), _toast, 24) + 60
@@ -274,6 +280,12 @@ func _build_arsenal() -> void:
 			MenuScreen.tick()
 			_rebuild())
 		grid.add_child(gc)
+	# what the bond is building toward, from the real numbers
+	var path := BondPath.new()
+	path.g = story.grubs.get("guppy", {})
+	path.custom_minimum_size = Vector2(560, 280)
+	path.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_child(path)
 
 
 func _build_grub() -> void:
@@ -558,6 +570,54 @@ class GrubCard extends Control:
 		K.cell_bg(self, br, 4.0)
 		K.cell_fill(self, br, 4.0, col, float(g.bond) / 100.0)
 		K.text(self, K.body(), r.position + Vector2(size.x * 0.5, 264), "GRUB BOND %d%%" % int(g.bond), 13, col.lightened(0.3), HORIZONTAL_ALIGNMENT_CENTER, 3)
+
+
+## Arsenal read-out beside the Grub card: the bond track with its milestone,
+## and the record (jobs, stars, Bond Points, skill ranks).
+class BondPath extends Control:
+	var g: Dictionary
+	var _t := 0.0
+
+	func _process(dt: float) -> void:
+		_t += dt
+		queue_redraw()
+
+	func _draw() -> void:
+		if size.x < 60.0 or g.is_empty():
+			return
+		var r := Rect2(Vector2.ZERO, size)
+		K.panel(self, K.cut_rect(r, [14, 4, 14, 4]), "card")
+		K.grain(self, r.grow(-5), 17)
+		var col := GrubData.variant_color(g)
+		K.stencil(self, Vector2(20, 26), "BOND PATH  //  " + GrubData.display_name(g).to_upper(), K.ELECTRIC_HI)
+		K.rule(self, Vector2(20, 36), Vector2(size.x - 20, 36), K.ELECTRIC.darkened(0.3))
+		var bond := float(g.get("bond", 0.0))
+		var tr := Rect2(Vector2(24, 86), Vector2(size.x - 48, 16))
+		K.cell_bg(self, tr, 5.0)
+		K.cell_fill(self, tr, 5.0, col, bond / 100.0)
+		# milestone: the power move
+		var mx := tr.position.x + tr.size.x * GrubData.BURST_BOND / 100.0
+		var got := bond >= GrubData.BURST_BOND
+		draw_line(Vector2(mx, tr.position.y - 18), Vector2(mx, tr.end.y + 4), Color(K.VIOLET_HOT if got else K.STEEL, 0.9), 2.0)
+		K.lamp(self, Vector2(mx, tr.position.y - 22), 5.0, K.VIOLET_HOT, got, 0.5 + 0.5 * sin(_t * 3.0))
+		K.text(self, K.body(), Vector2(mx + 12, tr.position.y - 16), ("OBSIDIAN BURST  UNLOCKED" if got else "OBSIDIAN BURST  AT %d%%" % int(GrubData.BURST_BOND)),
+				K.FS_CAPTION, K.VIOLET_HOT if got else K.TEXT_DIM, HORIZONTAL_ALIGNMENT_LEFT, 3)
+		var bx := tr.position.x + tr.size.x * clampf(bond / 100.0, 0.0, 1.0)
+		K.inked(self, PackedVector2Array([Vector2(bx, tr.end.y + 4), Vector2(bx + 7, tr.end.y + 14), Vector2(bx - 7, tr.end.y + 14)]), K.WHITE, 2.0)
+		K.text(self, K.display(), Vector2(bx, tr.end.y + 36), "%d%%" % int(bond), K.FS_H3, K.WHITE, HORIZONTAL_ALIGNMENT_CENTER, -1)
+		# record
+		var ranks := 0
+		for k: String in (g.get("skills", {}) as Dictionary):
+			ranks += int(g.skills[k])
+		var cells := [["JOBS DONE", str(int(g.get("missions", 0))), K.TEXT_HI], ["STARS", str(int(g.get("stars", 0))), K.AMBER_HI],
+				["BOND POINTS", str(int(g.get("bp", 0))), K.VIOLET_HOT], ["SKILL RANKS", "%d / %d" % [ranks, GrubData.SKILLS.size() * GrubData.MAX_RANK], K.CYAN]]
+		var cw := (size.x - 48.0) / cells.size()
+		for i in cells.size():
+			var x := 24.0 + i * cw
+			K.text(self, K.body(), Vector2(x, size.y - 62), cells[i][0], K.FS_CAPTION, K.TEXT_LABEL, HORIZONTAL_ALIGNMENT_LEFT, 3)
+			K.text(self, K.display(), Vector2(x, size.y - 30), cells[i][1], K.FS_H2, cells[i][2], HORIZONTAL_ALIGNMENT_LEFT, -1)
+		K.text(self, K.body(), Vector2(24, size.y - 92), "Jobs from TRAINING grow the bond. Spend Bond Points on skills in the Grub's page.",
+				K.FS_CAPTION, K.TEXT_DIM, HORIZONTAL_ALIGNMENT_LEFT, 3)
 
 
 class BondMeter extends Control:

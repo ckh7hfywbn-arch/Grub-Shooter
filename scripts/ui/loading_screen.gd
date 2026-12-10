@@ -1,7 +1,9 @@
 class_name LoadingScreen
 extends CanvasLayer
 ## Shown while the woods, the cabin and the lab get built.
-## Logo, a cell progress bar with Guppy running along it, and a tip.
+## Logo over a boot console: a machined terminal plate that logs each build
+## step (done steps tick off), a cell bar with Guppy running along it and the
+## percent, and a FIELD NOTE card with a tip.
 
 const K := preload("res://scripts/ui/ui_kit.gd")
 const TIPS := [
@@ -30,6 +32,7 @@ var _t := 0.0
 var _tip := 0
 var _c: Control
 var _fade := 1.0
+var _log: Array[String] = []   # finished steps, newest last
 
 
 func _ready() -> void:
@@ -44,6 +47,10 @@ func _ready() -> void:
 
 
 func step(p: float, what: String) -> void:
+	if what != label and label != "":
+		_log.append(label)
+		if _log.size() > 3:
+			_log.pop_front()
 	progress = p
 	label = what
 	_shown = progress   # frames are sparse while building, so snap
@@ -73,32 +80,51 @@ func _draw_it() -> void:
 			Color(0.07, 0.03, 0.14), Color(0.01, 0.01, 0.03))
 	for i in int(vp.x / 30.0) + 30:
 		var x := i * 30.0 - vp.y * 0.5 + fmod(_t * 18.0, 30.0)
-		_c.draw_line(Vector2(x, 0), Vector2(x + vp.y * 0.5, vp.y), Color(K.VIOLET, 0.035), 10.0)
+		_c.draw_line(Vector2(x, 0), Vector2(x + vp.y * 0.5, vp.y), Color(K.VIOLET, 0.025), 10.0)
+	var sy := fmod(_t * 18.0, 6.0)
+	while sy < vp.y:
+		_c.draw_line(Vector2(0, sy), Vector2(vp.x, sy), Color(0, 0, 0, 0.08), 1.0)
+		sy += 6.0
 	var k := clampf(vp.y / 900.0, 0.6, 1.3)
-	Logo.draw(_c, Vector2(vp.x * 0.5, vp.y * 0.36), k, _t)
+	Logo.draw(_c, Vector2(vp.x * 0.5, vp.y * 0.28), k, _t)
+	# boot console
+	var w := minf(640.0, vp.x * 0.74)
+	var ph := 150.0
+	var pr := Rect2(Vector2(vp.x * 0.5 - w * 0.5, vp.y * 0.5), Vector2(w, ph))
+	K.panel(_c, K.cut_rect(pr, [16, 4, 16, 4]), "terminal")
+	K.grain(_c, pr.grow(-6), 5)
+	K.brackets(_c, pr.grow(6), 16.0, K.ELECTRIC, 2.0)
+	K.lamp(_c, pr.position + Vector2(20, 20), 4.0, K.TEAL, true, 0.5 + 0.5 * sin(_t * 6.0))
+	K.stencil(_c, pr.position + Vector2(34, 25), "RYDER-NET  //  FIELD BOOT", K.ELECTRIC_HI)
+	K.text(_c, K.display(), Vector2(pr.end.x - 18, pr.position.y + 30), "%d%%" % int(_shown * 100.0), K.FS_H3, K.CYAN, HORIZONTAL_ALIGNMENT_RIGHT, -1)
+	K.rule(_c, pr.position + Vector2(16, 38), Vector2(pr.end.x - 16, pr.position.y + 38), K.ELECTRIC.darkened(0.3))
+	# step log: finished steps tick off, the current one blinks a cursor
+	K.text(_c, K.body(), Vector2(pr.position.x + 22, pr.position.y + 60), "STEP %02d" % (_log.size() + 1), K.FS_CAPTION, K.TEAL, HORIZONTAL_ALIGNMENT_LEFT, 3)
+	var cur := label.to_upper() + ("_" if fmod(_t, 0.8) < 0.45 else "")
+	K.text(_c, K.display(), Vector2(pr.position.x + 22, pr.position.y + 88), cur, 26, K.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1)
+	if not _log.is_empty():
+		K.text(_c, K.body(), Vector2(pr.end.x - 18, pr.position.y + 60), "DONE  " + _log[-1].to_upper(), K.FS_CAPTION, K.TEXT_DIM, HORIZONTAL_ALIGNMENT_RIGHT, 3)
 	# progress cells
-	var w := minf(620.0, vp.x * 0.7)
 	var n := 24
-	var cw := w / n - 3.0
-	var y := vp.y * 0.66
-	var x0 := vp.x * 0.5 - w * 0.5
-	var pr := Rect2(Vector2(x0 - 16, y - 12), Vector2(w + 26, 42))
-	K.plate(_c, K.cut_rect(pr, [10, 4, 10, 4]), Color(K.MIDNIGHT_HI, 0.9), Color(K.MIDNIGHT, 0.9), K.BRASS.darkened(0.2), 3.0, 2.0)
+	var bw := w - 44.0
+	var cw := bw / n - 3.0
+	var y := pr.end.y - 36.0
+	var x0 := pr.position.x + 22.0
 	for i in n:
-		var cr := Rect2(Vector2(x0 + i * (cw + 3.0), y), Vector2(cw, 18))
+		var cr := Rect2(Vector2(x0 + i * (cw + 3.0), y), Vector2(cw, 16))
 		K.cell_bg(_c, cr, 5.0)
 		var f := clampf(_shown * n - i, 0.0, 1.0)
 		if f > 0.0:
 			K.cell_fill(_c, cr, 5.0, K.VIOLET.lerp(K.CYAN, float(i) / n), f)
 	# Guppy running along the bar
-	var gx := x0 + w * _shown
-	K.guppy(_c, Vector2(gx, y - 26 + absf(sin(_t * 9.0)) * -6.0), 0.7, _t)
-	K.text(_c, K.display(), Vector2(vp.x * 0.5, y + 66), label.to_upper() + "...", 26, K.WHITE, HORIZONTAL_ALIGNMENT_CENTER, -1)
-	# tip plate
+	var gx := x0 + bw * _shown
+	K.guppy(_c, Vector2(gx, y - 14 + absf(sin(_t * 9.0)) * -5.0), 0.55, _t)
+	# field note
 	var touch := not (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) or "--touch" in OS.get_cmdline_user_args()
 	var tip: String = (TOUCH_TIPS if touch else TIPS)[_tip]
-	var tw := K.text_w(K.body(), tip, 15) + 120.0
-	var tr := Rect2(Vector2(vp.x * 0.5 - tw * 0.5, vp.y - 92), Vector2(tw, 40))
-	K.plate(_c, K.skew_rect(tr, 10.0), Color(K.INK, 0.8), Color(K.INK, 0.8), K.TEAL.darkened(0.3), 2.0, 1.5)
-	K.text(_c, K.display(), Vector2(tr.position.x + 30, tr.position.y + 28), "TIP", 22, K.TEAL, HORIZONTAL_ALIGNMENT_LEFT, -1)
-	K.text(_c, K.body(), Vector2(tr.position.x + 80, tr.position.y + 26), tip, 15, K.WHITE, HORIZONTAL_ALIGNMENT_LEFT, 3)
+	var tw := maxf(K.text_w(K.body(), tip, 15) + 60.0, 320.0)
+	var tr := Rect2(Vector2(vp.x * 0.5 - tw * 0.5, vp.y - 104), Vector2(tw, 62))
+	K.panel(_c, K.cut_rect(tr, [10, 2, 10, 2]), "card")
+	_c.draw_rect(Rect2(tr.position + Vector2(5, 8), Vector2(3, tr.size.y - 16)), K.TEAL)
+	K.text(_c, K.body(), tr.position + Vector2(24, 22), "FIELD NOTE", K.FS_CAPTION, K.TEXT_LABEL, HORIZONTAL_ALIGNMENT_LEFT, 3)
+	K.text(_c, K.body(), tr.position + Vector2(24, 46), tip, 15, K.WHITE, HORIZONTAL_ALIGNMENT_LEFT, 3)
