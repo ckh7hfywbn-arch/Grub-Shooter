@@ -1890,10 +1890,14 @@ func _packtest(dir: String) -> void:
 	pk.slot_pressed("mod_barrel")
 	pk.slot_pressed("mod_core")
 	_check("slot press equips the matching mod", str(inv.equipped.mod_barrel) == "mod_barrel" and str(inv.equipped.mod_core) == "mod_focus")
-	pk.slot_pressed("primary")
-	_check("primary slot puts the blaster away", not inv.weapon_ready() and not player.weapon_equipped)
-	pk.slot_pressed("primary")
-	_check("primary slot equips it again", inv.weapon_ready() and player.weapon_equipped)
+	if story.can_put_blaster_away():
+		pk.slot_pressed("primary")
+		_check("primary slot puts the blaster away", not inv.weapon_ready() and not player.weapon_equipped)
+		pk.slot_pressed("primary")
+		_check("primary slot equips it again", inv.weapon_ready() and player.weapon_equipped)
+	else:
+		pk.slot_pressed("primary")
+		_check("blaster stays equipped while a job needs it", inv.weapon_ready() and player.weapon_equipped and pk._toast == "YOU NEED THE BLASTER RIGHT NOW")
 	_check("crafted bandage went to quick use", str(inv.equipped.quick) == "bandage")
 	pk.slot_pressed("quick")
 	_check("quick slot press cycles to empty", str(inv.equipped.quick) == "")
@@ -1946,6 +1950,13 @@ func _packtest(dir: String) -> void:
 	_check("Esc closes the pack and unpauses", not pk.is_open() and not get_tree().paused and not pause_menu.is_open())
 	_check("pack saved on close", (JSON.parse_string(_read_save_text()) as Dictionary).inv.equipped.mod_core == "mod_focus")
 	await _wait(0.5)
+	# the controls page lists the pack keys and still fits
+	pause_menu.open()
+	pause_menu.show_page("controls")
+	await _wait(0.5)
+	await _snap(dir, "f09_controls")
+	pause_menu.close()
+	await _wait(0.3)
 
 
 ## Every pack rule against the real story, player and save file.

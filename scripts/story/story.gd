@@ -2957,7 +2957,8 @@ func _apply_loadout() -> void:
 
 ## Unequipping the blaster is only allowed when nothing needs it.
 func can_put_blaster_away() -> bool:
-	return done and not missions.is_active() and _enc_phase == ""
+	# (done is only set after the first encounter, whose _enc_phase stays "read")
+	return done and not missions.is_active() and not _cutscene
 
 
 ## Any fight or job puts the blaster back in your hands.
