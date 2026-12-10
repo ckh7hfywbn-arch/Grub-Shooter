@@ -28,7 +28,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var testing := false
 	for a in args:
-		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie" or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest=") or a == "--savetest" or a == "--gaitmovie":
+		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie" or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest=") or a == "--savetest" or a == "--gaitmovie" or a.begins_with("--packtest="):
 			testing = true
 	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
 	pc_mode = (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) and not ("--touch" in args)
@@ -98,7 +98,7 @@ func _ready() -> void:
 
 	var story_on := not testing or "--story" in args
 	for a in args:
-		if a.begins_with("--storytest=") or a.begins_with("--introtest=") or a.begins_with("--shotlab=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie" or a == "--savetest":
+		if a.begins_with("--storytest=") or a.begins_with("--introtest=") or a.begins_with("--shotlab=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie" or a == "--savetest" or a.begins_with("--packtest="):
 			story_on = true
 	if "--nostory" in args:
 		story_on = false
@@ -106,7 +106,7 @@ func _ready() -> void:
 		if loading:
 			loading.step(0.92, "Opening the cabin door")
 			await get_tree().process_frame
-		if "--savetest" in args:
+		if "--savetest" in args or " ".join(args).contains("--packtest="):
 			_savetest_backup = _read_save_text()
 			_write_save_text(JSON.stringify(_SAVETEST_PROGRESS))
 		story = Story.new()
@@ -146,6 +146,8 @@ func _ready() -> void:
 			_run_uitest()
 		elif a == "--savetest":
 			_run_savetest()
+		elif a.begins_with("--packtest="):
+			_run_packtest(a.trim_prefix("--packtest="))
 		elif a == "--gaitmovie":
 			_run_gaitmovie()
 		elif a.begins_with("--pctest="):
@@ -1798,6 +1800,24 @@ func _run_savetest() -> void:
 
 
 
+## Just the pack test, from the hub with a finished story (quick to rerun).
+## Restores the real save afterwards. Prints PACKTEST DONE, fails=N.
+func _run_packtest(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	story.reset_progress()
+	story.done = true
+	story.arsenal_unlocked = true
+	story.inventory.grant_weapon("grub_blaster")
+	await _wait(6.0)
+	await _packtest(dir)
+	if _savetest_backup != "":
+		_write_save_text(_savetest_backup)
+	else:
+		Story.erase_save_file()
+	print("PACKTEST DONE, fails=", _fails)
+	get_tree().quit()
+
+
 ## Ryder's pack driven through its own screen: the buttons, slots, drag and
 ## drop and keys a player uses. Screenshots of every tab.
 func _packtest(dir: String) -> void:
@@ -1824,18 +1844,18 @@ func _packtest(dir: String) -> void:
 	_check("pack opens from " + ("I key" if pc_mode else "the pack button"), pk.is_open() and get_tree().paused)
 	pk.select_cat("materials")
 	await _wait(0.6)
-	var cards := pk._content.find_children("*", "ItemCard", true, false)
+	var cards := pk.find_all(InventoryScreen.ItemCard)
 	_check("materials page shows every stack", cards.size() == inv.stacks().filter(func(x: Dictionary) -> bool: return str(Items.def(x.id).cat) == "materials").size())
 	await _snap(dir, "f01_pack_items")
 	# crafting a bandage with the CRAFT button
 	pk.switch_tab("craft")
 	await _wait(0.4)
-	var rcs := pk._content.find_children("*", "RecipeCard", true, false)
+	var rcs := pk.find_all(InventoryScreen.RecipeCard)
 	_check("crafting lists every recipe", rcs.size() == Items.RECIPES.size())
 	await _snap(dir, "f02_craft_field")
 	(rcs[0].get_child(0) as PlateButton).pressed.emit()
 	_check("CRAFT button makes a bandage", inv.count("bandage") == 1 and inv.count("fiber") == 3)
-	rcs = pk._content.find_children("*", "RecipeCard", true, false)
+	rcs = pk.find_all(InventoryScreen.RecipeCard)
 	(rcs[1].get_child(0) as PlateButton).pressed.emit()
 	_check("mod recipe refused away from the bench", inv.count("mod_barrel") == 0 and pk._toast == "NEEDS THE UPGRADE BENCH")
 	# at the bench every recipe works
@@ -1843,9 +1863,9 @@ func _packtest(dir: String) -> void:
 	await _wait(0.2)
 	pk.open("craft", "", true)
 	await _wait(0.4)
-	rcs = pk._content.find_children("*", "RecipeCard", true, false)
+	rcs = pk.find_all(InventoryScreen.RecipeCard)
 	(rcs[1].get_child(0) as PlateButton).pressed.emit()
-	rcs = pk._content.find_children("*", "RecipeCard", true, false)
+	rcs = pk.find_all(InventoryScreen.RecipeCard)
 	(rcs[3].get_child(0) as PlateButton).pressed.emit()
 	_check("bench crafts mods", inv.count("mod_barrel") == 1 and inv.count("mod_focus") == 1)
 	await _wait(0.3)
@@ -1854,7 +1874,7 @@ func _packtest(dir: String) -> void:
 	pk.switch_tab("equip")
 	await _wait(0.5)
 	var slots := {}
-	for sb in pk._content.find_children("*", "SlotBox", true, false):
+	for sb in pk.find_all(InventoryScreen.SlotBox):
 		slots[(sb as InventoryScreen.SlotBox).slot] = sb
 	_check("equipment shows every slot", slots.size() == Items.SLOTS.size())
 	var bs: InventoryScreen.SlotBox = slots.mod_barrel
@@ -1863,7 +1883,7 @@ func _packtest(dir: String) -> void:
 	bs._drop_data(Vector2.ZERO, {"pack_item": "mod_barrel", "from": ""})
 	_check("drop equips the mod and the blaster uses it", str(inv.equipped.mod_barrel) == "mod_barrel" and player.mods.has("mod_barrel"))
 	await _wait(0.2)
-	var drop: Control = pk._content.find_children("*", "PackDrop", true, false)[0]
+	var drop: Control = pk.find_all(InventoryScreen.PackDrop)[0]
 	drop.call("_drop_data", Vector2.ZERO, {"pack_item": "mod_barrel", "from": "mod_barrel"})
 	_check("drag back to the pack unequips", str(inv.equipped.mod_barrel) == "" and inv.count("mod_barrel") == 1)
 	await _wait(0.2)
@@ -1874,8 +1894,11 @@ func _packtest(dir: String) -> void:
 	_check("primary slot puts the blaster away", not inv.weapon_ready() and not player.weapon_equipped)
 	pk.slot_pressed("primary")
 	_check("primary slot equips it again", inv.weapon_ready() and player.weapon_equipped)
+	_check("crafted bandage went to quick use", str(inv.equipped.quick) == "bandage")
 	pk.slot_pressed("quick")
-	_check("quick slot holds the bandage", str(inv.equipped.quick) == "bandage")
+	_check("quick slot press cycles to empty", str(inv.equipped.quick) == "")
+	pk.slot_pressed("quick")
+	_check("quick slot press assigns the bandage", str(inv.equipped.quick) == "bandage")
 	pk.slot_pressed("secondary")
 	_check("secondary slot is locked", pk._toast == "NO SIDEARM YET")
 	await _wait(0.4)
@@ -1899,7 +1922,7 @@ func _packtest(dir: String) -> void:
 	await _snap(dir, "f07_items_equipment")
 	pk.select_cat("consumables")
 	await _wait(0.4)
-	var bcard: InventoryScreen.ItemCard = pk._content.find_children("*", "ItemCard", true, false)[0]
+	var bcard: InventoryScreen.ItemCard = pk.find_all(InventoryScreen.ItemCard)[0]
 	pk.select_entry(bcard.e)
 	player.health = 40.0
 	(pk._acts.get_child(0) as PlateButton).pressed.emit()

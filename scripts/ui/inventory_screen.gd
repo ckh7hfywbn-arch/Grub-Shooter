@@ -320,6 +320,26 @@ func _draw_fg() -> void:
 
 # ------------------------------------------------------------------ building
 
+## Every node of an inner widget class under the content area
+## (find_children can't match inner classes by name).
+func find_all(cls: Variant, under: Node = null) -> Array:
+	var out: Array = []
+	for c in (under if under else _content).get_children():
+		if is_instance_of(c, cls):
+			out.append(c)
+		out.append_array(find_all(cls, c))
+	return out
+
+
+## Focus a control next frame, if it's still on screen by then.
+static func focus_later(c: Control) -> void:
+	var id := c.get_instance_id()   # by id: the card may be freed by then
+	(func() -> void:
+		var n := instance_from_id(id) as Control
+		if n and n.is_inside_tree() and n.is_visible_in_tree():
+			n.grab_focus()).call_deferred()
+
+
 func _free_content() -> void:
 	for c in _content.get_children():
 		_content.remove_child(c)
@@ -520,7 +540,7 @@ func _build_items() -> void:
 	_content.add_child(_acts)
 	_fill_detail(_sel_entry(ents))
 	if first:
-		first.grab_focus.call_deferred()
+		focus_later(first)
 
 
 ## The detail panel and its buttons for one entry (no grid rebuild).
@@ -588,7 +608,7 @@ func select_entry(e: Dictionary) -> void:
 	_confirm = ""
 	MenuScreen.tick()
 	# only the detail side changes; the grid stays as it is
-	for c in _content.find_children("*", "ItemCard", true, false):
+	for c in find_all(ItemCard):
 		(c as ItemCard).selected = (c as ItemCard).e.key == _sel
 	if _detail and is_instance_valid(_detail):
 		_fill_detail(e)
@@ -597,9 +617,9 @@ func select_entry(e: Dictionary) -> void:
 func _refocus(key: String) -> void:
 	if key == "":
 		return
-	for c in _content.find_children("*", "ItemCard", true, false):
+	for c in find_all(ItemCard):
 		if (c as ItemCard).e.key == key:
-			(c as ItemCard).grab_focus.call_deferred()
+			focus_later((c as ItemCard))
 
 
 ## Buttons for the selected entry. Every one of them changes the real pack.
@@ -690,7 +710,7 @@ func _do_discard(ckey: String, id: String, n: int) -> void:
 		# keep focus on the same button
 		for b in _acts.get_children():
 			if (b as PlateButton).text.begins_with("PRESS AGAIN"):
-				(b as PlateButton).grab_focus.call_deferred()
+				focus_later((b as PlateButton))
 		return
 	_confirm = ""
 	story.inventory.remove(id, n)
@@ -797,7 +817,7 @@ func _build_equip() -> void:
 		var l := _lbl("No mods or bandages in the pack. Craft mods at the lab's upgrade bench; bandages from grass fiber.", K.FS_SMALL, K.TEXT_DIM, null, true)
 		l.custom_minimum_size = Vector2(colw - 20, 0)
 		grid.add_child(l)
-	prim.grab_focus.call_deferred()
+	focus_later(prim)
 
 
 func _add_blaster_preview(host: Control) -> void:
@@ -1003,7 +1023,7 @@ func _build_grubs() -> void:
 	right.add_child(_lbl("DEVELOPMENT", K.FS_H3, K.TEXT_LABEL, K.display()))
 	var dev := DevTrack.new()
 	dev.bond = float(g.bond)
-	dev.custom_minimum_size = Vector2(0, 92)
+	dev.custom_minimum_size = Vector2(0, 118)
 	right.add_child(dev)
 	right.add_child(_lbl("ABILITIES", K.FS_H3, K.TEXT_LABEL, K.display()))
 	var ab := AbilityRow.new()
@@ -1051,7 +1071,7 @@ func _build_craft() -> void:
 		if first == null:
 			first = b
 	if first:
-		first.grab_focus.call_deferred()
+		focus_later(first)
 
 
 func _do_craft(rid: String) -> void:
@@ -1070,11 +1090,11 @@ func _do_craft(rid: String) -> void:
 	toast("CRAFTED  %s" % str(Items.def(out).name).to_upper(), K.TEAL)
 	rebuild(false)
 	if idx >= 0:
-		var cards := _content.find_children("*", "RecipeCard", true, false)
+		var cards := find_all(RecipeCard)
 		if idx < cards.size():
 			for ch in (cards[idx] as Node).get_children():
 				if ch is PlateButton:
-					(ch as PlateButton).grab_focus.call_deferred()
+					focus_later((ch as PlateButton))
 
 
 # ================================================================== widgets
@@ -1082,7 +1102,7 @@ func _do_craft(rid: String) -> void:
 ## Draws an item icon; Grubs get the Guppy drawing.
 static func draw_icon(ci: CanvasItem, name: String, c: Vector2, s: float, col: Color, t: float, alpha: float = 1.0) -> void:
 	if name == "guppy":
-		K.guppy(ci, c, s / 70.0, t, alpha)
+		K.guppy(ci, c, s / 42.0, t, alpha)
 	else:
 		K.icon(ci, name, c, s, col, alpha)
 
@@ -1529,7 +1549,7 @@ class SlotBox extends Control:
 			var sub := ""
 			match slot:
 				"capsules":
-					sub = "%d / %d ON THE BELT" % [scr.story.inventory.count("capsule"), Items.cap("capsule")]
+					sub = "%d / %d ON BELT" % [scr.story.inventory.count("capsule"), Items.cap("capsule")]
 				"grub":
 					sub = "BOND %d%%" % int(scr.story.grubs.guppy.bond)
 				"quick":
@@ -1538,7 +1558,8 @@ class SlotBox extends Control:
 						if scr.story.main.pc_mode:
 							K.keycap(self, Vector2(r.end.x - 46, r.position.y + 10), "X", 28)
 			if sub != "":
-				K.text(self, K.body(), Vector2(tx, r.position.y + r.size.y * 0.5 + 26), sub, K.FS_SMALL, K.TEXT_DIM, HORIZONTAL_ALIGNMENT_LEFT, 3)
+				var fs3 := InventoryScreen.fit_fs(K.body(), sub, r.end.x - tx - 10, K.FS_SMALL)
+				K.text(self, K.body(), Vector2(tx, r.position.y + r.size.y * 0.5 + 26), sub, fs3, K.TEXT_DIM, HORIZONTAL_ALIGNMENT_LEFT, 3)
 
 
 ## Drop an equipped mod here to put it back in the pack.
@@ -1641,8 +1662,11 @@ class WearPanel extends Control:
 			var nm := str(PlayerLook.SLOT_NAMES.get(s, s))
 			K.text(self, K.body(), Vector2(x, y), nm, K.FS_CAPTION, K.TEXT_DIM, HORIZONTAL_ALIGNMENT_LEFT, 3)
 			var v := PlayerLook.option_name(s, str(look.get(s, "")))
-			var fs := InventoryScreen.fit_fs(K.body(), v, colw - 82, K.FS_SMALL)
-			K.text(self, K.body(), Vector2(x + 70, y), v, fs, K.TEXT, HORIZONTAL_ALIGNMENT_LEFT, 3)
+			var vx := K.text_w(K.body(), "GOGGLES", K.FS_CAPTION) + 10
+			var fs := InventoryScreen.fit_fs(K.body(), v, colw - vx - 10, K.FS_SMALL)
+			if K.text_w(K.body(), v, fs) > colw - vx - 10:
+				v = v.split(" + ")[0]   # still too long: first part only
+			K.text(self, K.body(), Vector2(x + vx, y), v, fs, K.TEXT, HORIZONTAL_ALIGNMENT_LEFT, 3)
 
 
 class ChipRow extends Control:
@@ -1676,7 +1700,7 @@ class DevTrack extends Control:
 				marks.append([float(v[3]), str(v[1]), v[2]])
 		var x0 := 12.0
 		var x1 := size.x - 12.0
-		var y := 40.0
+		var y := 46.0
 		var br := Rect2(Vector2(x0, y - 7), Vector2(x1 - x0, 14))
 		K.cell_bg(self, br, 4.0)
 		K.cell_fill(self, br, 4.0, K.VIOLET, bond / 100.0)
@@ -1688,8 +1712,9 @@ class DevTrack extends Control:
 			var c: Color = m[2] if got else K.TEXT_OFF
 			draw_colored_polygon(K.ngon(Vector2(x, y), 9.0, 4, 0.0), K.INK)
 			draw_colored_polygon(K.ngon(Vector2(x, y), 6.5, 4, 0.0), c)
-			var up := i % 2 == 0
-			var ty := y - 16 if up else y + 32
+			# four label lanes (two above, two below) so close milestones don't collide
+			var ty: float = [y - 16.0, y + 30.0, y - 34.0, y + 48.0][i % 4]
+			draw_line(Vector2(x, y), Vector2(x, ty - (5.0 if ty > y else -4.0)), Color(c, 0.35), 1.0)
 			var lbl := "%s %d%%" % [m[1], int(m[0])]
 			var al := HORIZONTAL_ALIGNMENT_CENTER
 			var tx := x

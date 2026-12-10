@@ -633,7 +633,7 @@ static func _icon_fiber(ci: CanvasItem, c: Vector2, s: float, col: Color, a: flo
 		var tip := c + Vector2(x * 1.6 + (k - 2) * 2.0, -17) * u
 		var p := PackedVector2Array([c + Vector2(x - 2.2, 14) * u, c + Vector2(x + 2.2, 14) * u, tip])
 		inked(ci, p, green.lerp(col, 0.25).darkened(0.1 * (k % 2)), 2.0, a)
-	inked(ci, cut_rect(Rect2(c + Vector2(-11, 2) * u, Vector2(22, 5) * u), [2, 2, 2, 2]), BRASS, 1.8, a)
+	inked(ci, cut_rect(Rect2(c + Vector2(-11, 2) * u, Vector2(22, 5) * u), [1.5 * u, 1.5 * u, 1.5 * u, 1.5 * u]), BRASS, 1.8, a)
 
 
 static func _icon_bandage(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
