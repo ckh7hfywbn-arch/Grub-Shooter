@@ -79,11 +79,11 @@ var _dome_night: Material
 const _DOME_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, fog_disabled;
-uniform vec3 top : source_color = vec3(0.42, 0.7, 1.0);
-uniform vec3 horizon : source_color = vec3(0.8, 0.9, 1.0);
+uniform vec3 top : source_color = vec3(0.34, 0.5, 0.98);
+uniform vec3 horizon : source_color = vec3(0.66, 0.74, 1.0);
 uniform vec3 glow_col : source_color = vec3(1.0, 0.93, 0.78);
 uniform vec3 light_dir = vec3(-0.45, 0.8, 0.4);
-uniform vec3 vein : source_color = vec3(0.55, 0.62, 0.95);
+uniform vec3 vein : source_color = vec3(0.42, 0.4, 0.88);
 uniform vec3 center = vec3(0.0, -30.0, 0.0);
 varying vec3 wpos;
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -103,7 +103,7 @@ void fragment() {
 	// soft rock ribs across the ceiling so it still reads as a cave
 	vec2 uv = d.xz / max(d.y + 0.3, 0.3) * 3.0;
 	float r = vn(uv * 1.3) * 0.6 + vn(uv * 3.1) * 0.4;
-	c = mix(c, vein, smoothstep(0.62, 0.72, r) * 0.35 * smoothstep(0.15, 0.6, h));
+	c = mix(c, vein, smoothstep(0.6, 0.72, r) * 0.5 * smoothstep(0.15, 0.6, h));
 	ALBEDO = c;
 }
 """
@@ -127,63 +127,10 @@ func _environment() -> void:
 func set_mood(m: String) -> void:
 	mood = m
 	var day := m != "night"
-	env.background_mode = Environment.BG_COLOR
-	env.glow_enabled = true
-	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
-	env.fog_enabled = true
-	env.fog_sky_affect = 0.0
-	env.adjustment_enabled = true
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	if day:
-		# Bright, warm light from the crystal ceiling; shadows stay blue and
-		# readable, never black; light haze instead of thick fog.
-		env.background_color = Color(0.72, 0.85, 1.0)
-		env.ambient_light_color = Color(0.62, 0.7, 0.92)
-		env.ambient_light_energy = 0.82
-		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-		env.tonemap_exposure = 1.05
-		env.tonemap_white = 1.6
-		env.glow_intensity = 0.45
-		env.glow_bloom = 0.04
-		env.glow_hdr_threshold = 1.1
-		env.fog_light_color = Color(0.74, 0.84, 1.0)
-		env.fog_density = 0.0028
-		env.fog_height = 0.0
-		env.fog_height_density = 0.0
-		env.adjustment_saturation = 1.28
-		env.adjustment_contrast = 1.1
-		sun.light_color = Color(1.0, 0.93, 0.8)
-		sun.light_energy = 1.7
-		sun.rotation_degrees = Vector3(-52, 35, 0)
-		sun.shadow_opacity = 0.62
-		fill.light_color = Color(0.55, 0.72, 1.0)
-		fill.light_energy = 0.38
-		fill.rotation_degrees = Vector3(-30, 215, 0)
-	else:
-		# A bright moonlit night: a strong white-blue moon and a neutral ambient
-		# so characters keep their real colors; the woods stay deep blue.
-		env.background_color = Color(0.025, 0.035, 0.08)
-		env.ambient_light_color = Color(0.42, 0.44, 0.58)
-		env.ambient_light_energy = 0.95
-		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-		env.tonemap_exposure = 1.25
-		env.tonemap_white = 1.2
-		env.glow_intensity = 0.7
-		env.glow_bloom = 0.06
-		env.glow_hdr_threshold = 0.95
-		env.fog_light_color = Color(0.08, 0.11, 0.24)
-		env.fog_density = 0.009
-		env.fog_height = 0.6
-		env.fog_height_density = 0.08
-		env.adjustment_saturation = 1.15
-		env.adjustment_contrast = 1.05
-		sun.light_color = Color(0.78, 0.85, 1.0)
-		sun.light_energy = 1.05
-		sun.rotation_degrees = Vector3(-48, 35, 0)
-		sun.shadow_opacity = 0.5
-		fill.light_color = Color(1.0, 0.7, 0.48)
-		fill.light_energy = 0.42
-		fill.rotation_degrees = Vector3(-25, 215, 0)
+	# Grades live in Moods (scripts/art/moods.gd): ADVENTURE by day, MYSTERY at night.
+	Moods.apply(env, Moods.MYSTERY if not day else Moods.ADVENTURE, sun, fill)
+	if interior:
+		Moods.apply(env, Moods.for_place(mood, room))
 	if _dome:
 		_dome.material_override = _dome_day if day else _dome_night
 
@@ -858,6 +805,98 @@ func _plants() -> void:
 	_mm(Mat.sphere(1.0, 8, 5), bm, bulb_x, bulb_c, false)
 
 
+## Grass you can pull for fiber: chunk key -> {mmi, xs}. Pulled tufts hide
+## (scaled to zero) and grow back after GRASS_REGROW seconds.
+var _grass_chunks := {}
+var _pulled := {}            # "kx,kz,i" -> seconds left
+const GRASS_REGROW := 90.0
+const GRASS_REACH := 1.9
+
+
+## The nearest unpulled tuft a step or two in front of you, or null.
+func grass_in_front(from: Vector3, fwd: Vector3) -> Variant:
+	# called every frame by the prompt system: re-scan at most ~7 times a second
+	var now := Time.get_ticks_msec()
+	if now - _gif_ms < 140 and from.distance_to(_gif_from) < 0.25:
+		return _gif_val
+	_gif_ms = now
+	_gif_from = from
+	var hit := _find_tuft(from, fwd)
+	_gif_val = null if hit.is_empty() else hit.pos
+	return _gif_val
+
+
+var _gif_ms := -1000
+var _gif_from := Vector3.ZERO
+var _gif_val: Variant = null
+
+
+func _find_tuft(from: Vector3, fwd: Vector3) -> Dictionary:
+	var f := Vector3(fwd.x, 0, fwd.z)
+	if f.length() < 0.01:
+		return {}
+	f = f.normalized()
+	var probe := from + f * 1.0
+	var best := {}
+	var best_d := GRASS_REACH
+	var kx := floori(probe.x / 16.0)
+	var kz := floori(probe.z / 16.0)
+	for dx in [-1, 0, 1]:
+		for dz in [-1, 0, 1]:
+			var key := Vector2i(kx + dx, kz + dz)
+			if not _grass_chunks.has(key):
+				continue
+			var xs: Array = _grass_chunks[key].xs
+			# only tufts that are drawn (graphics quality thins the rest)
+			var vis: int = ((_grass_chunks[key].mmi as MultiMeshInstance3D).multimesh).visible_instance_count
+			var n := xs.size() if vis < 0 else mini(vis, xs.size())
+			for i in n:
+				var o: Vector3 = (xs[i] as Transform3D).origin
+				if absf(o.x - probe.x) > best_d or absf(o.z - probe.z) > best_d:
+					continue
+				var d := Vector2(o.x - probe.x, o.z - probe.z).length()
+				if d >= best_d:
+					continue
+				if (o - from).dot(f) < 0.1:
+					continue
+				if _pulled.has("%d,%d,%d" % [key.x, key.y, i]):
+					continue
+				best_d = d
+				best = {"key": key, "i": i, "pos": o}
+	return best
+
+
+## Pulls the tuft in front of you. True if there was one.
+func pull_grass_near(from: Vector3, fwd: Vector3) -> bool:
+	var hit := _find_tuft(from, fwd)
+	if hit.is_empty():
+		return false
+	var key: Vector2i = hit.key
+	var i: int = hit.i
+	var ch: Dictionary = _grass_chunks[key]
+	var mm: MultiMesh = (ch.mmi as MultiMeshInstance3D).multimesh
+	var t: Transform3D = ch.xs[i]
+	mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * 0.001), t.origin))
+	_pulled["%d,%d,%d" % [key.x, key.y, i]] = GRASS_REGROW
+	_gif_ms = -1000
+	FX.burst(get_parent(), t.origin + Vector3(0, 0.25, 0), Color(0.46, 0.82, 0.36), Color(0.6, 1.0, 0.8), 8, 0.25, false)
+	return true
+
+
+func _regrow(dt: float) -> void:
+	if _pulled.is_empty():
+		return
+	for k: String in _pulled.keys():
+		_pulled[k] = float(_pulled[k]) - dt
+		if float(_pulled[k]) <= 0.0:
+			_pulled.erase(k)
+			var p := k.split(",")
+			var key := Vector2i(int(p[0]), int(p[1]))
+			if _grass_chunks.has(key):
+				var ch: Dictionary = _grass_chunks[key]
+				(ch.mmi as MultiMeshInstance3D).multimesh.set_instance_transform(int(p[2]), ch.xs[int(p[2])])
+
+
 ## Swaying grass tufts. Count scales with the quality setting.
 func _grass() -> void:
 	var xs: Array[Transform3D] = []
@@ -894,6 +933,7 @@ func _grass() -> void:
 	var gmat := Look.grass_mat(Color(0.12, 0.32, 0.16), Color(0.46, 0.82, 0.36), Color(0.6, 1.0, 0.8))
 	for key in buckets:
 		var mmi := _mm(tuft, gmat, buckets[key], [], false)
+		_grass_chunks[key] = {"mmi": mmi, "xs": buckets[key]}
 		mmi.add_to_group("scaled_mm")
 		mmi.visibility_range_end = 48.0
 		mmi.visibility_range_end_margin = 6.0
@@ -1049,27 +1089,13 @@ func set_interior(on: bool, which := "home") -> void:
 		return
 	sun.visible = false
 	fill.visible = false
-	env.fog_enabled = false
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	if which == "lab":
-		# clean, bright workshop light so the stone and gear read clearly
-		env.ambient_light_color = Color(0.9, 0.94, 1.0)
-		env.ambient_light_energy = 1.7
-	else:
-		env.ambient_light_color = Color(1.0, 0.93, 0.86)
-		env.ambient_light_energy = 1.05
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.1
-	env.tonemap_white = 1.5
-	env.glow_intensity = 0.4
-	env.glow_bloom = 0.02
-	env.glow_hdr_threshold = 1.2
-	env.adjustment_saturation = 1.18
-	env.adjustment_contrast = 1.06
+	# COZY for the cabin, TECH for the lab (scripts/art/moods.gd)
+	Moods.apply(env, Moods.for_place(mood, which))
 
 
 ## Interior lighting follows whichever camera is on screen (player or cutscene).
 func _process(_dt: float) -> void:
+	_regrow(_dt)
 	var cam := get_viewport().get_camera_3d()
 	if cam:
 		var x := cam.global_position.x

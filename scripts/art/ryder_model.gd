@@ -7,7 +7,7 @@ extends Node3D
 ## (wave, laugh, point, give, nod, think). His Grub naps on his head.
 
 const HEIGHT := 1.74
-const LOOPS := ["idle", "walk", "talk", "kneel_idle", "kneel_talk"]
+const LOOPS := ["idle", "walk", "run", "talk", "kneel_idle", "kneel_talk"]
 
 var ap: AnimationPlayer
 var model: Node3D
@@ -44,6 +44,7 @@ func play(clip: String, blend := 0.2) -> void:
 	if ap == null or not ap.has_animation(clip):
 		return
 	_one_shot = clip
+	ap.speed_scale = 1.0
 	ap.play(clip, maxf(blend, 0.25))
 
 
@@ -54,7 +55,8 @@ func _process(dt: float) -> void:
 	var p := global_position
 	if _last != Vector3.INF and dt > 0.0:
 		var v := Vector2(p.x - _last.x, p.z - _last.z).length() / dt
-		_speed = lerpf(_speed, v, minf(dt * 10.0, 1.0))
+		if v < 20.0:          # faster than that is a teleport, not a step
+			_speed = lerpf(_speed, v, minf(dt * 10.0, 1.0))
 	_last = p
 	if _one_shot != "":
 		if ap.current_animation == _one_shot and ap.is_playing():
@@ -62,7 +64,7 @@ func _process(dt: float) -> void:
 		_one_shot = ""
 	var want := "idle"
 	if _speed > 0.25:
-		want = "walk"
+		want = "run" if _speed > 2.3 and ap.has_animation("run") else "walk"
 		_knelt = false
 	elif kneeling:
 		if not _knelt:
@@ -88,8 +90,13 @@ func _process(dt: float) -> void:
 			ap.play_backwards("kneel", 0.3)
 			return
 	if ap.current_animation != want:
-		ap.play(want, 0.35)
-	ap.speed_scale = clampf(_speed / 1.1, 0.6, 1.8) if want == "walk" else 1.0
+		ap.play(want, 0.25 if want == "run" or ap.current_animation == "run" else 0.35)
+	if want == "walk":
+		ap.speed_scale = clampf(_speed / 1.1, 0.6, 1.8)
+	elif want == "run":
+		ap.speed_scale = Gait.rate("ryder", "run", _speed, model, 0.0, 0.6, 1.8)
+	else:
+		ap.speed_scale = 1.0
 
 
 

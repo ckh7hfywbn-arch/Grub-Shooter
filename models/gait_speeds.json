@@ -1,0 +1,61 @@
+{
+ "_about": "Ground speed (m/s at the model's built size) each looping clip is made for. Written when clips are grafted (tools/blender/graft_anims.py); the game plays a clip at actual speed / this so feet don't skate. Scale by the model's size in the world.",
+ "player": {
+  "walk": 1.578,
+  "run": 4.809,
+  "sprint": 7.395,
+  "aim_walk": 1.519,
+  "aim_run": 4.658,
+  "ready_walk": 1.519,
+  "walk_l": 1.41,
+  "walk_r": 1.41,
+  "walk_back": 1.355,
+  "run_l": 4.867,
+  "run_r": 4.867,
+  "run_back": 4.787,
+  "aim_walk_l": 1.335,
+  "aim_walk_r": 1.335,
+  "aim_walk_back": 1.292,
+  "aim_run_l": 4.865,
+  "aim_run_r": 4.865,
+  "aim_run_back": 4.439
+ },
+ "raider": {
+  "walk": 1.423,
+  "run": 3.098,
+  "aim_walk": 1.354,
+  "aim_run": 2.763,
+  "aim_walk_l": 1.077,
+  "aim_walk_r": 1.077,
+  "aim_walk_back": 1.194,
+  "aim_run_l": 2.834,
+  "aim_run_r": 2.834,
+  "aim_run_back": 2.68
+ },
+ "ryder": {
+  "run": 2.508
+ },
+ "dad": {
+  "run": 3.852
+ },
+ "mom": {
+  "run": 3.852
+ },
+ "hunter": {
+  "run": 3.852
+ },
+ "kid8": {
+  "walk": 1.578,
+  "run": 4.809,
+  "sprint": 7.395,
+  "aim_walk": 1.519,
+  "aim_run": 4.658
+ },
+ "kid14": {
+  "walk": 1.578,
+  "run": 4.809,
+  "sprint": 7.395,
+  "aim_walk": 1.519,
+  "aim_run": 4.658
+ }
+}

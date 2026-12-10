@@ -97,6 +97,7 @@ func is_active() -> bool:
 # ------------------------------------------------------------------ playing
 
 func start(idx: int) -> void:
+	story.ensure_armed_for_fight()
 	if is_active():
 		abandon()
 	active = list[idx]
@@ -128,6 +129,7 @@ func start(idx: int) -> void:
 ## The first Raider, as part of the story (not picked from the computer).
 ## Uses the rescue flow, so completion, stars, bond and rewards work as usual.
 func start_story() -> void:
+	story.ensure_armed_for_fight()
 	if is_active():
 		abandon()
 	active = {"type": "rescue", "title": "FIRST CONTACT", "story": true, "idx": -1, "par": 150.0}
@@ -155,6 +157,7 @@ func is_story() -> bool:
 
 ## The reveal is over: he's seen you.
 func begin_fight() -> void:
+	story.ensure_armed_for_fight()
 	if not is_story() or _stage != "stalk":
 		return
 	_stage = "fight"

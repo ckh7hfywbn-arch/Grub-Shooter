@@ -28,7 +28,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var testing := false
 	for a in args:
-		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie" or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest="):
+		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie" or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest=") or a == "--savetest" or a == "--gaitmovie" or a.begins_with("--packtest=") or a.begins_with("--uishots="):
 			testing = true
 	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
 	pc_mode = (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) and not ("--touch" in args)
@@ -98,7 +98,7 @@ func _ready() -> void:
 
 	var story_on := not testing or "--story" in args
 	for a in args:
-		if a.begins_with("--storytest=") or a.begins_with("--introtest=") or a.begins_with("--shotlab=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie":
+		if a.begins_with("--storytest=") or a.begins_with("--introtest=") or a.begins_with("--shotlab=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie" or a == "--savetest" or a.begins_with("--packtest=") or a.begins_with("--uishots="):
 			story_on = true
 	if "--nostory" in args:
 		story_on = false
@@ -106,19 +106,22 @@ func _ready() -> void:
 		if loading:
 			loading.step(0.92, "Opening the cabin door")
 			await get_tree().process_frame
+		if "--savetest" in args or " ".join(args).contains("--packtest=") or " ".join(args).contains("--uishots="):
+			_savetest_backup = _read_save_text()
+			_write_save_text(JSON.stringify(_SAVETEST_PROGRESS))
 		story = Story.new()
 		add_child(story)
 		story.setup(self)
 		GameSettings.apply(get_tree())
 		if "--freshstory" in args:
-			story.done = false
+			story.reset_progress()
 		if loading:
 			loading.finish()
 		if testing or skip_title_once:
 			skip_title_once = false
 			if pc_mode and not testing:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-			if not " ".join(OS.get_cmdline_user_args()).contains("--shotlab="):
+			if not " ".join(OS.get_cmdline_user_args()).contains("--shotlab=") and not "--savetest" in args:
 				story.run("--hub" in args)
 		else:
 			_show_title()
@@ -141,6 +144,14 @@ func _ready() -> void:
 			_run_shots(a.trim_prefix("--shots="))
 		elif a == "--uitest":
 			_run_uitest()
+		elif a == "--savetest":
+			_run_savetest()
+		elif a.begins_with("--packtest="):
+			_run_packtest(a.trim_prefix("--packtest="))
+		elif a.begins_with("--uishots="):
+			_run_uishots(a.trim_prefix("--uishots="))
+		elif a == "--gaitmovie":
+			_run_gaitmovie()
 		elif a.begins_with("--pctest="):
 			_run_pctest(a.trim_prefix("--pctest="))
 		elif a.begins_with("--guppytest="):
@@ -181,26 +192,51 @@ func _ready() -> void:
 			story.enc_movie()
 
 
+## What the title's save card shows, read from the loaded save.
+func _save_info() -> Dictionary:
+	var g: Dictionary = story.grubs.get("guppy", {})
+	var jobs := 0
+	var stars := 0
+	if story.missions:
+		for m in story.missions.list:
+			if bool(m.get("done", false)):
+				jobs += 1
+				stars += int(m.get("stars", 0))
+	return {"name": GrubData.display_name(g), "bond": float(g.get("bond", 44.0)), "bp": int(g.get("bp", 0)),
+			"jobs": maxi(jobs, int(g.get("missions", 0))), "stars": maxi(stars, int(g.get("stars", 0)))}
+
+
 func _show_title() -> void:
 	hud.visible = false
 	player.frozen = true
 	pause_menu.blocked = true
 	title = TitleScreen.new()
 	title.main = self
-	title.has_save = story.done
+	title.has_save = story.has_resumable_save()
+	title.save_done = story.done
+	title.save_info = _save_info()
 	add_child(title)
 	title.begin()
 	_fullscreen_tip(title)
 	var new_game: bool = await title.started
 	pause_menu.blocked = false
-	if new_game:
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(Story.SAVE_PATH))
-		story.done = false
-		story.stash = {}
-		story.outfit = "default"
+	apply_title_choice(new_game)
 	if pc_mode:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	story.run()
+
+
+## New Game or Continue, picked on the title screen.
+func apply_title_choice(new_game: bool) -> void:
+	if new_game:
+		# Wipe the file AND everything already loaded from it (Guppy's bond and
+		# skills, the mission board, pen Grubs, stash, outfit, seen things).
+		Story.erase_save_file()
+		story.reset_progress()
+	elif not story.done:
+		# A save from partway through the opening: the opening replays from the
+		# top, so only the look is kept (its rewards must not be granted twice).
+		story.reset_progress(true)
 
 
 ## Phones in a browser lose a big part of the screen to the browser's bars.
@@ -915,6 +951,13 @@ func _run_storytest(dir: String) -> void:
 	pc._switch("arsenal")
 	await _wait(0.6)
 	await _snap(dir, "d02_arsenal")
+	pc._switch("stash")
+	await _wait(0.6)
+	_check("PACK tab opens the pack on materials", story.pack_ui.is_open() and story.pack_ui._cat == "materials")
+	await _snap(dir, "d02b_pack")
+	story.pack_ui.close_ui()
+	await _wait(0.3)
+	_check("pack closes back to the terminal", not story.pack_ui.is_open() and pc.is_open())
 	story.grubs.guppy.bp = 75
 	pc._grub_id = "guppy"
 	for sub in ["stats", "skills", "moves", "custom"]:
@@ -972,6 +1015,7 @@ func _run_storytest(dir: String) -> void:
 			await _wait(0.2)
 		moments._close_results()
 		await _wait(0.5)
+	await _packtest(dir)
 	print("bond=", story.grubs.guppy.bond, " bp=", story.grubs.guppy.bp, " missions left=", story.missions.list)
 	print("STORY OK stash=", story.stash, " outfit=", story.outfit)
 	get_tree().quit()
@@ -1645,4 +1689,744 @@ func _run_beamlook(dir: String) -> void:
 	await _snap(dir, "b3_fading")
 	await _wait(2.0)
 	await _snap(dir, "b4_after")
+	get_tree().quit()
+
+
+
+# ------------------------------------------------------------------ save test
+
+## A save from well into the game: everything New Game must wipe.
+const _SAVETEST_PROGRESS := {"done": true, "arsenal": true,
+	"grubs": {"guppy": {"name": "Guppy", "nickname": "Glassy", "bond": 88.0, "bp": 140,
+		"skills": {"damage": 2, "speed": 1, "return": 1, "charge": 2},
+		"variant": "nightglass", "missions": 7, "stars": 15}},
+	"missions": [{"type": "targets", "title": "TARGET RUN", "spot": 1, "done": true, "stars": 3},
+		{"type": "raider", "title": "GRABBER SWEEP", "spot": 2, "done": true, "stars": 2},
+		{"type": "rescue", "title": "CAGE BREAK", "spot": 0, "done": false, "stars": 0}],
+	"outfit": "default", "look": {"hair": "frost"}, "stash": {"scrap": 3, "shard": 1},
+	"seen": {"chest": true, "first_grub": true, "lab_hello": true}, "pen": [1, 1]}
+var _savetest_backup := ""
+
+
+func _read_save_text() -> String:
+	if not FileAccess.file_exists(Story.SAVE_PATH):
+		return ""
+	var f := FileAccess.open(Story.SAVE_PATH, FileAccess.READ)
+	return f.get_as_text() if f else ""
+
+
+func _write_save_text(text: String) -> void:
+	var f := FileAccess.open(Story.SAVE_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(text)
+		f.close()
+
+
+func _fresh_checks(tag: String, keep_look: bool) -> void:
+	var g: Dictionary = story.grubs.guppy
+	var f: Dictionary = GrubData.fresh().guppy
+	_check(tag + ": story not done", not story.done)
+	_check(tag + ": arsenal locked", not story.arsenal_unlocked)
+	_check(tag + ": Guppy bond fresh", float(g.bond) == float(f.bond))
+	_check(tag + ": Guppy BP fresh", int(g.bp) == 0)
+	_check(tag + ": Guppy skills fresh", JSON.stringify(g.skills) == JSON.stringify(f.skills))
+	_check(tag + ": Guppy nickname/missions/stars fresh", str(g.nickname) == "" and int(g.missions) == 0 and int(g.stars) == 0)
+	_check(tag + ": player uses fresh Guppy", player.grub == g and not player.burst_unlocked)
+	_check(tag + ": stash empty", story.stash.is_empty())
+	_check(tag + ": pack empty", story.inventory.counts.is_empty() and story.inventory.weapons.is_empty() and story.inventory.equipped_mods().is_empty() and str(story.inventory.equipped.quick) == "")
+	_check(tag + ": seen empty", story.seen.is_empty())
+	_check(tag + ": pen empty", story.pen_guests.is_empty() and story.lab._guests.is_empty())
+	_check(tag + ": lab residents kept", story.lab._grubs.size() > 0)
+	_check(tag + ": Ryder hidden in lab", not story.lab.ryder.visible)
+	_check(tag + ": no checkpoint", story.checkpoint == Vector2.ZERO)
+	var ml: Array = story.missions.list
+	var fresh_board := ml.size() == 3 and str(ml[0].type) == "raider" and str(ml[0].title) == "RAIDER PATROL"
+	for m: Dictionary in ml:
+		fresh_board = fresh_board and not bool(m.done) and int(m.stars) == 0
+	_check(tag + ": mission board fresh", fresh_board)
+	_check(tag + ": no mission running", not story.missions.is_active())
+	if keep_look:
+		_check(tag + ": look kept", str(story.look.hair) == "frost")
+	else:
+		_check(tag + ": look reset", JSON.stringify(story.look) == JSON.stringify(PlayerLook.defaults()) and story.outfit == "default")
+
+
+## Loads a well-progressed save, picks New Game, and checks nothing carries
+## over; then checks Continue on a mid-opening save and a broken save file.
+## Puts the real save file back afterwards. Prints SAVETEST DONE, fails=N.
+func _run_savetest() -> void:
+	await get_tree().process_frame
+	# 1. A finished-story save loads and offers Continue
+	_check("progressed save offers Continue", story.has_resumable_save())
+	_check("progressed save loaded: done", story.done)
+	_check("progressed save loaded: bond", float(story.grubs.guppy.bond) == 88.0)
+	_check("progressed save loaded: pen guests built", story.lab._guests.size() == 2)
+	_check("progressed save loaded: mission board", bool(story.missions.list[0].done))
+	_check("old stash save migrates into the pack", story.inventory.count("scrap") == 3 and story.inventory.count("shard") == 1)
+	_check("finished save owns and holds the blaster", story.inventory.weapons.has("grub_blaster") and story.inventory.weapon_ready())
+	# Continue keeps everything
+	apply_title_choice(false)
+	_check("Continue keeps a finished save", story.done and int(story.grubs.guppy.bp) == 140 and story.stash.size() == 2)
+	# 2. New Game wipes file and memory
+	apply_title_choice(true)
+	_check("New Game erases the save file", not FileAccess.file_exists(Story.SAVE_PATH))
+	_check("New Game: no Continue afterwards", not story.has_resumable_save())
+	_fresh_checks("New Game", false)
+	# a save right after New Game holds only fresh progress
+	story.save()
+	var d: Variant = JSON.parse_string(_read_save_text())
+	_check("save after New Game is fresh", d is Dictionary and not bool(d.done) and float(d.grubs.guppy.bond) == float(GrubData.fresh().guppy.bond) and (d.stash as Dictionary).is_empty() and (d.pen as Array).is_empty())
+	# 3. A save from partway through the opening: Continue is offered, the
+	# opening replays with fresh progress, only the look is kept
+	var mid: Dictionary = _SAVETEST_PROGRESS.duplicate(true)
+	mid.done = false
+	mid.pen = []
+	_write_save_text(JSON.stringify(mid))
+	story.load_save()
+	_check("mid-opening save offers Continue", story.has_resumable_save() and not story.done)
+	apply_title_choice(false)
+	_fresh_checks("Continue mid-opening", true)
+	# 4. A broken file is not a save
+	_write_save_text("{not json")
+	story.reset_progress()
+	story.load_save()
+	_check("broken save: no Continue", not story.has_resumable_save())
+	_check("broken save: nothing loaded", not story.done and float(story.grubs.guppy.bond) == float(GrubData.fresh().guppy.bond))
+	# 5. A mission list that isn't one is ignored
+	var bad: Dictionary = _SAVETEST_PROGRESS.duplicate(true)
+	bad.missions = [1, 2, 3]
+	_write_save_text(JSON.stringify(bad))
+	story.reset_progress()
+	story.load_save()
+	_check("bad mission list ignored", story.mission_list_saved.is_empty())
+	# 6b. The pack: add, remove, limits, crafting, equipping, using, saving
+	_write_save_text(JSON.stringify(_SAVETEST_PROGRESS))
+	story.reset_progress()
+	story.load_save()
+	apply_title_choice(false)
+	player.apply_grub(story.grubs.guppy)   # story.run() does this in the game
+	await _invtest_checks()
+	await _settingstest_checks()
+	# 6. Restart Story's erase
+	Story.erase_save_file()
+	_check("erase removes the file", not FileAccess.file_exists(Story.SAVE_PATH))
+	# put the real save back
+	if _savetest_backup != "":
+		_write_save_text(_savetest_backup)
+	print("SAVETEST DONE, fails=", _fails)
+	get_tree().quit()
+
+
+
+## Every screen in the game, one shot each, for UI review. Run from the hub
+## (--hub) with a display. Restores the real save. Prints UISHOTS DONE.
+func _run_uishots(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	story.reset_progress()
+	story.done = true
+	story.arsenal_unlocked = true
+	story.inventory.grant_weapon("grub_blaster")
+	story.inventory.add("fiber", 4, false)
+	story.inventory.add("bandage", 2, false)
+	story.inventory.add("scrap", 3, false)
+	story.inventory.add("capsule", 6, false)
+	_apply_settings_for_shots()
+	await _wait(6.0)
+	var ui: StoryUI = story.ui
+	ui.auto_advance = true
+	ui.auto_read = 3.0
+	# --- loading screen
+	var ls := LoadingScreen.new()
+	add_child(ls)
+	ls.step(0.46, "Growing the grass")
+	await _wait(0.6)
+	await _snap(dir, "u00_loading")
+	ls.queue_free()
+	await _wait(0.2)
+	# --- title
+	await _title_shots(dir)
+	# --- HUD at home with a prompt in front
+	await _wait(0.5)
+	await _snap(dir, "u02_hud_home")
+	# --- the woods: HUD, objective, interaction prompt
+	story._to_woods()
+	await _wait(1.6)
+	ui.set_objective("Knock down the targets  (1/3)")
+	await _wait(0.6)
+	await _snap(dir, "u03_hud_woods")
+	# combat state: enemy bar, low health, full meter
+	hud.enemy_engage()
+	hud.enemy = 0.55
+	player.health = 24.0
+	hud.health = 0.24
+	player.power = 100.0
+	hud.power = 1.0
+	await _wait(0.8)
+	await _snap(dir, "u04_hud_combat")
+	player.health = 100.0
+	hud.health = 1.0
+	hud.enemy_reset()
+	ui.set_objective("")
+	# notifications: banner + item toasts
+	hud.banner("LOOT STASHED", "3 items in the chest", "loot", 3.0)
+	story.inventory.add("shard", 1)
+	story.inventory.add("lock", 2)
+	await _wait(0.7)
+	await _snap(dir, "u05_notify")
+	await _wait(2.5)
+	# dialogue + bark
+	ui.say("RYDER", "Easy, kid. Guppy knows the woods better than you do. Follow his lead.")
+	await _wait(1.6)
+	await _snap(dir, "u06_dialogue")
+	await _wait(4.0)
+	ui.bark("YOU", "Tough stuff. Three of these twist into a bandage.", 3.0)
+	await _wait(0.6)
+	await _snap(dir, "u07_bark")
+	await _wait(3.0)
+	# results + KO
+	moments.results("JOB DONE", "Treeline targets cleared", [["TIME", "1:12"], ["TARGETS", "3 / 3"], ["ACCURACY", "75%"]], {"stars": 3, "bond": 4, "bp": 20})
+	await _wait(1.6)
+	await _snap(dir, "u08_results")
+	moments._close_results()
+	await _wait(0.6)
+	moments.knocked_out(2.5)
+	await _wait(0.9)
+	await _snap(dir, "u09_ko")
+	await _wait(2.4)
+	# pause, settings, controls
+	pause_menu.open()
+	await _wait(0.5)
+	await _snap(dir, "u10_pause")
+	pause_menu.show_page("settings")
+	await _wait(0.5)
+	await _snap(dir, "u11_settings")
+	for ti in [1, 2, 3]:
+		pause_menu._tab_cycle.call(1)
+		await _wait(0.4)
+		await _snap(dir, "u11%s_settings" % ["", "b", "c", "d"][ti])
+	pause_menu._tab_cycle.call(1)
+	await _wait(0.2)
+	pause_menu.show_page("controls")
+	await _wait(0.5)
+	await _snap(dir, "u12_controls")
+	pause_menu.close()
+	await _wait(0.4)
+	# lab terminal
+	story._to_lab(story.lab.arrive_pos, -PI * 0.5)
+	await _wait(1.2)
+	await _snap(dir, "u13_lab_hud")
+	story.computer.open("training")
+	await _wait(0.6)
+	await _snap(dir, "u14_lab_training")
+	story.computer._switch("arsenal")
+	await _wait(0.4)
+	await _snap(dir, "u15_lab_arsenal")
+	story.computer._grub_id = "guppy"
+	story.computer._sub = "skills"
+	story.computer._rebuild()
+	await _wait(0.8)
+	await _snap(dir, "u16_lab_grub")
+	story.computer.close_ui()
+	await _wait(0.3)
+	# pack
+	story.pack_ui.open("items", "consumables")
+	await _wait(0.6)
+	await _snap(dir, "u17_pack_items")
+	story.pack_ui.switch_tab("equip")
+	await _wait(0.6)
+	await _snap(dir, "u18_pack_equip")
+	story.pack_ui.switch_tab("grubs")
+	await _wait(0.8)
+	await _snap(dir, "u19_pack_character")
+	story.pack_ui.switch_tab("profile")
+	await _wait(1.0)
+	await _snap(dir, "u19b_pack_profile")
+	story.pack_ui.close_ui()
+	await _wait(0.3)
+	# a note (the job order style)
+	ui.show_note("GRUB RECOVERY  ·  JOB ORDER", "Recover one Obsidian Grit Grub from the Tanner place. Live capture only.", "CREW FOUR")
+	await _wait(1.2)
+	await _snap(dir, "u20_note")
+	if _savetest_backup != "":
+		_write_save_text(_savetest_backup)
+	else:
+		Story.erase_save_file()
+	print("UISHOTS DONE")
+	get_tree().quit()
+
+
+func _apply_settings_for_shots() -> void:
+	GameSettings.show_fps = false
+
+
+func _title_shots(dir: String) -> void:
+	hud.visible = false
+	var t := TitleScreen.new()
+	t.main = self
+	t.has_save = true
+	t.save_done = true
+	t.save_info = _save_info()
+	add_child(t)
+	t.begin()
+	await _wait(1.0)
+	await _snap(dir, "u01_title")
+	t.show_page("settings")
+	await _wait(0.5)
+	await _snap(dir, "u01b_title_settings")
+	t.close_menu()
+	t.cam.queue_free()
+	t.queue_free()
+	player.cam.make_current()
+	hud.visible = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## Just the pack test, from the hub with a finished story (quick to rerun).
+## Restores the real save afterwards. Prints PACKTEST DONE, fails=N.
+func _run_packtest(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	story.reset_progress()
+	story.done = true
+	story.arsenal_unlocked = true
+	story.inventory.grant_weapon("grub_blaster")
+	await _wait(6.0)
+	await _packtest(dir)
+	if _savetest_backup != "":
+		_write_save_text(_savetest_backup)
+	else:
+		Story.erase_save_file()
+	print("PACKTEST DONE, fails=", _fails)
+	get_tree().quit()
+
+
+## Ryder's pack driven through its own screen: the buttons, slots, drag and
+## drop and keys a player uses. Screenshots of every tab.
+func _packtest(dir: String) -> void:
+	var inv: Inventory = story.inventory
+	var pk: InventoryScreen = story.pack_ui
+	inv.add("fiber", 6)
+	inv.add("scrap", 4)
+	inv.add("lock", 3)
+	inv.add("shard", 2)
+	await _wait(0.4)
+	_check("pack: pickup toasts on the HUD", hud._toasts.size() > 0)
+	await _snap(dir, "f00_toasts")
+	# open it the way a player does
+	if pc_mode:
+		var ki := InputEventKey.new()
+		ki.keycode = KEY_I
+		ki.pressed = true
+		Input.parse_input_event(ki)
+	else:
+		_touch(0, hud.pack_rect.get_center(), true)
+		await get_tree().process_frame
+		_touch(0, hud.pack_rect.get_center(), false)
+	await _wait(0.5)
+	_check("pack opens from " + ("I key" if pc_mode else "the pack button"), pk.is_open() and get_tree().paused)
+	pk.select_cat("materials")
+	await _wait(0.6)
+	var cards := pk.find_all(InventoryScreen.ItemCard)
+	_check("materials page shows every stack", cards.size() == inv.stacks().filter(func(x: Dictionary) -> bool: return str(Items.def(x.id).cat) == "materials").size())
+	await _snap(dir, "f01_pack_items")
+	# crafting a bandage with the CRAFT button
+	pk.switch_tab("craft")
+	await _wait(0.4)
+	var rcs := pk.find_all(InventoryScreen.RecipeCard)
+	_check("crafting lists every recipe", rcs.size() == Items.RECIPES.size())
+	await _snap(dir, "f02_craft_field")
+	(rcs[0].get_child(0) as PlateButton).pressed.emit()
+	_check("CRAFT button makes a bandage", inv.count("bandage") == 1 and inv.count("fiber") == 3)
+	rcs = pk.find_all(InventoryScreen.RecipeCard)
+	(rcs[1].get_child(0) as PlateButton).pressed.emit()
+	_check("mod recipe refused away from the bench", inv.count("mod_barrel") == 0 and pk._toast == "NEEDS THE UPGRADE BENCH")
+	# at the bench every recipe works
+	pk.close_ui()
+	await _wait(0.2)
+	pk.open("craft", "", true)
+	await _wait(0.4)
+	rcs = pk.find_all(InventoryScreen.RecipeCard)
+	(rcs[1].get_child(0) as PlateButton).pressed.emit()
+	rcs = pk.find_all(InventoryScreen.RecipeCard)
+	(rcs[3].get_child(0) as PlateButton).pressed.emit()
+	_check("bench crafts mods", inv.count("mod_barrel") == 1 and inv.count("mod_focus") == 1)
+	await _wait(0.3)
+	await _snap(dir, "f03_craft_bench")
+	# equipment: drag and drop, slot presses, comparison
+	pk.switch_tab("equip")
+	await _wait(0.5)
+	var slots := {}
+	for sb in pk.find_all(InventoryScreen.SlotBox):
+		slots[(sb as InventoryScreen.SlotBox).slot] = sb
+	_check("equipment shows every slot", slots.size() == Items.SLOTS.size())
+	var bs: InventoryScreen.SlotBox = slots.mod_barrel
+	_check("barrel slot accepts the barrel mod", bs._can_drop_data(Vector2.ZERO, {"pack_item": "mod_barrel", "from": ""}))
+	_check("barrel slot refuses a bandage", not bs._can_drop_data(Vector2.ZERO, {"pack_item": "bandage", "from": ""}))
+	bs._drop_data(Vector2.ZERO, {"pack_item": "mod_barrel", "from": ""})
+	_check("drop equips the mod and the blaster uses it", str(inv.equipped.mod_barrel) == "mod_barrel" and player.mods.has("mod_barrel"))
+	await _wait(0.2)
+	var drop: Control = pk.find_all(InventoryScreen.PackDrop)[0]
+	drop.call("_drop_data", Vector2.ZERO, {"pack_item": "mod_barrel", "from": "mod_barrel"})
+	_check("drag back to the pack unequips", str(inv.equipped.mod_barrel) == "" and inv.count("mod_barrel") == 1)
+	await _wait(0.2)
+	pk.slot_pressed("mod_barrel")
+	pk.slot_pressed("mod_core")
+	_check("slot press equips the matching mod", str(inv.equipped.mod_barrel) == "mod_barrel" and str(inv.equipped.mod_core) == "mod_focus")
+	if story.can_put_blaster_away():
+		pk.slot_pressed("primary")
+		_check("primary slot puts the blaster away", not inv.weapon_ready() and not player.weapon_equipped)
+		pk.slot_pressed("primary")
+		_check("primary slot equips it again", inv.weapon_ready() and player.weapon_equipped)
+	else:
+		pk.slot_pressed("primary")
+		_check("blaster stays equipped while a job needs it", inv.weapon_ready() and player.weapon_equipped and pk._toast == "YOU NEED THE BLASTER RIGHT NOW")
+	_check("crafted bandage went to quick use", str(inv.equipped.quick) == "bandage")
+	pk.slot_pressed("quick")
+	_check("quick slot press cycles to empty", str(inv.equipped.quick) == "")
+	pk.slot_pressed("quick")
+	_check("quick slot press assigns the bandage", str(inv.equipped.quick) == "bandage")
+	pk.slot_pressed("secondary")
+	_check("secondary slot is locked", pk._toast == "NO SIDEARM YET")
+	await _wait(0.4)
+	await _snap(dir, "f04_equip")
+	inv.unequip("mod_core")
+	pk.rebuild(false)
+	pk._cmp = "mod_focus"
+	await _wait(0.3)
+	await _snap(dir, "f05_equip_compare")
+	pk._cmp = ""
+	inv.equip("mod_core", "mod_focus")
+	# grubs
+	pk.switch_tab("grubs")
+	await _wait(0.8)
+	_check("grubs tab shows Guppy in 3D", pk._model != null and is_instance_valid(pk._model))
+	await _snap(dir, "f06_grubs")
+	# items: equipment page with the equipped tags, then the selected detail
+	pk.switch_tab("items")
+	pk.select_cat("equipment")
+	await _wait(0.6)
+	await _snap(dir, "f07_items_equipment")
+	pk.select_cat("consumables")
+	await _wait(0.4)
+	var bcard: InventoryScreen.ItemCard = pk.find_all(InventoryScreen.ItemCard)[0]
+	pk.select_entry(bcard.e)
+	player.health = 40.0
+	(pk._acts.get_child(0) as PlateButton).pressed.emit()
+	_check("USE button heals with a real bandage", player.health == 75.0 and inv.count("bandage") == 0)
+	player.health = 100.0
+	pk.select_cat("discoveries")
+	await _wait(0.5)
+	await _snap(dir, "f08_discoveries")
+	# keys: ] cycles tabs, Esc closes and unpauses
+	var kb := InputEventKey.new()
+	kb.keycode = KEY_BRACKETRIGHT
+	kb.pressed = true
+	Input.parse_input_event(kb)
+	await _wait(0.2)
+	_check("] goes to the next tab", pk._tab == "equip")
+	var ke := InputEventKey.new()
+	ke.keycode = KEY_ESCAPE
+	ke.pressed = true
+	Input.parse_input_event(ke)
+	await _wait(0.3)
+	_check("Esc closes the pack and unpauses", not pk.is_open() and not get_tree().paused and not pause_menu.is_open())
+	_check("pack saved on close", (JSON.parse_string(_read_save_text()) as Dictionary).inv.equipped.mod_core == "mod_focus")
+	await _wait(0.5)
+	# the controls page lists the pack keys and still fits
+	pause_menu.open()
+	pause_menu.show_page("controls")
+	await _wait(0.5)
+	await _snap(dir, "f09_controls")
+	pause_menu.close()
+	await _wait(0.3)
+
+
+## Every pack rule against the real story, player and save file.
+## Every option on the settings page reaches the system it names. Restores the
+## player's own settings file afterwards.
+func _settingstest_checks() -> void:
+	var cf := ConfigFile.new()
+	var had := cf.load(GameSettings.PATH) == OK
+	var tree := get_tree()
+	GameSettings.fov = 92.0
+	GameSettings.apply(tree)
+	await _wait(0.1)
+	_check("FOV setting moves the camera", is_equal_approx(player.cam.fov, 92.0))
+	GameSettings.sens = 2.0
+	GameSettings.apply(tree)
+	_check("look speed reaches the player", is_equal_approx(player.sens_mult, 2.0))
+	GameSettings.music_vol = 0.5
+	GameSettings.sfx_vol = 0.25
+	GameSettings.apply(tree)
+	_check("music volume sets the Music bus", absf(AudioServer.get_bus_volume_db(GameSettings.bus("Music")) - linear_to_db(0.5)) < 0.01)
+	_check("effects volume sets the SFX bus", absf(AudioServer.get_bus_volume_db(GameSettings.bus("SFX")) - linear_to_db(0.25)) < 0.01)
+	GameSettings.sfx_vol = 0.0
+	GameSettings.apply(tree)
+	_check("effects at 0 mutes the SFX bus", AudioServer.is_bus_mute(GameSettings.bus("SFX")))
+	var sp: AudioStreamPlayer = null
+	for c in sfx.get_children():
+		if c is AudioStreamPlayer:
+			sp = c
+			break
+	_check("sound effects play on the SFX bus", sp == null or sp.bus == "SFX")
+	GameSettings.render_scale = 0.6
+	GameSettings.quality = 2
+	GameSettings.apply(tree)
+	_check("render scale sets the 3D resolution", is_equal_approx(tree.root.scaling_3d_scale, 0.6))
+	GameSettings.quality = 0
+	GameSettings.render_scale = 1.0
+	GameSettings.apply(tree)
+	_check("Low quality caps render scale at 75%", is_equal_approx(tree.root.scaling_3d_scale, 0.75))
+	GameSettings.max_fps = 60
+	GameSettings.apply(tree)
+	_check("frame cap sets the engine limit", Engine.max_fps == 60)
+	GameSettings.text_size = 2
+	story.ui._apply_text_settings()
+	_check("large subtitles grow the dialogue text", story.ui._text.get_theme_font_size("font_size") == GameSettings.text_px(32 if story.ui.touch_mode else 24) and GameSettings.text_px(24) == 30)
+	GameSettings.shake = 0
+	_check("shake off zeroes the shake multiplier", GameSettings.shake_mult() == 0.0)
+	GameSettings.flashes = false
+	_check("soft flashes dim full-screen flashes", GameSettings.flash_mult() < 0.5)
+	GameSettings.crosshair = 2
+	_check("large crosshair scales up", GameSettings.crosshair_scale() > 1.0)
+	GameSettings.invert_y = true
+	_check("invert look is stored", GameSettings.invert_y)
+	# put everything back the way the player had it
+	if had:
+		cf.save(GameSettings.PATH)
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(GameSettings.PATH))
+	GameSettings.fov = 78.0
+	GameSettings.render_scale = 1.0
+	GameSettings.quality = 1
+	GameSettings.max_fps = 0
+	GameSettings.music_vol = 0.8
+	GameSettings.sfx_vol = 1.0
+	GameSettings.sens = 1.0
+	GameSettings.text_size = 1
+	GameSettings.shake = 2
+	GameSettings.flashes = true
+	GameSettings.crosshair = 1
+	GameSettings.invert_y = false
+	GameSettings.load_settings()
+	GameSettings.apply(tree)
+
+
+func _invtest_checks() -> void:
+	var inv: Inventory = story.inventory
+	var p: Player = player
+	var g: Dictionary = story.grubs.guppy
+	# adding and stacking
+	_check("pack: add fiber", inv.add("fiber", 7) == 7 and inv.count("fiber") == 7)
+	_check("pack: unknown items refused", inv.add("nope", 3) == 0 and not inv.counts.has("nope"))
+	_check("pack: remove too many fails", not inv.remove("fiber", 99) and inv.count("fiber") == 7)
+	_check("pack: remove", inv.remove("fiber", 1) and inv.count("fiber") == 6)
+	# crafting
+	_check("craft: bandage anywhere", inv.craft("bandage", false) == "" and inv.craft("bandage", false) == "")
+	_check("craft: fiber spent, bandages made", inv.count("fiber") == 0 and inv.count("bandage") == 2)
+	_check("craft: first bandage fills quick use", str(inv.equipped.quick) == "bandage")
+	_check("craft: not enough fiber refused", inv.craft("bandage", false).begins_with("NEED"))
+	_check("craft: mods need the bench", inv.craft("mod_barrel", false) == "NEEDS THE UPGRADE BENCH")
+	inv.add("scrap", 2)
+	inv.add("lock", 1)
+	_check("craft: barrel mod at the bench", inv.craft("mod_barrel", true) == "" and inv.count("mod_barrel") == 1 and inv.count("scrap") == 3 and inv.count("lock") == 0)
+	# equipping changes the real shot
+	var base_dmg: float = Items.blaster_stats(g, []).damage
+	_check("equip: barrel mod", inv.equip("mod_barrel", "mod_barrel") == "" and inv.count("mod_barrel") == 0 and str(inv.equipped.mod_barrel) == "mod_barrel")
+	_check("equip: player fires with the mod", p.mods.has("mod_barrel") and absf(float(p.stats().damage) - base_dmg * 1.15) < 0.001)
+	_check("equip: wrong slot refused", inv.equip("mod_core", "bandage") != "")
+	_check("equip: secondary is locked", inv.equip("secondary", "grub_blaster") != "")
+	_check("unequip: mod back to the bag", inv.unequip("mod_barrel") == "" and inv.count("mod_barrel") == 1 and p.mods.is_empty())
+	_check("re-equip mod", inv.equip("mod_barrel", "mod_barrel") == "")
+	# the blaster itself
+	_check("blaster can be put away at home", story.can_put_blaster_away() and inv.unequip("primary") == "")
+	_check("unequipped blaster leaves your hands", not p.weapon_equipped and not p.viewmodel.visible)
+	story.ensure_armed_for_fight()
+	_check("a fight puts the blaster back", inv.weapon_ready() and p.weapon_equipped)
+	# using a bandage heals for real
+	p.health = 50.0
+	_check("use: bandage heals", story.use_item("bandage") == "" and p.health == 85.0 and inv.count("bandage") == 1)
+	p.health = 100.0
+	_check("use: refused at full health", story.use_item("bandage") == "ALREADY AT FULL HEALTH" and inv.count("bandage") == 1)
+	p.health = 90.0
+	story.quick_use()
+	_check("quick use key uses the quick slot", p.health == 100.0 and inv.count("bandage") == 0)
+	p.health = 60.0
+	story.quick_use()
+	_check("quick use with none left does nothing", p.health == 60.0)
+	p.health = 100.0
+	# caps and capacity
+	inv.set_count("capsule", 50)
+	_check("capsules capped at the belt size", inv.count("capsule") == 9 and story.capsules == 9)
+	_check("capsules over the cap refused", inv.add("capsule", 1) == 0)
+	var refused := [0]
+	var on_ref := func(_id: String, _why: String) -> void: refused[0] += 1
+	inv.refused.connect(on_ref)
+	var put := inv.add("scrap", 1000)
+	_check("bag fills to its slot count", inv.slots_used() == Items.BAG_SLOTS and put > 0 and put < 1000)
+	_check("full bag refuses more", inv.add("lock", 5) == 0 and refused[0] >= 1)
+	_check("full bag: mod can't come off", inv.unequip("mod_barrel") == "BAG FULL" and str(inv.equipped.mod_barrel) == "mod_barrel")
+	inv.refused.disconnect(on_ref)
+	inv.remove("scrap", inv.count("scrap") - 4)
+	# saving and restoring
+	var before := JSON.stringify(inv.to_dict())
+	story.save()
+	story.reset_progress()
+	_check("reset empties the pack", inv.counts.is_empty() and inv.weapons.is_empty())
+	story.load_save()
+	_check("load restores the pack exactly", JSON.stringify(story.inventory.to_dict()) == before)
+	_check("load restores the mod on the blaster", player.mods.has("mod_barrel"))
+	var d: Variant = JSON.parse_string(_read_save_text())
+	_check("save file holds the pack", d is Dictionary and d.has("inv") and int(d.inv.counts.capsule) == 9)
+	# a hand-edited / broken pack can't load into a bad state
+	var bad: Dictionary = (d as Dictionary).duplicate(true)
+	bad.inv = {"counts": {"bogus": 5, "scrap": -3, "capsule": 99, "fiber": "7"},
+		"weapons": ["grub_blaster", "nope"], "equipped": {"mod_core": "mod_barrel", "quick": "scrap", "primary": "grub_blaster", "mod_spring": 4}}
+	_write_save_text(JSON.stringify(bad))
+	story.reset_progress()
+	story.load_save()
+	var inv2: Inventory = story.inventory
+	_check("bad pack: unknown and negative dropped", not inv2.counts.has("bogus") and not inv2.counts.has("scrap"))
+	_check("bad pack: capsule cap enforced", inv2.count("capsule") == 9)
+	_check("bad pack: wrong slots emptied", str(inv2.equipped.mod_core) == "" and str(inv2.equipped.quick) == "" and str(inv2.equipped.mod_spring) == "")
+	_check("bad pack: real weapon kept, fake dropped", inv2.weapons == ["grub_blaster"] and inv2.weapon_ready())
+	# pulling grass in the world gives fiber
+	var w: Node = world
+	var tuft: Vector3 = Vector3.INF
+	for key: Variant in w._grass_chunks:
+		var ch: Dictionary = w._grass_chunks[key]
+		if (ch.xs as Array).size() > 0:
+			tuft = (ch.xs[0] as Transform3D).origin
+			break
+	if tuft != Vector3.INF:
+		var from := tuft + Vector3(0, 1.6, 1.2)
+		var f0 := inv2.count("fiber")
+		_check("grass: tuft in reach", w.pull_grass_near(from, Vector3(0, -0.5, -1)))
+		inv2.add("fiber", 1)
+		_check("grass: pulled tuft is gone until it regrows", not w._pulled.is_empty() and inv2.count("fiber") == f0 + 1)
+	else:
+		_check("grass: world has grass", false)
+	await get_tree().process_frame
+
+
+# ------------------------------------------------------------------ gait movie
+
+## Dev: everyone walking and running, for checking the animation pass.
+## On a flat, open stage away from the woods with close tracking cameras.
+## godot -- --gaitmovie --nostory --write-movie /tmp/gait.avi --fixed-fps 30
+func _run_gaitmovie() -> void:
+	world.set_mood("day")
+	hud.visible = false
+	var O := Vector3(4000, 0, 0)
+	# the stage: a big flat floor with a grid so movement over it reads
+	var stage := StaticBody3D.new()
+	add_child(stage)
+	stage.global_position = O
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(200, 1, 200)
+	cs.shape = bs
+	cs.position = Vector3(0, -0.5, 0)
+	stage.add_child(cs)
+	for ix in range(-12, 13):
+		for iz in range(-12, 13):
+			var tile := MeshInstance3D.new()
+			var pm := PlaneMesh.new()
+			pm.size = Vector2(4, 4)
+			tile.mesh = pm
+			var m := StandardMaterial3D.new()
+			m.albedo_color = Color(0.36, 0.62, 0.42) if (ix + iz) % 2 == 0 else Color(0.32, 0.56, 0.38)
+			tile.material_override = m
+			tile.position = Vector3(ix * 4, 0, iz * 4)
+			stage.add_child(tile)
+	var key := func(k: Key, on: bool):
+		var ev := InputEventKey.new()
+		ev.keycode = k
+		ev.physical_keycode = k
+		ev.pressed = on
+		Input.parse_input_event(ev)
+	# 1. the player in third person: run, strafe both ways, backpedal, sprint
+	raider.set_physics_process(false)
+	raider.park()
+	_place(O + Vector3(0, 0.3, 0), 0.0, -8.0)
+	player.armed = true
+	player.set_drawn(true)
+	player.set_third_person(true)
+	await _wait(0.8)
+	for step: Array in [[KEY_W, false], [KEY_D, false], [KEY_S, false], [KEY_A, false], [KEY_W, true]]:
+		if step[1]:
+			key.call(KEY_SHIFT, true)
+		key.call(step[0], true)
+		await _wait(1.8)
+		print("GAIT player ", OS.get_keycode_string(step[0]), " -> ", player._body_anim, " x", snappedf(player._body_ap.speed_scale, 0.01))
+		key.call(step[0], false)
+		key.call(KEY_SHIFT, false)
+		await _wait(0.5)
+	player.set_third_person(false)
+	var cam := Camera3D.new()
+	cam.fov = 42.0
+	add_child(cam)
+	Look.add_outline(cam)
+	cam.make_current()
+	# a camera beside `n`, keeping pace with it
+	var follow := func(n: Node3D, side: Vector3, secs: float) -> void:
+		var t := 0.0
+		var at := n.global_position + Vector3(0, 0.95, 0)
+		cam.global_position = at + side
+		while t < secs:
+			at = at.lerp(n.global_position + Vector3(0, 0.95, 0), 0.15)
+			cam.global_position = at + side
+			cam.look_at(at)
+			await get_tree().process_frame
+			t += get_process_delta_time()
+	# 2. the Raider in a fight: strafing, closing in, backing off, blaster on you
+	_place(O + Vector3(0, 0.3, 30), 180.0, 0.0)
+	player.frozen = true
+	player.health = 100000.0
+	raider.reset_to(O + Vector3(0, 0.3, 18))
+	raider.visible = true
+	raider.set_physics_process(true)
+	raider._engage()
+	await follow.call(raider, Vector3(5.5, 0.6, 0), 8.0)
+	print("GAIT raider -> ", raider._anim.current_animation)
+	raider.set_physics_process(false)
+	raider.park()
+	# 3. Ryder, Dad and the kid: walk, then run
+	var cast := Node3D.new()
+	add_child(cast)
+	var who: Array = []
+	var ry := RyderModel.make(cast)
+	if ry:
+		who.append(ry)
+	var dad := ParentModel.make(cast, "dad", 1.82)
+	if dad:
+		who.append(dad)
+	var kid_holder := Node3D.new()
+	cast.add_child(kid_holder)
+	var kid := PlayerModel.build_kid(kid_holder, 8, "walk")
+	who.append(kid_holder)
+	for w: Node3D in who:
+		w.visible = false
+	for w: Node3D in who:
+		w.visible = true
+		var a := O + Vector3(-14, 0, -10)
+		var mid := a + Vector3(3.6, 0, 0)
+		var b := mid + Vector3(12.0, 0, 0)
+		w.global_position = a
+		# ParentModel faces +Z, the others -Z: point them all along +X
+		w.rotation.y = PI * 0.5 if w is ParentModel else -PI * 0.5
+		var kap: AnimationPlayer = PlayerModel.anim_player(kid) if w == kid_holder else null
+		var t_walk := 3.6 / 1.3
+		var t_run := 12.0 / 4.6
+		var tw := create_tween()
+		tw.tween_property(w, "global_position", mid, t_walk)
+		tw.tween_property(w, "global_position", b, t_run)
+		if kap:
+			kap.play("walk")
+			get_tree().create_timer(t_walk).timeout.connect(func(): kap.play("run", 0.25))
+		await follow.call(w, Vector3(0, 0.5, 5.0), t_walk + t_run + 0.3)
+		var what: String = kap.current_animation if kap else (w.ap.current_animation if "ap" in w else "")
+		print("GAIT ", w.name, " -> ", what)
+		w.visible = false
+	print("GAIT done")
+	await _wait(0.3)
 	get_tree().quit()

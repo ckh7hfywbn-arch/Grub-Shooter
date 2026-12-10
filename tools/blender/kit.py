@@ -336,3 +336,174 @@ def export(path):
                               export_animations=True, export_animation_mode='NLA_TRACKS',
                               export_vertex_color='ACTIVE', export_skins=True,
                               export_force_sampling=True, export_yup=True)
+
+
+# ------------------------------------------------------------------ locomotion
+# One shared gait for everyone (Dec 2026 animation pass). Signs, measured on
+# this rig: thigh X- swings the leg forward; thigh Z+ swings it toward the
+# character's right (-X); foot X+ points the toes down; hips Y+ turns the body
+# to face its left; spine X+ leans forward; hips_loc = (left, up, back).
+
+def _smooth(a, b, t):
+    t = max(0.0, min(1.0, t))
+    t = t * t * (3 - 2 * t)
+    return a + (b - a) * t
+
+
+def _leg(q, S, knee, stance=0.6, run=False):
+    """One leg at phase q (0 = heel strike, front). Returns thigh pitch,
+    knee bend, and the foot's angle to the ground (toes up < 0 < toes down)."""
+    q %= 1.0
+    if q < stance:                       # planted: the leg sweeps back under the body
+        k = q / stance
+        thigh = _smooth(-S, S * 0.8, k)
+        if run:
+            shin = 22 - 10 * k + (16 * max(0.0, (k - 0.75) / 0.25))
+        else:
+            # load (soft knee) -> straight -> bend into push-off
+            shin = 18 * max(0.0, 1 - abs(k - 0.15) / 0.15) + 5 + 30 * max(0.0, (k - 0.7) / 0.3)
+        if k < 0.12:
+            ground = _smooth(-16, 0, k / 0.12)          # heel strike, foot rolls flat
+        elif k < 0.6:
+            ground = 0.0
+        else:
+            ground = _smooth(0, 38 if not run else 45, (k - 0.6) / 0.4)   # heel lifts, push off the toes
+    else:                                # swing: knee folds, foot comes through
+        k = (q - stance) / (1 - stance)
+        thigh = _smooth(S * 0.8, -S * 1.08, k) if k < 0.85 else _smooth(-S * 1.08, -S, (k - 0.85) / 0.15)
+        shin = knee * (1 - abs(k - 0.32) / 0.68) if k > 0.32 else _smooth(36, knee, k / 0.32)
+        shin = max(shin, 4.0)
+        ground = _smooth(30, -16, k) if k < 0.8 else -16.0
+    return thigh, shin, ground
+
+
+def gait(act, name, frames, rest, stride=26, swing=22, bob=0.025, lean=4, knee=60, twist=7, sway=0.018,
+         tilt=2.5, arms=None, run=False, strafe=0.0, back=False, keys_per_cycle=12, extra=None, stance=None):
+    """A smooth looping walk/run cycle, keyed `keys_per_cycle` times and
+    smoothed by Blender's cyclic bezier curves.
+    rest: the character's relaxed arm pose (arms swing around it).
+    arms: a fixed upper-body pose (blaster up, lamp) instead of swinging arms.
+    strafe: travel direction in degrees from facing (+90 left, -90 right): the
+    hips turn part of the way, the legs step the rest, shoulders stay square.
+    back: walk backwards (the cycle runs in reverse, weight leans back)."""
+    # share of the cycle a foot is planted: shorter = more time in the air,
+    # so a fast run covers ground without frantic legs
+    stance = stance or (0.42 if run else 0.6)
+    # strafing: the hips turn most of the way so the legs step cleanly
+    # instead of scissoring across each other; the spine takes the rest
+    hip_turn = max(-65.0, min(65.0, strafe * 0.72))
+    rem = math.radians(strafe - hip_turn)
+    keys = []
+    for i in range(keys_per_cycle):
+        f = i / keys_per_cycle
+        p = (1.0 - f) % 1.0 if back else f
+        tl, sl, gl = _leg(p, stride, knee, stance, run)
+        tr, sr, gr = _leg(p + 0.5, stride, knee, stance, run)
+        c = math.cos(2 * math.pi * p)                       # +1: left leg forward
+        w = math.cos(2 * math.pi * (p - 0.25))              # +1: weight on the left leg
+        # lowest just after each foot lands, highest as it passes over
+        dip = 0.5 + 0.5 * math.cos(4 * math.pi * (p - (0.12 if not run else 0.2)))
+        yaw = -twist * c
+        d = {
+            # legs: pitch splits into forward and sideways steps when strafing,
+            # plus a little outward spread so the knees never cross
+            "thigh_L": (tl * math.cos(rem), 0, tl * math.sin(rem) - (3 + 4 * abs(math.sin(rem)))),
+            "shin_L": (sl, 0, 0),
+            "foot_L": (gl - (tl * math.cos(rem) + sl), 0, 0),
+            "thigh_R": (tr * math.cos(rem), 0, tr * math.sin(rem) + (3 + 4 * abs(math.sin(rem)))),
+            "shin_R": (sr, 0, 0),
+            "foot_R": (gr - (tr * math.cos(rem) + sr), 0, 0),
+            "hips_loc": (sway * w, -abs(bob) * dip, 0),
+            "hips": (0, hip_turn + yaw, tilt * w),
+            # shoulders counter the hips, the head stays level and forward
+            "spine": ((-lean * 0.6 if back else lean), -hip_turn * 0.45 - yaw * 0.6, -tilt * 0.6 * w),
+            # free arms: shoulders swing against the hips; arms holding
+            # something (blaster up) keep the shoulders square to the aim
+            "chest": (lean * 0.3 if not back else 0,
+                      -hip_turn * 0.55 - yaw * (0.4 if arms else 0.9) + (0 if arms else twist * 0.5 * c), -tilt * 0.4 * w),
+            "head": (-lean * 0.8 if not back else lean * 0.5, 0 if arms else -twist * 0.85 * c, 0),
+        }
+        if arms is None:
+            a = math.cos(2 * math.pi * (p - 0.07))          # arms trail the legs a touch
+            ul, ur = rest.get("upper_arm_L", (0, 0, 0)), rest.get("upper_arm_R", (0, 0, 0))
+            fl, fr = rest.get("forearm_L", (-12, 0, 0)), rest.get("forearm_R", (-12, 0, 0))
+            bend = 18 if run else 10
+            d["upper_arm_L"] = (ul[0] + swing * a, ul[1], ul[2])
+            d["upper_arm_R"] = (ur[0] - swing * a, ur[1], ur[2])
+            d["forearm_L"] = (fl[0] - bend - bend * max(0.0, -a), 0, 0)
+            d["forearm_R"] = (fr[0] - bend - bend * max(0.0, a), 0, 0)
+        else:
+            # the pose's torso angles add onto the gait's; limbs are taken as-is
+            for k, v in arms.items():
+                if k in ("spine", "chest", "head") and k in d:
+                    d[k] = tuple(a + b for a, b in zip(d[k], v))
+                else:
+                    d[k] = v
+        if extra:
+            d.update(extra(p))
+        keys.append((round(f * frames, 3), d))
+    act(name, frames, keys)
+
+
+def human_locomotion(act, rest, aim, ready=None, directional=True):
+    """The full set for a person who carries the blaster: walk, run, sprint,
+    aimed versions, and (directional) strafes left/right and backpedals."""
+    W = dict(stride=26, swing=22, bob=0.03, lean=4, knee=62)
+    # the player runs at 5.5 m/s and sprints at 8: long strides with a real
+    # flight phase, so the legs don't have to spin to keep up
+    R = dict(stride=44, swing=42, bob=0.055, lean=10, knee=105, twist=9, run=True, stance=0.33)
+    AW = dict(stride=24, bob=0.025, lean=3, knee=58, arms=aim)
+    AR = dict(stride=42, bob=0.045, lean=8, knee=98, twist=6, run=True, arms=aim, stance=0.34)
+    gait(act, "walk", 28, rest, **W)
+    gait(act, "run", 18, rest, **R)
+    gait(act, "sprint", 14, rest, stride=54, swing=58, bob=0.065, lean=16, knee=120, twist=11, run=True, stance=0.3)
+    gait(act, "aim_walk", 28, rest, **AW)
+    gait(act, "aim_run", 18, rest, **AR)
+    if ready:
+        gait(act, "ready_walk", 28, rest, stride=24, bob=0.025, lean=3, knee=58, arms=ready)
+    if directional:
+        for base, frames, kw in (("walk", 28, W), ("run", 18, R), ("aim_walk", 28, AW), ("aim_run", 18, AR)):
+            side = dict(kw, stride=kw["stride"] * 0.9)
+            gait(act, base + "_l", frames, rest, strafe=90, **side)
+            gait(act, base + "_r", frames, rest, strafe=-90, **side)
+            gait(act, base + "_back", frames, rest, back=True, **dict(kw, stride=kw["stride"] * 0.85))
+
+
+def measure_speeds(rig, names, fps=24):
+    """How fast each looping clip carries the body over the ground (m/s, at
+    the rig's size): the speed the planted foot slides back. The game plays
+    clips at actual speed / this, so feet don't skate."""
+    ad = rig.animation_data
+    use_nla = ad.use_nla
+    ad.use_nla = False
+    scn = bpy.context.scene
+    out = {}
+    for n in names:
+        act = bpy.data.actions.get(n)
+        if act is None:
+            continue
+        ad.action = act
+        f0, f1 = int(act.frame_start), int(act.frame_end)
+        prev = None
+        samples = []
+        steps = (f1 - f0) * 4
+        for i in range(steps + 1):
+            f = f0 + i * (f1 - f0) / steps
+            scn.frame_set(int(f), subframe=f - int(f))
+            pts = {}
+            for side in ("L", "R"):
+                pb = rig.pose.bones["foot." + side]
+                h, t = rig.matrix_world @ pb.head, rig.matrix_world @ pb.tail
+                pts[side] = h if h.z < t.z else t
+            low = min(pts, key=lambda s: pts[s].z)
+            other = "R" if low == "L" else "L"
+            planted = pts[other].z - pts[low].z > 0.03
+            if prev is not None and planted and prev[0] == low:
+                d = pts[low] - prev[1]
+                samples.append(math.hypot(d.x, d.y) / ((f1 - f0) / steps / fps))
+            prev = (low, pts[low].copy())
+        samples.sort()
+        out[n] = round(samples[len(samples) // 2], 3) if samples else 0.0
+    ad.action = None
+    ad.use_nla = use_nla
+    return out

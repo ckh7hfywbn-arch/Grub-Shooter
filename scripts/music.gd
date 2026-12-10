@@ -36,10 +36,12 @@ func _ready() -> void:
 	for i in 2:
 		var a := AudioStreamPlayer.new()
 		a.volume_db = -80.0
+		a.bus = AudioServer.get_bus_name(GameSettings.bus("Music"))
 		add_child(a)
 		_mus.append(a)
 		var b := AudioStreamPlayer.new()
 		b.volume_db = -80.0
+		b.bus = AudioServer.get_bus_name(GameSettings.bus("SFX"))   # ambience follows the effects slider
 		add_child(b)
 		_amb.append(b)
 

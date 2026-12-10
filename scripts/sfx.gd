@@ -17,6 +17,7 @@ const NAMES := [
 	"step_stone_0", "step_stone_1", "step_stone_2", "step_stone_3",
 	"mask_breath", "clip_chirp", "memory_flash", "lamp_on", "guppy_alarm",
 	"metal_clank", "cage_slam", "wild_squeak", "radio", "windup", "ko_impact", "branch_snap",
+	"ui_hover", "ui_confirm", "ui_back", "ui_open", "ui_close", "ui_tab", "ui_error", "ui_reward",
 ]
 
 var _streams := {}
@@ -33,8 +34,10 @@ func _ready() -> void:
 		var path := "res://sfx/%s.wav" % n
 		if ResourceLoader.exists(path):
 			_streams[n] = load(path)
+	var sfx_bus := AudioServer.get_bus_name(GameSettings.bus("SFX"))
 	for i in 10:
 		var p := AudioStreamPlayer.new()
+		p.bus = sfx_bus
 		add_child(p)
 		_flat.append(p)
 	for i in 12:
@@ -42,10 +45,12 @@ func _ready() -> void:
 		p3.unit_size = 6.0
 		p3.max_distance = 70.0
 		p3.attenuation_filter_cutoff_hz = 9000.0
+		p3.bus = sfx_bus
 		add_child(p3)
 		_spatial.append(p3)
 	# Guppy gets his own channel so he never talks over himself
 	_voice = AudioStreamPlayer.new()
+	_voice.bus = sfx_bus
 	add_child(_voice)
 
 

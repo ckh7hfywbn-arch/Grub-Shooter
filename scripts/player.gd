@@ -28,6 +28,8 @@ var grub: Dictionary = GrubData.fresh()["guppy"]   # the loaded Grub's saved dat
 var trim_color := GrubModel.GUPPY_PURPLE
 var burst_hold := false      # meter can fill but the Burst can't fire yet
 var sens_mult := 1.0
+var mods: Array = []            # equipped blaster mods (story pushes these from the pack)
+var weapon_equipped := true     # primary slot holds the blaster (pack's equipment screen)
 
 var head: Node3D
 var cam: Camera3D
@@ -104,6 +106,13 @@ var _mouse_fire := false
 var _mouse_power := false
 
 
+## Settings menu changed something the player uses (field of view, look speed).
+func apply_settings() -> void:
+	sens_mult = GameSettings.sens
+	if cam and not charging():
+		cam.fov = GameSettings.fov
+
+
 func _ready() -> void:
 	collision_layer = 2
 	collision_mask = 1
@@ -118,7 +127,8 @@ func _ready() -> void:
 	head.position.y = 1.62
 	add_child(head)
 	cam = Camera3D.new()
-	cam.fov = 78.0
+	cam.fov = GameSettings.fov
+	add_to_group("settings_listeners")
 	cam.near = 0.03
 	cam.far = 400.0
 	head.add_child(cam)
@@ -286,6 +296,8 @@ func _physics_process(dt: float) -> void:
 	if pc_mode:
 		look += _mouse * MOUSE_SCALE * sens_mult
 		_mouse = Vector2.ZERO
+	if GameSettings.invert_y:
+		look.y = -look.y
 	# Aim help: the crosshair gets a little "sticky" over the Raider and,
 	# while you're actively aiming, drifts gently onto him.
 	var assist := _assist_info()
@@ -329,7 +341,7 @@ func _physics_process(dt: float) -> void:
 	if (touch and touch.fire_held) or Input.is_key_pressed(KEY_F) or _mouse_fire:
 		try_fire()
 	if touch:
-		if touch.consume_holster() and armed and carried == null and not holster_locked:
+		if touch.consume_holster() and armed and carried == null and not holster_locked and weapon_equipped:
 			set_drawn(not drawn)
 		if touch.consume_drop() and carried:
 			_drop_carried(false)
@@ -355,8 +367,12 @@ func _unhandled_input(e: InputEvent) -> void:
 	if not pc_mode:
 		return
 	if e is InputEventKey and e.pressed and not e.echo and not frozen and alive:
-		if e.keycode == KEY_H and armed and carried == null and not holster_locked:
+		if e.keycode == KEY_H and armed and carried == null and not holster_locked and weapon_equipped:
 			set_drawn(not drawn)
+		elif e.keycode == KEY_X and main.story and main.story.pack_allowed():
+			main.story.quick_use()
+		elif e.keycode == KEY_I and main.story and main.story.pack_allowed():
+			main.story.open_inventory()
 		elif e.keycode == KEY_E:
 			_use_or_drop()
 			_body_oneshot("interact")
@@ -381,10 +397,15 @@ func _unhandled_input(e: InputEvent) -> void:
 			_mouse_power = true
 
 
+## The blaster's live numbers: your Grub's skills times the equipped mods.
+func stats() -> Dictionary:
+	return Items.blaster_stats(grub, mods)
+
+
 func set_drawn(on: bool) -> void:
 	drawn = on
-	viewmodel.visible = on and armed and not third_person
-	_shoulder.visible = armed and not on and not third_person
+	viewmodel.visible = on and armed and weapon_equipped and not third_person
+	_shoulder.visible = armed and (not on or not weapon_equipped) and not third_person
 
 
 func _use_or_drop() -> void:
@@ -564,7 +585,7 @@ func _process(dt: float) -> void:
 	_shake = maxf(_shake - dt * 2.5, 0.0)
 	head.position.y = lerpf(head.position.y, EYE_CROUCH if crouching else EYE_STAND, minf(dt * 10.0, 1.0))
 	_tp_cam_off = _tp_cam_off.lerp(_third_person_offset(), minf(dt * 12.0, 1.0))
-	cam.position = _tp_cam_off + Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.06
+	cam.position = _tp_cam_off + Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.06 * GameSettings.shake_mult()
 	_update_body(dt)
 
 
@@ -619,15 +640,16 @@ func try_fire() -> void:
 		_throw_cd = 0.4
 		_mouse_fire = false
 		return
-	if not _guppy_ready or not alive or not armed or frozen or not drawn:
+	if not _guppy_ready or not alive or not armed or frozen or not drawn or not weapon_equipped:
 		return
 	_guppy_ready = false
-	_cooldown = GrubData.return_time(grub)
+	var st := stats()
+	_cooldown = float(st["return"])
 	_return_total = _cooldown
 	chamber_guppy.visible = false
 	_landed = false
 	var fdir := _aim_dir()
-	main.spawn_shot(shot_origin(), fdir, GrubData.speed(grub), true, GrubData.damage(grub), false, self)
+	main.spawn_shot(shot_origin(), fdir, float(st.speed), true, float(st.damage), false, self)
 	FX.muzzle(main, shot_origin(), fdir, trim_color.lerp(Color(0.4, 0.95, 1.0), 0.4))
 	main.sfx.play("muzzle", -9.0)
 	_last_shot_power = false
@@ -639,7 +661,7 @@ func try_fire() -> void:
 
 
 func try_power() -> void:
-	if power < 100.0 or not _guppy_ready or not alive or not armed or frozen or not drawn or carried:
+	if power < 100.0 or not _guppy_ready or not alive or not armed or frozen or not drawn or carried or not weapon_equipped:
 		return
 	if not burst_unlocked or burst_hold:
 		return
@@ -653,7 +675,7 @@ func try_power() -> void:
 	main.sfx.guppy("power", true, 0.0)
 	main.hud.power_charge = 0.001
 	var tw := create_tween()
-	tw.tween_property(cam, "fov", 70.0, CHARGE_TIME).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(cam, "fov", GameSettings.fov - 8.0, CHARGE_TIME).set_trans(Tween.TRANS_SINE)
 
 
 func charging() -> bool:
@@ -667,7 +689,7 @@ func _cancel_charge() -> void:
 	chamber_guppy.scale = Vector3.ONE * 0.45
 	chamber_guppy.position.x = 0.0
 	main.hud.power_charge = 0.0
-	create_tween().tween_property(cam, "fov", 78.0, 0.2)
+	create_tween().tween_property(cam, "fov", GameSettings.fov, 0.2)
 
 
 func _launch_burst() -> void:
@@ -683,7 +705,8 @@ func _launch_burst() -> void:
 	chamber_guppy.visible = false
 	_landed = false
 	var bdir := _aim_dir()
-	main.spawn_shot(shot_origin(), bdir, GrubData.speed(grub) * 0.86, true, GrubData.burst_damage(grub), true, self)
+	var bst := stats()
+	main.spawn_shot(shot_origin(), bdir, float(bst.speed) * 0.86, true, float(bst.burst), true, self)
 	FX.muzzle(main, shot_origin(), bdir, GrubModel.GUPPY_PURPLE, true)
 	_shards.visible = false
 	_body_oneshot("shoot")
@@ -691,8 +714,8 @@ func _launch_burst() -> void:
 	_kick = 0.09
 	_shake = 1.0
 	var tw := create_tween()
-	tw.tween_property(cam, "fov", 92.0, 0.08).set_ease(Tween.EASE_OUT)
-	tw.tween_property(cam, "fov", 78.0, 0.45).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(cam, "fov", GameSettings.fov + 14.0, 0.08).set_ease(Tween.EASE_OUT)
+	tw.tween_property(cam, "fov", GameSettings.fov, 0.45).set_trans(Tween.TRANS_SINE)
 	main.hud.power = 0.0
 	main.hud.power_burst()
 
@@ -783,7 +806,8 @@ func add_power(dmg: float) -> void:
 	if not burst_unlocked:
 		return
 	var was := power
-	power = minf(100.0, power + dmg / GrubData.damage(grub) * 12.0 * GrubData.charge_rate(grub))
+	var cst := stats()
+	power = minf(100.0, power + dmg / float(cst.damage) * 12.0 * float(cst.charge))
 	if was < 100.0 and power >= 100.0:
 		main.sfx.play("power_ready", -3.0, 0.0)
 		Sfx.buzz(60)
@@ -877,9 +901,9 @@ func set_third_person(on: bool) -> void:
 
 func _apply_view() -> void:
 	if viewmodel:
-		viewmodel.visible = drawn and armed and not third_person
+		viewmodel.visible = drawn and armed and weapon_equipped and not third_person
 	if _shoulder:
-		_shoulder.visible = armed and not drawn and not third_person
+		_shoulder.visible = armed and (not drawn or not weapon_equipped) and not third_person
 	if _tp_fill:
 		_tp_fill.visible = third_person
 	if body:
@@ -955,7 +979,7 @@ func _body_oneshot(anim: String, hold: float = -1.0) -> void:
 func _update_body(dt: float) -> void:
 	if body == null:
 		return
-	var weapon_up := armed and drawn and carried == null
+	var weapon_up := armed and drawn and weapon_equipped and carried == null
 	var guppy_home := _guppy_ready
 	if _tp_blaster:
 		_tp_blaster.visible = weapon_up
@@ -984,33 +1008,34 @@ func _update_body(dt: float) -> void:
 	if _oneshot_t > 0.0:
 		return
 	var sprint := pc_mode and Input.is_key_pressed(KEY_SHIFT) and not crouching and hs > 1.0
-	var back := velocity.dot(-global_basis.z) < -0.6
+	# the move in his own frame (x right, y forward) picks strafes and backpedals
+	var local := Vector2(velocity.dot(global_basis.x), velocity.dot(-global_basis.z))
 	var anim := "idle"
 	var spd := 1.0
+	var blend := 0.22
 	if frozen or not alive:
 		anim = "idle"
 	elif not grounded and _air_t > 0.15:
 		anim = "fall"
 	elif crouching:
 		anim = "crouch_walk" if hs > 0.4 else ("crouch_aim" if weapon_up else "crouch")
-		spd = clampf(hs / 2.4, 0.6, 1.6)
+		spd = clampf(hs / 2.4, 0.6, 1.6) * (-1.0 if hs > 0.4 and local.y < -0.6 else 1.0)
 	elif hs < 0.4:
 		anim = "aim_idle" if weapon_up else "idle"
-	elif sprint:
+		blend = 0.28
+	elif sprint and local.y > hs * 0.7:
 		anim = "sprint"
-		spd = hs / 8.0
-	elif hs < 3.5:
-		anim = "aim_walk" if weapon_up else "walk"
-		spd = hs / 2.4
 	else:
-		anim = "aim_run" if weapon_up else "run"
-		spd = hs / 5.5
-	if back and anim in ["walk", "run", "aim_walk", "aim_run", "crouch_walk", "sprint"]:
-		spd = -spd
+		var base := ("aim_" if weapon_up else "") + ("walk" if hs < 3.5 else "run")
+		anim = Gait.directional(_body_ap, base, local, _body_anim)
+	if anim in Gait.loop_names():
+		spd = Gait.rate("player", anim, hs, body, 0.0, 0.5, 2.2)
 	if anim != _body_anim:
-		_body_ap.play(anim, 0.18)
+		_body_ap.play(anim, blend)
 		_body_anim = anim
-	_body_ap.speed_scale = clampf(spd, -2.0, 2.0) if absf(spd) > 0.05 else 1.0
+	# ease the playback rate so speeding up and slowing down flows
+	_body_speed = lerpf(_body_speed, spd, minf(dt * 8.0, 1.0)) if signf(spd) == signf(_body_speed) else spd
+	_body_ap.speed_scale = _body_speed
 
 
 

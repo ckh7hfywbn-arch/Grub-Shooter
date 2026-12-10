@@ -12,16 +12,24 @@ const INTRO_OFF := Vector3(1000, 0, 0)
 const LAB_OFF := Vector3(3000, 0, 0)
 const SAVE_PATH := "user://story.json"
 const LOOT := [
-	{"id": "scrap", "name": "Scrap Bundle", "color": Color(1.0, 0.6, 0.2)},
-	{"id": "shard", "name": "Glow Shard", "color": Color(0.7, 0.35, 1.0)},
-	{"id": "lock", "name": "Cage Lock", "color": Color(0.5, 0.9, 1.0)},
+	# rarity: UiKit.RARITY tier (0 common .. 4 legendary); icon: UiKit icon name
+	{"id": "scrap", "name": "Scrap Bundle", "color": Color(1.0, 0.6, 0.2), "rarity": 0, "icon": "scrap"},
+	{"id": "shard", "name": "Glow Shard", "color": Color(0.7, 0.35, 1.0), "rarity": 2, "icon": "shard"},
+	{"id": "lock", "name": "Cage Lock", "color": Color(0.5, 0.9, 1.0), "rarity": 1, "icon": "lock"},
 ]
 
 var main: Node
 var ui: StoryUI
 var home: Home
 var lab: Lab
-var capsules := 0
+## Ryder's pack: the one inventory (bag, weapons, equipment). See inventory.gd.
+var inventory := Inventory.new()
+## Capsules live in the pack; this stays for the code that counts them.
+var capsules: int:
+	get:
+		return inventory.count("capsule")
+	set(v):
+		inventory.set_count("capsule", v)
 var place := "woods"
 var intro: IntroSet
 var wardrobe: Wardrobe
@@ -33,10 +41,18 @@ var grubs: Dictionary = GrubData.fresh()
 var arsenal_unlocked := false
 var missions: Missions
 var computer: LabComputer
+var pack_ui: InventoryScreen
 var mission_list_saved: Array = []
 signal mission_wrapped(result: Dictionary)
 var carried: Dictionary = {}
-var stash: Dictionary = {}
+## Materials you've brought home (read-only view of the pack, for old callers).
+var stash: Dictionary:
+	get:
+		var out := {}
+		for id: String in inventory.counts:
+			if str(Items.def(id).get("cat", "")) == "materials":
+				out[id] = inventory.count(id)
+		return out
 var inside := false
 var auto_test := false
 var door_open := true
@@ -90,6 +106,14 @@ func setup(m: Node) -> void:
 	computer = LabComputer.new()
 	computer.story = self
 	add_child(computer)
+	pack_ui = InventoryScreen.new()
+	pack_ui.story = self
+	add_child(pack_ui)
+	inventory.added.connect(func(id: String, n: int): main.hud.item_toast(id, n))
+	inventory.refused.connect(func(id: String, why: String):
+		main.hud.banner("CAN'T CARRY MORE" if why == "cap" else "PACK IS FULL", str(Items.def(id).get("name", "")).to_upper(), "alert", 1.8))
+	inventory.changed.connect(_apply_loadout)
+	_apply_loadout()
 	main.raider.park()
 	interacted.connect(_dispatch)
 	main.raider.defeated.connect(_on_story_raider_down)
@@ -100,12 +124,23 @@ func setup(m: Node) -> void:
 
 # ------------------------------------------------------------------ save
 
+## True only when story.json was read and parsed into a real save this run.
+## The title screen offers Continue from this, not from `done`.
+var save_valid := false
+
+
 func load_save() -> void:
+	save_valid = false
 	if not FileAccess.file_exists(SAVE_PATH):
 		return
 	var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if f == null:
+		push_warning("Save could not be opened: %s" % SAVE_PATH)
+		return
 	var d: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
 	if d is Dictionary:
+		save_valid = true
 		done = bool(d.get("done", false))
 		arsenal_unlocked = bool(d.get("arsenal", false))
 		var gs: Variant = d.get("grubs", null)
@@ -116,7 +151,7 @@ func load_save() -> void:
 					gs.guppy[k] = base.guppy[k]
 			grubs = gs
 		var ml: Variant = d.get("missions", [])
-		if ml is Array:
+		if ml is Array and _missions_ok(ml):
 			mission_list_saved = ml
 		outfit = str(d.get("outfit", "default"))
 		look = PlayerLook.normalize(d.get("look", outfit))
@@ -127,16 +162,88 @@ func load_save() -> void:
 		var sn: Variant = d.get("seen", {})
 		if sn is Dictionary:
 			seen = sn
-		var st: Variant = d.get("stash", {})
-		if st is Dictionary:
-			stash = st
+		var inv: Variant = d.get("inv", null)
+		if inv is Dictionary:
+			inventory.from_dict(inv)
+		else:
+			# saves from before the pack: loot was a "stash" count, capsules weren't saved
+			inventory.reset()
+			var st: Variant = d.get("stash", {})
+			if st is Dictionary:
+				for k: Variant in st:
+					inventory.add(str(k), int(st[k]), false)
+		# a finished story always has the blaster Ryder handed over
+		if done and not inventory.weapons.has("grub_blaster"):
+			inventory.grant_weapon("grub_blaster")
 
 
 func save() -> void:
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify({"done": done, "arsenal": arsenal_unlocked, "grubs": grubs,
-				"missions": missions.list if missions else [], "outfit": outfit, "look": look, "stash": stash, "seen": seen, "pen": pen_guests}))
+				"missions": missions.list if missions else [], "outfit": outfit, "look": look, "stash": stash, "seen": seen, "pen": pen_guests,
+				"inv": inventory.to_dict()}))
+		f.close()
+		save_valid = true
+
+
+## A saved mission list is only reused if it looks like one Missions made.
+func _missions_ok(ml: Array) -> bool:
+	if ml.size() != 3:
+		return false
+	for m: Variant in ml:
+		if not (m is Dictionary) or not Missions.TYPES.has(str((m as Dictionary).get("type", ""))):
+			return false
+	return true
+
+
+## Is there a save worth offering Continue for?
+func has_resumable_save() -> bool:
+	return save_valid and FileAccess.file_exists(SAVE_PATH)
+
+
+## Removes story.json. If the platform won't delete it (some browser storage),
+## it is overwritten with an empty save so nothing old can be loaded back.
+static func erase_save_file() -> void:
+	if FileAccess.file_exists(SAVE_PATH):
+		DirAccess.remove_absolute(SAVE_PATH)
+	if FileAccess.file_exists(SAVE_PATH):
+		var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+		if f:
+			f.store_string("{}")
+			f.close()
+
+
+## Puts every piece of saved progression back to a brand-new game, in memory
+## and in the world (pen Grubs, mission board, outfit, Guppy's bond and skills).
+## keep_look keeps only the outfit/look choice (cosmetic, grants nothing).
+func reset_progress(keep_look: bool = false) -> void:
+	done = false
+	arsenal_unlocked = false
+	grubs = GrubData.fresh()
+	inventory.reset()
+	carried = {}
+	seen = {}
+	pen_guests = []
+	checkpoint = Vector2.ZERO
+	checkpoint_yaw = 0.0
+	mission_list_saved = []
+	if not keep_look:
+		outfit = "default"
+		look = PlayerLook.defaults()
+	if main:
+		main.player.set_outfit(outfit)
+		main.player.set_look(look)
+		main.player.apply_grub(grubs.guppy)
+	if lab:
+		lab.clear_guests()
+		lab.ryder.visible = false
+	if missions:
+		if missions.is_active():
+			missions.abandon()
+		missions.generate(true)
+	if home:
+		home.show_loot_glow(false)
 
 
 # ------------------------------------------------------------------ flow
@@ -2258,6 +2365,7 @@ var _me_armed := false
 func _cast_begin(ryder: Node3D, me_local_pos: Vector3, base: Vector3) -> Node3D:
 	_cast_end()
 	_me = PlayerModel.build(main, look, true, "idle")
+	GaitDriver.attach(_me, "player")
 	_me.global_position = base + me_local_pos
 	Attention.add(_me, 0.8)
 	Attention.add(ryder, 0.75)
@@ -2473,6 +2581,7 @@ func _blaster_handoff() -> void:
 	r.position = home.ryder_pos
 	p.armed = true
 	p.holster_locked = false
+	inventory.grant_weapon("grub_blaster")
 	p.set_drawn(true)
 	main.hud.visible = true
 	ui.letterbox(false)
@@ -2629,6 +2738,9 @@ func _act(id: String) -> void:
 	if id.begins_with("loot_"):
 		_pickup(id.trim_prefix("loot_"))
 		return
+	if id == "grass":
+		_pull_grass()
+		return
 	_busy = true
 	p.frozen = true
 	match id:
@@ -2675,17 +2787,21 @@ func _act(id: String) -> void:
 			if not seen.has("chest"):
 				await _discover("chest", "YOU", "Our stash. Anything worth keeping goes in here.")
 			if carried.size() == 0:
-				var n := 0
-				for k in stash:
-					n += int(stash[k])
-				await ui.say("YOU", "Stash holds %d item%s." % [n, "" if n == 1 else "s"])
+				# the chest opens your pack on the materials page
+				await open_inventory("items", "materials")
 			else:
-				for k in carried:
-					stash[k] = int(stash.get(k, 0)) + int(carried[k])
-				carried.clear()
+				var left := {}
+				for k: String in carried:
+					var put := inventory.add(k, int(carried[k]))
+					if put < int(carried[k]):
+						left[k] = int(carried[k]) - put
+				carried = left
 				home.show_loot_glow(true)
 				save()
-				main.hud.banner("LOOT STASHED", "", "zone", 2.0)
+				if left.is_empty():
+					main.hud.banner("LOOT STASHED", "", "loot", 2.0)
+				else:
+					main.hud.banner("STASH IS FULL", "Craft or toss something first", "alert", 2.4)
 				await _wait(1.0)
 		"hatch":
 			await ui.fade_to(1.0, 0.4)
@@ -2711,11 +2827,17 @@ func _act(id: String) -> void:
 			if capsules >= 9:
 				await ui.say("YOU", "Bag's full. Nine capsules is plenty.")
 			else:
-				capsules = mini(capsules + 3, 9)
-				main.hud.banner("+3 CAPSULES", "Bag: %d" % capsules, "zone", 1.8)
+				var got := inventory.add("capsule", 3)
+				if got > 0:
+					main.hud.banner("+%d CAPSULES" % got, "Belt: %d / %d" % [capsules, Items.cap("capsule")], "zone", 1.8)
+					save()
+				else:
+					await ui.say("YOU", "No room in the pack for capsules.")
 				await _wait(0.8)
 		"bench":
-			await _discover("bench", "YOU", "Upgrade bench. Damage, speed, glow... once Ryder finds the parts.")
+			if not seen.has("bench"):
+				await _discover("bench", "YOU", "Upgrade bench. Damage, speed, glow... once Ryder finds the parts.")
+			await open_inventory("craft", "", true)
 		"train":
 			await _discover("train", "YOU", "The training ring. Targets pop out of the floor when the jobs call for it.")
 		"computer":
@@ -2803,6 +2925,99 @@ func _pickup(item_id: String) -> void:
 	main.hud.banner(nm.to_upper(), "Picked up", "zone", 1.6)
 
 
+# ------------------------------------------------------------------ pack
+
+## Opens Ryder's pack and waits for it to close. at_bench unlocks bench recipes.
+func open_inventory(tab: String = "items", cat: String = "", at_bench: bool = false) -> void:
+	pack_ui.open(tab, cat, at_bench)
+	await pack_ui.closed
+	save()
+	if main.pc_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Can the pack be opened from a key press right now?
+func pack_allowed() -> bool:
+	var p: Player = main.player
+	return main.hud.visible and not _cutscene and not _busy and not ui.dialogue_open() \
+			and not wardrobe.visible and not computer.is_open() and p.alive and not p.frozen \
+			and not main.pause_menu.is_open()
+
+
+## Pushes the pack's equipment into the player: mods change the real shot
+## numbers, the primary slot decides whether the blaster is in your hands.
+func _apply_loadout() -> void:
+	if main == null or main.player == null:
+		return
+	var p: Player = main.player
+	p.mods = inventory.equipped_mods()
+	p.weapon_equipped = inventory.weapon_ready() or not inventory.weapons.has("grub_blaster")
+	p.set_drawn(p.drawn)
+
+
+## Unequipping the blaster is only allowed when nothing needs it.
+func can_put_blaster_away() -> bool:
+	# (done is only set after the first encounter, whose _enc_phase stays "read")
+	return done and not missions.is_active() and not _cutscene
+
+
+## Any fight or job puts the blaster back in your hands.
+func ensure_armed_for_fight() -> void:
+	if inventory.weapons.has("grub_blaster") and not inventory.weapon_ready():
+		inventory.equip("primary", "grub_blaster")
+
+
+## Patch up with a bandage from the pack (quick-use key, the pack, the touch button).
+func use_item(id: String) -> String:
+	var p: Player = main.player
+	var d := Items.def(id)
+	if d.has("heal"):
+		if not inventory.has(id):
+			return "NONE LEFT"
+		if p.health >= 100.0:
+			return "ALREADY AT FULL HEALTH"
+		if not p.alive:
+			return "CAN'T USE THAT NOW"
+		inventory.remove(id, 1)
+		p.health = minf(100.0, p.health + float(d.heal))
+		main.hud.health = p.health / 100.0
+		main.hud.heal_flash()
+		main.sfx.play("lockin", -4.0, 0.0)
+		save()
+		return ""
+	return "CAN'T USE THAT"
+
+
+## X (or the touch bandage button): use whatever is in the quick-use slot.
+func quick_use() -> void:
+	var id := str(inventory.equipped.get("quick", ""))
+	if id == "":
+		main.hud.banner("QUICK SLOT EMPTY", "Assign a bandage in the pack", "zone", 1.6)
+		return
+	var why := use_item(id)
+	if why != "":
+		main.hud.banner(why, "", "zone", 1.4)
+
+
+## Pulls a tuft of grass in front of you for fiber.
+func _pull_grass() -> void:
+	var p: Player = main.player
+	if not main.world.pull_grass_near(p.global_position, -p.cam.global_basis.z):
+		return
+	p._body_oneshot("interact")
+	main.sfx.play("ui_tick", -2.0, 0.1)
+	if inventory.add("fiber", 1) > 0 and not seen.has("fiber"):
+		seen["fiber"] = true
+		ui.bark("YOU", "Tough stuff. Three of these twist into a bandage.", 3.0)
+	_fiber_since_save += 1
+	if _fiber_since_save >= 5:
+		_fiber_since_save = 0
+		save()
+
+
+var _fiber_since_save := 0
+
+
 # ------------------------------------------------------------------ places
 
 func _to_home(local: Vector3, yaw: float) -> void:
@@ -2876,6 +3091,12 @@ func _interactables() -> Array:
 			list.append({"id": "satchel", "pos": _satchel.global_position, "r": 2.4, "label": "E   Search the satchel"})
 		for k in _loot_nodes:
 			list.append({"id": "loot_" + k, "pos": (_loot_nodes[k] as Node3D).global_position, "r": 2.6, "label": "E   Pick up"})
+		# grass you're looking at (only once the blaster's yours, never mid-scene)
+		if inventory.weapons.has("grub_blaster") and main.player.carried == null:
+			var gp: Variant = main.world.grass_in_front(main.player.global_position, -main.player.cam.global_basis.z)
+			if gp is Vector3:
+				# a little worse than anything placed, so real interactables win
+				list.append({"id": "grass", "pos": gp, "r": 1.7, "label": "E   Pull grass"})
 	return list
 
 
@@ -2957,18 +3178,30 @@ func _process(dt: float) -> void:
 	var best := ""
 	var best_d := 1e9
 	var label := ""
+	var at := Vector3.INF
 	for it: Dictionary in _interactables():
 		var d: float = p.global_position.distance_to(it.pos)
 		if d < float(it.r) and d < best_d:
 			best_d = d
 			best = it.id
 			label = it.label
+			at = it.pos
 	_prompt_id = best
-	ui.show_prompt(label)
+	ui.show_prompt(label, at)
 
 
 ## Phones: tap the prompt itself to use things.
 func _input(e: InputEvent) -> void:
+	if e is InputEventScreenTouch and e.pressed and not main.pc_mode and pack_allowed():
+		var tp := (e as InputEventScreenTouch).position
+		if main.hud.pack_rect.has_point(tp):
+			get_viewport().set_input_as_handled()
+			open_inventory()
+			return
+		if main.hud.quick_rect.has_point(tp):
+			get_viewport().set_input_as_handled()
+			quick_use()
+			return
 	if e is InputEventScreenTouch and e.pressed and _prompt_id != "" and not _busy \
 			and ui.prompt_rect().has_point((e as InputEventScreenTouch).position):
 		var id := _prompt_id

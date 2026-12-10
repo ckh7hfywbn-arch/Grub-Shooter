@@ -59,6 +59,7 @@ func results(title: String, sub: String, stats: Array, extra: Dictionary = {}) -
 	_btn.visible = false
 	await get_tree().create_timer(0.9).timeout
 	_btn.visible = true
+	MenuScreen.ui("reward")
 	_btn.grab_focus()
 
 
@@ -105,7 +106,7 @@ func _draw_ko() -> void:
 	var fin := clampf(_t / 0.35, 0.0, 1.0)
 	var fout := clampf((_dur + 0.4 - _t) / 0.4, 0.0, 1.0)
 	var a := minf(fin, fout)
-	_c.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.12, 0.0, 0.02, 0.62 * a))
+	_c.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.1, 0.0, 0.03, 0.8 * a))
 	var edge := vp.y * 0.3
 	var on := Color(0, 0, 0, 0.75 * a)
 	var off := Color(0, 0, 0, 0)
@@ -122,7 +123,9 @@ func _draw_ko() -> void:
 	K.text(_c, K.display(), Vector2(0, 22), "KNOCKED OUT", 74, K.WHITE, HORIZONTAL_ALIGNMENT_CENTER, -1, a)
 	_c.draw_set_transform(Vector2.ZERO)
 	var la := clampf((_t - 0.35) / 0.3, 0.0, 1.0) * a
-	K.text(_c, K.body(), Vector2(c.x, c.y + 92), _line, 20, K.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 4, la)
+	var lw := K.text_w(K.body(), _line, K.FS_BODY + 2) + 160.0
+	K.scrim(_c, Rect2(c.x - lw * 0.5, c.y + 68, lw, 34), la)
+	K.text(_c, K.body(), Vector2(c.x, c.y + 92), _line, K.FS_BODY + 2, K.TEXT_HI, HORIZONTAL_ALIGNMENT_CENTER, 4, la)
 	# back-on-your-feet meter
 	var bw := 360.0
 	var br := Rect2(Vector2(c.x - bw * 0.5, c.y + 118), Vector2(bw, 14))
