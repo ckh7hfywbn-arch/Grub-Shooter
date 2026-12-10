@@ -28,7 +28,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var testing := false
 	for a in args:
-		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie" or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest=") or a == "--savetest" or a == "--gaitmovie" or a.begins_with("--packtest="):
+		if a.begins_with("--shots=") or a == "--uitest" or a.begins_with("--pctest=") or a.begins_with("--storytest=") or a.begins_with("--looktest=") or a.begins_with("--guppytest=") or a.begins_with("--guppylook=") or a.begins_with("--ryderlook=") or a.begins_with("--roomlook=") or a.begins_with("--kidlook=") or a.begins_with("--introtest=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie" or a.begins_with("--beamlook=") or a.begins_with("--shotlab=") or a.begins_with("--tptest=") or a == "--savetest" or a == "--gaitmovie" or a.begins_with("--packtest=") or a.begins_with("--uishots="):
 			testing = true
 	# Desktop builds play with mouse and keyboard. "--touch" forces the phone controls.
 	pc_mode = (OS.has_feature("pc") or (OS.has_feature("web") and not DisplayServer.is_touchscreen_available())) and not ("--touch" in args)
@@ -98,7 +98,7 @@ func _ready() -> void:
 
 	var story_on := not testing or "--story" in args
 	for a in args:
-		if a.begins_with("--storytest=") or a.begins_with("--introtest=") or a.begins_with("--shotlab=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie" or a == "--savetest" or a.begins_with("--packtest="):
+		if a.begins_with("--storytest=") or a.begins_with("--introtest=") or a.begins_with("--shotlab=") or a == "--intromovie" or a == "--hubmovie" or a == "--debriefmovie" or a == "--encmovie" or a == "--savetest" or a.begins_with("--packtest=") or a.begins_with("--uishots="):
 			story_on = true
 	if "--nostory" in args:
 		story_on = false
@@ -106,7 +106,7 @@ func _ready() -> void:
 		if loading:
 			loading.step(0.92, "Opening the cabin door")
 			await get_tree().process_frame
-		if "--savetest" in args or " ".join(args).contains("--packtest="):
+		if "--savetest" in args or " ".join(args).contains("--packtest=") or " ".join(args).contains("--uishots="):
 			_savetest_backup = _read_save_text()
 			_write_save_text(JSON.stringify(_SAVETEST_PROGRESS))
 		story = Story.new()
@@ -148,6 +148,8 @@ func _ready() -> void:
 			_run_savetest()
 		elif a.begins_with("--packtest="):
 			_run_packtest(a.trim_prefix("--packtest="))
+		elif a.begins_with("--uishots="):
+			_run_uishots(a.trim_prefix("--uishots="))
 		elif a == "--gaitmovie":
 			_run_gaitmovie()
 		elif a.begins_with("--pctest="):
@@ -1798,6 +1800,159 @@ func _run_savetest() -> void:
 	print("SAVETEST DONE, fails=", _fails)
 	get_tree().quit()
 
+
+
+## Every screen in the game, one shot each, for UI review. Run from the hub
+## (--hub) with a display. Restores the real save. Prints UISHOTS DONE.
+func _run_uishots(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	story.reset_progress()
+	story.done = true
+	story.arsenal_unlocked = true
+	story.inventory.grant_weapon("grub_blaster")
+	story.inventory.add("fiber", 4, false)
+	story.inventory.add("bandage", 2, false)
+	story.inventory.add("scrap", 3, false)
+	story.inventory.add("capsule", 6, false)
+	_apply_settings_for_shots()
+	await _wait(6.0)
+	var ui: StoryUI = story.ui
+	ui.auto_advance = true
+	ui.auto_read = 3.0
+	# --- loading screen
+	var ls := LoadingScreen.new()
+	add_child(ls)
+	ls.step(0.46, "Growing the grass")
+	await _wait(0.6)
+	await _snap(dir, "u00_loading")
+	ls.queue_free()
+	await _wait(0.2)
+	# --- title
+	await _title_shots(dir)
+	# --- HUD at home with a prompt in front
+	await _wait(0.5)
+	await _snap(dir, "u02_hud_home")
+	# --- the woods: HUD, objective, interaction prompt
+	story._to_woods()
+	await _wait(1.6)
+	ui.set_objective("Knock down the targets  (1/3)")
+	await _wait(0.6)
+	await _snap(dir, "u03_hud_woods")
+	# combat state: enemy bar, low health, full meter
+	hud.enemy_engage()
+	hud.enemy = 0.55
+	player.health = 24.0
+	hud.health = 0.24
+	player.power = 100.0
+	hud.power = 1.0
+	await _wait(0.8)
+	await _snap(dir, "u04_hud_combat")
+	player.health = 100.0
+	hud.health = 1.0
+	hud.enemy_reset()
+	ui.set_objective("")
+	# notifications: banner + item toasts
+	hud.banner("LOOT STASHED", "3 items in the chest", "loot", 3.0)
+	story.inventory.add("shard", 1)
+	story.inventory.add("lock", 2)
+	await _wait(0.7)
+	await _snap(dir, "u05_notify")
+	await _wait(2.5)
+	# dialogue + bark
+	ui.say("RYDER", "Easy, kid. Guppy knows the woods better than you do. Follow his lead.")
+	await _wait(1.6)
+	await _snap(dir, "u06_dialogue")
+	await _wait(4.0)
+	ui.bark("YOU", "Tough stuff. Three of these twist into a bandage.", 3.0)
+	await _wait(0.6)
+	await _snap(dir, "u07_bark")
+	await _wait(3.0)
+	# results + KO
+	moments.results("JOB DONE", "Treeline targets cleared", [["TIME", "1:12"], ["TARGETS", "3 / 3"], ["ACCURACY", "75%"]], {"stars": 3, "bond": 4, "bp": 20})
+	await _wait(1.6)
+	await _snap(dir, "u08_results")
+	moments._close_results()
+	await _wait(0.6)
+	moments.knocked_out(2.5)
+	await _wait(0.9)
+	await _snap(dir, "u09_ko")
+	await _wait(2.4)
+	# pause, settings, controls
+	pause_menu.open()
+	await _wait(0.5)
+	await _snap(dir, "u10_pause")
+	pause_menu.show_page("settings")
+	await _wait(0.5)
+	await _snap(dir, "u11_settings")
+	pause_menu.show_page("controls")
+	await _wait(0.5)
+	await _snap(dir, "u12_controls")
+	pause_menu.close()
+	await _wait(0.4)
+	# lab terminal
+	story._to_lab(story.lab.arrive_pos, -PI * 0.5)
+	await _wait(1.2)
+	await _snap(dir, "u13_lab_hud")
+	story.computer.open("training")
+	await _wait(0.6)
+	await _snap(dir, "u14_lab_training")
+	story.computer._switch("arsenal")
+	await _wait(0.4)
+	await _snap(dir, "u15_lab_arsenal")
+	story.computer._grub_id = "guppy"
+	story.computer._sub = "skills"
+	story.computer._rebuild()
+	await _wait(0.8)
+	await _snap(dir, "u16_lab_grub")
+	story.computer.close_ui()
+	await _wait(0.3)
+	# pack
+	story.pack_ui.open("items", "consumables")
+	await _wait(0.6)
+	await _snap(dir, "u17_pack_items")
+	story.pack_ui.switch_tab("equip")
+	await _wait(0.6)
+	await _snap(dir, "u18_pack_equip")
+	story.pack_ui.switch_tab("grubs")
+	await _wait(0.8)
+	await _snap(dir, "u19_pack_character")
+	story.pack_ui.close_ui()
+	await _wait(0.3)
+	# a note (the job order style)
+	ui.show_note("GRUB RECOVERY  ·  JOB ORDER", "Recover one Obsidian Grit Grub from the Tanner place. Live capture only.", "CREW FOUR")
+	await _wait(1.2)
+	await _snap(dir, "u20_note")
+	if _savetest_backup != "":
+		_write_save_text(_savetest_backup)
+	else:
+		Story.erase_save_file()
+	print("UISHOTS DONE")
+	get_tree().quit()
+
+
+func _apply_settings_for_shots() -> void:
+	GameSettings.show_fps = false
+
+
+func _title_shots(dir: String) -> void:
+	hud.visible = false
+	var t := TitleScreen.new()
+	t.main = self
+	t.has_save = true
+	t.save_done = true
+	add_child(t)
+	t.begin()
+	await _wait(1.0)
+	await _snap(dir, "u01_title")
+	t.show_page("settings")
+	await _wait(0.5)
+	await _snap(dir, "u01b_title_settings")
+	t.close_menu()
+	t.cam.queue_free()
+	t.queue_free()
+	player.cam.make_current()
+	hud.visible = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 ## Just the pack test, from the hub with a finished story (quick to rerun).

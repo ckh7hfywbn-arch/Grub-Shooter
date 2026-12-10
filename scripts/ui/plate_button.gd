@@ -14,6 +14,7 @@ var icon := ""           # UiKit icon name (optional)
 var font_size := K.FS_H2
 var selected := false    # for choice segments: shows as picked
 var compact := false     # smaller, for option segments
+var sound := "confirm"   # MenuScreen.ui() sound on press ("back", "tab", ...)
 
 var _hover := 0.0
 var _press := 0.0
@@ -33,6 +34,7 @@ func _init(label: String = "", cb: Callable = Callable(), col: Color = Color(0.6
 		_over = true
 		grab_focus())
 	mouse_exited.connect(func(): _over = false)
+	focus_entered.connect(func(): MenuScreen.ui("hover"))
 
 
 func _process(dt: float) -> void:
@@ -57,7 +59,7 @@ func _gui_input(e: InputEvent) -> void:
 
 func _fire() -> void:
 	_press = 1.0
-	MenuScreen.tick()
+	MenuScreen.ui(sound)
 	pressed.emit()
 
 

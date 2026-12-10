@@ -106,6 +106,13 @@ var _mouse_fire := false
 var _mouse_power := false
 
 
+## Settings menu changed something the player uses (field of view, look speed).
+func apply_settings() -> void:
+	sens_mult = GameSettings.sens
+	if cam and not charging():
+		cam.fov = GameSettings.fov
+
+
 func _ready() -> void:
 	collision_layer = 2
 	collision_mask = 1
@@ -120,7 +127,8 @@ func _ready() -> void:
 	head.position.y = 1.62
 	add_child(head)
 	cam = Camera3D.new()
-	cam.fov = 78.0
+	cam.fov = GameSettings.fov
+	add_to_group("settings_listeners")
 	cam.near = 0.03
 	cam.far = 400.0
 	head.add_child(cam)
@@ -288,6 +296,8 @@ func _physics_process(dt: float) -> void:
 	if pc_mode:
 		look += _mouse * MOUSE_SCALE * sens_mult
 		_mouse = Vector2.ZERO
+	if GameSettings.invert_y:
+		look.y = -look.y
 	# Aim help: the crosshair gets a little "sticky" over the Raider and,
 	# while you're actively aiming, drifts gently onto him.
 	var assist := _assist_info()
@@ -575,7 +585,7 @@ func _process(dt: float) -> void:
 	_shake = maxf(_shake - dt * 2.5, 0.0)
 	head.position.y = lerpf(head.position.y, EYE_CROUCH if crouching else EYE_STAND, minf(dt * 10.0, 1.0))
 	_tp_cam_off = _tp_cam_off.lerp(_third_person_offset(), minf(dt * 12.0, 1.0))
-	cam.position = _tp_cam_off + Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.06
+	cam.position = _tp_cam_off + Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * _shake * 0.06 * GameSettings.shake_mult()
 	_update_body(dt)
 
 
@@ -665,7 +675,7 @@ func try_power() -> void:
 	main.sfx.guppy("power", true, 0.0)
 	main.hud.power_charge = 0.001
 	var tw := create_tween()
-	tw.tween_property(cam, "fov", 70.0, CHARGE_TIME).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(cam, "fov", GameSettings.fov - 8.0, CHARGE_TIME).set_trans(Tween.TRANS_SINE)
 
 
 func charging() -> bool:
@@ -679,7 +689,7 @@ func _cancel_charge() -> void:
 	chamber_guppy.scale = Vector3.ONE * 0.45
 	chamber_guppy.position.x = 0.0
 	main.hud.power_charge = 0.0
-	create_tween().tween_property(cam, "fov", 78.0, 0.2)
+	create_tween().tween_property(cam, "fov", GameSettings.fov, 0.2)
 
 
 func _launch_burst() -> void:
@@ -704,8 +714,8 @@ func _launch_burst() -> void:
 	_kick = 0.09
 	_shake = 1.0
 	var tw := create_tween()
-	tw.tween_property(cam, "fov", 92.0, 0.08).set_ease(Tween.EASE_OUT)
-	tw.tween_property(cam, "fov", 78.0, 0.45).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(cam, "fov", GameSettings.fov + 14.0, 0.08).set_ease(Tween.EASE_OUT)
+	tw.tween_property(cam, "fov", GameSettings.fov, 0.45).set_trans(Tween.TRANS_SINE)
 	main.hud.power = 0.0
 	main.hud.power_burst()
 

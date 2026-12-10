@@ -29,6 +29,24 @@ static func tick() -> void:
 		sfx.play("ui_tick", -6.0, 0.05)
 
 
+## Interface sounds: hover, confirm, back, open, close, tab, error, reward.
+## Hover is rate-limited so sweeping the mouse over a list doesn't rattle.
+const UI_DB := {"hover": -14.0, "confirm": -7.0, "back": -8.0, "open": -6.0, "close": -7.0,
+		"tab": -8.0, "error": -6.0, "reward": -4.0}
+static var _last_hover := 0
+
+
+static func ui(name: String) -> void:
+	if not (sfx and is_instance_valid(sfx)):
+		return
+	if name == "hover":
+		var now := Time.get_ticks_msec()
+		if now - _last_hover < 45:
+			return
+		_last_hover = now
+	sfx.play("ui_" + name, UI_DB.get(name, -8.0), 0.03)
+
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_root = Control.new()
