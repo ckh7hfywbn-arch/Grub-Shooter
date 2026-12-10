@@ -695,7 +695,7 @@ static func _icon_chest(ci: CanvasItem, c: Vector2, s: float, col: Color, a: flo
 	var box := Rect2(c + Vector2(-16, -2) * u, Vector2(32, 16) * u)
 	inked(ci, cut_rect(box, [0, 0, 3 * u, 3 * u]), col.darkened(0.25), 2.5, a)
 	ci.draw_rect(Rect2(c + Vector2(-16, -3) * u, Vector2(32, 3) * u), Color(BRASS, a))
-	inked(ci, cut_rect(Rect2(c + Vector2(-4, -5) * u, Vector2(8, 9) * u), [2, 2, 2, 2]), BRASS, 1.5, a)
+	inked(ci, cut_rect(Rect2(c + Vector2(-4, -5) * u, Vector2(8, 9) * u), [2 * u, 2 * u, 2 * u, 2 * u]), BRASS, 1.5, a)
 
 
 static func _icon_fiber(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
@@ -724,11 +724,11 @@ static func _icon_bandage(ci: CanvasItem, c: Vector2, s: float, col: Color, a: f
 
 static func _icon_mod_barrel(ci: CanvasItem, c: Vector2, s: float, col: Color, a: float) -> void:
 	var u := s / 40.0
-	var body_p := cut_rect(Rect2(c + Vector2(-17, -7) * u, Vector2(30, 14) * u), [3, 0, 0, 3])
+	var body_p := cut_rect(Rect2(c + Vector2(-17, -7) * u, Vector2(30, 14) * u), [3.0 * u, 0, 0, 3.0 * u])
 	inked(ci, body_p, STEEL_HI, 2.5, a)
 	for k in 3:
 		ci.draw_rect(Rect2(c + Vector2(-12 + k * 8, -7) * u, Vector2(3, 14) * u), Color(STEEL.darkened(0.3), a))
-	inked(ci, cut_rect(Rect2(c + Vector2(13, -9) * u, Vector2(6, 18) * u), [2, 2, 2, 2]), BRASS, 2.0, a)
+	inked(ci, cut_rect(Rect2(c + Vector2(13, -9) * u, Vector2(6, 18) * u), [2.0 * u, 2.0 * u, 2.0 * u, 2.0 * u]), BRASS, 2.0, a)
 	ci.draw_circle(c + Vector2(19, 0) * u, 3.0 * u, Color(col, a))
 
 

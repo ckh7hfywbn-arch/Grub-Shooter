@@ -152,7 +152,7 @@ func _rebuild(keep_tab_focus: bool = false) -> void:
 		b.custom_minimum_size.y = 44
 		b.font_size = 22
 		b.sound = "back"
-		b.set_meta("help", "Return to the previous page.  Esc does the same.")
+		b.set_meta("help", "Return to the previous page." + ("" if _is_touch() else "  Esc does the same."))
 	_tabs.visible = _tabs.get_child_count() > 0
 	if not keep_tab_focus:
 		_panel_in = 0.0
