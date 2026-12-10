@@ -426,6 +426,7 @@ func _process(dt: float) -> void:
 	if panel_top >= 0.0:
 		_panel.position.y = minf(panel_top, vp.y - _panel.size.y - 10.0) + slide.y
 	_panel.position.y = maxf(_panel.position.y, 6.0)
+	_panel.position.x = clampf(_panel.position.x, 10.0, maxf(vp.x - w - 10.0, 10.0))
 	_panel.modulate.a = e
 	_tabs.position = Vector2(left, _head_h())
 	_tabs.size = ts

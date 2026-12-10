@@ -120,7 +120,7 @@ func _process(dt: float) -> void:
 	var vp := _root.get_viewport_rect().size
 	var on_main := _stack.size() <= 1
 	var k := clampf(vp.y / 900.0, 0.55, 1.2)
-	panel_offset = Vector2(-vp.x * 0.27, 0)
+	panel_offset = Vector2(-vp.x * 0.27, 0) if on_main else Vector2.ZERO
 	panel_top = (vp.y * 0.2 + 120.0 * k) if on_main else -1.0
 	super._process(dt)
 

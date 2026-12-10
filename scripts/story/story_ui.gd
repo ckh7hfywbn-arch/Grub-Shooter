@@ -267,6 +267,9 @@ func _process(dt: float) -> void:
 	var oa := 1.0 if _obj_age < 6.0 else 0.6
 	_obj_box.modulate.a = move_toward(_obj_box.modulate.a, oa, dt * 1.5)
 	_apply_text_settings()
+	# a subtitle never sits under an open dialogue box: it lifts above it
+	var top := _panel.size.y + (10.0 if touch_mode else 40.0) + 24.0
+	_bark.offset_bottom = -maxf(150.0, top) if _panel.visible else -150.0
 	if _skip_armed > 0.0:
 		_skip_armed -= dt
 		if _skip_armed <= 0.0 and skippable:
